@@ -2,6 +2,7 @@
 // main.cpp
 // Desc		: エントリー 
 //--------------------------------------------------------------------------------------------------
+#include "common/logger.h"
 #include "platform/sdl2/sdl2_window.h"
 
 #define	APP_NAME	"c62emu"
@@ -16,6 +17,9 @@
 //--------------------------------------------------------------------------------------------------
 int main(int argc, char *argv[])
 {
+	// 開始 
+	C62EMU_LOG_INFO("system", "start initialzing...");
+
 	c62emu::SDLWindow window;
 	s32 result = window.init(256 * 2, 240 * 2, APP_TITLE);
 	if (result < 0) {

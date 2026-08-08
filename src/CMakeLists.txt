@@ -4,6 +4,7 @@
 add_executable(c62emu
 	main.cpp
 	platform/sdl2/sdl2_window.cpp
+	common/logger.cpp
 )
 
 target_include_directories(c62emu PRIVATE
