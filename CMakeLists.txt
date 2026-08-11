@@ -20,6 +20,9 @@ set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3")
 # 出力先 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/bin)
 
+# デバッグ定義 
+add_compile_definitions($<$<CONFIG:Debug>:C62EMU_DEBUG>)
+
 # srcディレクトリに移動 
 add_subdirectory(src)
 

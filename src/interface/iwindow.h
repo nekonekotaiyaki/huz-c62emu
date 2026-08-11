@@ -17,11 +17,11 @@ public:
 	virtual s32 init(s32 w, s32 h, const char *title) = 0;
 	virtual void shutdown() = 0;
 
-	// 1フレーム分のOSイベントの処理 
-	virtual void pumpEvents() = 0;
-
 	// 閉じるボタン等で偽  
 	virtual bool isRunning() = 0;
+
+	// 終了リクエスト 
+	virtual void requestClose() = 0;
 
 	// D3D12がスワップチェーン作成時に必要とするネイティブハンドル 
 	virtual void *nativeHandle() = 0;

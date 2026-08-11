@@ -1,14 +1,24 @@
 # src/CMakeLists.txt
 
+# サブディレクトリ追加 
+
 # 実行ファイル 
 add_executable(c62emu
 	main.cpp
-	platform/sdl2/sdl2_window.cpp
+	common/logger.h
 	common/logger.cpp
+	platform/sdl2/sdl2_window.h
+	platform/sdl2/sdl2_window.cpp
+	platform/sdl2/sdl2_input.h
+	platform/sdl2/sdl2_input.cpp
+	platform/sdl2/sdl2_audio.h
+	platform/sdl2/sdl2_audio.cpp
+	platform/sdl2/sdl2_platform.h
+	platform/sdl2/sdl2_platform.cpp
 )
 
+
 target_include_directories(c62emu PRIVATE
-	$ENV(MINGW_PREFIX)/include
 	${CMAKE_CURRENT_SOURCE_DIR}
 )
 
