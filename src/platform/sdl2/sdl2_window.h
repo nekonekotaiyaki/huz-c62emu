@@ -16,9 +16,8 @@ public:
 	virtual ~SDLWindow();
 
 	s32 init(s32 w, s32 h, const char *title) override;
-	void shutdown();
-
-	void pumpEvents() override;
+	void shutdown() override;
+	void requestClose() override;
 	void *nativeHandle() override;
 
 	inline bool isRunning() override  {

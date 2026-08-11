@@ -76,20 +76,15 @@ void SDLWindow::shutdown()
 	SDL_Quit();
 }
 //--------------------------------------------------------------------------------------------------
-// pumpEvents
-// Desc		: OSのイベント処理 
+// requestClose
+// Desc		: 終了リクエスト 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void SDLWindow::pumpEvents()
+void SDLWindow::requestClose()
 {
-	SDL_Event ev;
-	while (SDL_PollEvent(&ev)) {
-		if (ev.type == SDL_QUIT) {
-			C62EMU_LOG_DEBUG("sdl2", "quit event receive.");
-			mIsRunning = false;
-		}
-	}
+	C62EMU_LOG_DEBUG("sdl2", "quit event receive.");
+	mIsRunning = false;
 }
 //--------------------------------------------------------------------------------------------------
 // nativeHandle

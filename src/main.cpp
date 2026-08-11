@@ -4,10 +4,12 @@
 //--------------------------------------------------------------------------------------------------
 #include "common/logger.h"
 #include "platform/sdl2/sdl2_window.h"
+#include "platform/sdl2/sdl2_platform.h"
 
 #define	APP_NAME	"c62emu"
 #define	APP_VERSION	"0.0.1"
 #define	APP_TITLE	APP_NAME " v" APP_VERSION
+
 
 //--------------------------------------------------------------------------------------------------
 // main
@@ -25,8 +27,14 @@ int main(int argc, char *argv[])
 	if (result < 0) {
 		return (-1);
 	}
-	while (window.isRunning()) {
-		window.pumpEvents();
+
+	c62emu::SDLPlatform platform;
+	platform.setWindow(&window);
+
+	while (platform.isRunning()) {
+		platform.pumpEvents();
 	}
+
+	C62EMU_LOG_INFO("system", "start ending...");
 	return (0);
 }
