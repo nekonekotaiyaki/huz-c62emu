@@ -23,10 +23,18 @@ public:
 	inline bool isRunning() override  {
 		return (mIsRunning);
 	}
+	inline s32 width() override {
+		return (mWidth);
+	}
+	inline s32 height() override {
+		return (mHeight);
+	}
 
 private:
 	SDL_Window	*mWindow;
 	bool		mIsRunning;
+	s32	mWidth;
+	s32	mHeight;
 };
 
 }	// c62emu

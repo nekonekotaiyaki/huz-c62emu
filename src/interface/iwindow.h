@@ -25,6 +25,10 @@ public:
 
 	// D3D12がスワップチェーン作成時に必要とするネイティブハンドル 
 	virtual void *nativeHandle() = 0;
+
+	// 幅と高さ 
+	virtual s32 width() = 0;
+	virtual s32 height() = 0;
 };
 
 }	// c62emu

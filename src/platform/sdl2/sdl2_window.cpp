@@ -18,6 +18,8 @@ SDLWindow::SDLWindow()
 {
 	mWindow = nullptr;
 	mIsRunning = false;
+	mWidth = 0;
+	mHeight = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // ~SDLWindow
@@ -57,6 +59,8 @@ s32 SDLWindow::init(s32 w, s32 h, const char *title)
 		return (-1);
 	}
 	mIsRunning = true;
+	mWidth = w;
+	mHeight = h;
 	C62EMU_LOG_INFO("sdl2", "window created: %dx%d (%s)", w, h, title);
 	return (0);
 }
