@@ -1,6 +1,7 @@
 # src/CMakeLists.txt
 
 # サブディレクトリ追加 
+add_subdirectory(render/d3d12)
 
 # 実行ファイル 
 add_executable(c62emu
@@ -26,6 +27,7 @@ find_package(SDL2 REQUIRED)
 target_link_libraries(c62emu PRIVATE
 	SDL2::SDL2main
 	SDL2::SDL2-static
+	c62emu_render_d3d12
 )
 
 
