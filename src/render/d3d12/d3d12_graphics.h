@@ -9,12 +9,12 @@
 #include "interface/igraphics.h"
 #include "gfxctx.h"
 #include "swapchain.h"
-//#include "videoout.h"
+#include "videoout.h"
 #include <windows.h>
 #include <d3d12.h>
 
 #if defined(C62EMU_DEBUG)
-//#include "processmeter.h"
+#include "processmeter.h"
 #endif
 
 namespace c62emu {
@@ -31,11 +31,11 @@ private:
 	ID3D12Device		*mDevice;
 	GraphicsContext		*mGfxContext;
 	SwapChain			*mSwapChain;
-	//VideoOut			*mVideoOut;
+	VideoOut			*mVideoOut;
 
 #if defined(C62EMU_DEBUG)
 	ID3D12Debug		*mDebugLayer;
-	//ProcessMeter	*mProcessMeter;
+	ProcessMeter	*mProcessMeter;
 #endif
 };
 

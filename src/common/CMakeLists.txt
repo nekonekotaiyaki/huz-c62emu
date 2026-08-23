@@ -1,5 +1,8 @@
 # src/common
 
+# 算術ライブラリ 
+add_subdirectory(math)
+
 add_library(c62emu_common STATIC
 	logger.h
 	logger.cpp
@@ -17,5 +20,6 @@ target_compile_definitions(c62emu_common PRIVATE
 
 target_link_libraries(c62emu_common PUBLIC
 	nlohmann_json
+	c62emu_math
 )
 
