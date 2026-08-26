@@ -3,6 +3,7 @@
 // Desc		: ビデオアウト四角形 
 //--------------------------------------------------------------------------------------------------
 #include "videoout.h"
+#include "videoout_sandstorm.h"
 #include "common/logger.h"
 #include "common/math/mtx44.h"
 #include "shader/d3d12_shader_generated.h"
@@ -21,8 +22,6 @@ extern unsigned int gSandStormCshSize;
 
 #define	SIG_FLAG	(D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT)
 
-#define	TEX_W		(256)
-#define	TEX_H		(256)
 
 namespace c62emu {
 
@@ -162,11 +161,11 @@ s32 VideoOut::init(ID3D12Device *dev, u32 w, u32 h)
 		PSINFO psInfo;
 
 		// イメージサイズ 
-		psInfo.TexImageSize[0] = TEX_W;
-		psInfo.TexImageSize[1] = TEX_H;
+		psInfo.TexImageSize[0] = 0;
+		psInfo.TexImageSize[1] = 0;
 		psInfo.TexImageSize[2] = 0;
 		psInfo.TexImageSize[3] = 0;
-
+		
 		// 生成 
 		for (s32 i = 0; i < 2; i++) {
 			mConstantBuff[i] = new ConstantBuffer(mGfxContext->descriptorContext());
@@ -192,6 +191,7 @@ s32 VideoOut::init(ID3D12Device *dev, u32 w, u32 h)
 		if (result < 0) {
 			return (-1);
 		}
+
 		// b1転送 
 		result = mConstantBuff[1]->write(mGfxContext->transfer(), &psInfo, size[1]);
 		if (result < 0) {
@@ -201,17 +201,20 @@ s32 VideoOut::init(ID3D12Device *dev, u32 w, u32 h)
 
 	// デフォルトビデオアウト 
 	{
-		ComputeVideoOut::INIT_PARAM initParam = {TEX_W, TEX_H};
-		mNoise = new ComputeVideoOut(mGfxContext);
-		result = mNoise->init(dev, gSandStormCsh, gSandStormCshSize, &initParam);
+		VideoOutSandStorm *sandstorm = new VideoOutSandStorm(mGfxContext);
+		result = sandstorm->init(dev);
 		if (result < 0) {
 			C62EMU_LOG_ERROR("d3d12", "failed to initialize default videoout.");
+			delete sandstorm;
 			return (-1);
 		}
+		mNoise = sandstorm;
+
+		// カレントに設定する 
+		setCurrentVideoOut(mNoise);
 	}
 
 	C62EMU_LOG_INFO("d3d12", "set default video out...");
-	mCurrentVideoOut = mNoise;
 	return (0);
 }
 //--------------------------------------------------------------------------------------------------
@@ -308,6 +311,51 @@ s32 VideoOut::addDrawCommands()
 	drawCmd->resourceBarrier(res, texBuff->state());
 
 	return (0);
+}
+s32 VideoOut::setCurrentVideoOut(VideoOutSource *src)
+{
+	if (!src) {
+		C62EMU_LOG_WARN("d3d12", "setCurrentVideoOut: src is null!");
+		return (-1);
+	}
+
+	s32 result = UpdateTexInfo(src);
+	if (result < 0) {
+		C62EMU_LOG_ERROR("d3d12", "failed to update tex info.");
+		return (-1);
+	}
+	mCurrentVideoOut = src;
+	return (0);
+}
+//--------------------------------------------------------------------------------------------------
+// private
+//--------------------------------------------------------------------------------------------------
+// UpdateTexInfo
+// Desc		: srcのテクスチャサイズに合わせてPSINFOを更新する 
+// Param	: VideoOutSource*
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
+s32 VideoOut::UpdateTexInfo(VideoOutSource *src)
+{
+	Texture2D *tex = src->texture();
+	if (!tex) {
+		C62EMU_LOG_WARN("d3d12", "UpdateTexInfo: src has null texture!");
+		return (-1);
+	}
+
+	// イメージサイズ 
+	struct PSINFO {
+		u32 TexImageSize[4];
+	} psInfo;
+	psInfo.TexImageSize[0] = tex->width();
+	psInfo.TexImageSize[1] = tex->height();
+	psInfo.TexImageSize[2] = 0;
+	psInfo.TexImageSize[3] = 0;
+
+	// b1転送 
+	s32 result = mConstantBuff[1]->write(mGfxContext->transfer(), &psInfo, sizeof(PSINFO));
+	return (result);
 }
 
 }	// c62emu

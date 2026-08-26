@@ -11,7 +11,7 @@
 #include "pipelinestate.h"
 #include "vertexbuffer.h"
 #include "constantbuffer.h"
-#include "compute_videoout.h"
+#include "videoout_source.h"
 #include <d3d12.h>
 
 namespace c62emu {
@@ -23,15 +23,18 @@ public:
 	s32 init(ID3D12Device *dev, u32 w, u32 h);
 	s32 shutdown();
 	s32 addDrawCommands();
+	s32 setCurrentVideoOut(VideoOutSource *src);
 			
 private:
+	s32 UpdateTexInfo(VideoOutSource *src);
+
 	GraphicsContext	*mGfxContext;
 	RootSignature	*mRootSignature;
 	PipelineState	*mPipelineState;
 	VertexBuffer	*mVertexBuff;
 	ConstantBuffer	*mConstantBuff[2];
-	ComputeVideoOut	*mNoise;
-	ComputeVideoOut	*mCurrentVideoOut;
+	VideoOutSource	*mNoise;
+	VideoOutSource	*mCurrentVideoOut;
 };
 
 }	// c62emu

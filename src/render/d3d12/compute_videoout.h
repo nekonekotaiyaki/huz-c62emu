@@ -18,6 +18,9 @@ public:
 	struct INIT_PARAM {
 		u32 w;
 		u32 h;
+		u32	groupX;
+		u32	groupY;
+		u32	groupZ;
 	};
 
 	ComputeVideoOut(GraphicsContext *gfxContext);

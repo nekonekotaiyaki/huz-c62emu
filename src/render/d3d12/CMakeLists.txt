@@ -40,6 +40,9 @@ add_library(c62emu_render_d3d12 STATIC
 	compute.cpp
 	compute_videoout.h
 	compute_videoout.cpp
+	videoout_source.h
+	videoout_sandstorm.h
+	videoout_sandstorm.cpp
 )
 
 target_include_directories(c62emu_render_d3d12 PUBLIC

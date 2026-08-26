@@ -45,6 +45,9 @@ s32 ComputeVideoOut::init(ID3D12Device *dev, const u8 *cs, u32 csSize, void *par
 	INIT_PARAM *initParam = (INIT_PARAM*)param;
 	s32 result;
 
+	// ディスパッチグループ数を設定 
+	SetDispatchGroups(initParam->groupX, initParam->groupY, initParam->groupZ);
+
 	// RootSignatureを作る 
 	mRootSignature = new RootSignature();
 	mRootSignature->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1, 0);		// u0
@@ -153,14 +156,12 @@ s32 ComputeVideoOut::dispatch()
 
 	// コマンド 
 	ID3D12GraphicsCommandList *list = computeCmd->list();
-	u32 x = (mTexture->width()  + 7) >> 3;	// numthreadsが8で作られている前提 
-	u32 y = (mTexture->height() + 7) >> 3;	// numthreadsが8で作られている前提 
 	list->SetComputeRootSignature(mRootSignature->get());
 	list->SetPipelineState(mPipelineState);
 	list->SetDescriptorHeaps(1, heaps);
 	list->SetComputeRootDescriptorTable(0, mTexture->handleGpu(1));		// UAV
 	list->SetComputeRootDescriptorTable(1, mConstantBuff->handleGpu());	// CBV
-	list->Dispatch(x, y, 1);
+	list->Dispatch(mGroupX, mGroupY, mGroupZ);
 
 	// UAVバリア 
 	computeCmd->resourceBarrier(res);

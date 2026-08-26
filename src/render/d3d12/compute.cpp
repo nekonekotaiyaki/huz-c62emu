@@ -23,6 +23,11 @@ Compute::Compute(GraphicsContext *gfxContext)
 	mRootSignature = nullptr;
 	mPipelineState = nullptr;
 	mCmdQueue = nullptr;
+
+	// 未設定時は1x1x1
+	mGroupX = 1;
+	mGroupY = 1;
+	mGroupZ = 1;
 }
 //--------------------------------------------------------------------------------------------------
 // ~Compute
@@ -103,6 +108,20 @@ void Compute::ReleasePipelineState()
 		mPipelineState->Release();
 		mPipelineState = nullptr;
 	}
+}
+//--------------------------------------------------------------------------------------------------
+// SetDispatchGroups
+// Desc		: ディスパッチのグループ数を設定する 
+// Param	: X  
+//			: Y
+//			: Z
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Compute::SetDispatchGroups(u32 x, u32 y, u32 z)
+{
+	mGroupX = x;
+	mGroupY = y;
+	mGroupZ = z;
 }
 
 }	// c62emu

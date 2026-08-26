@@ -24,12 +24,20 @@ public:
 protected:
 	s32 CreatePipelineState(ID3D12Device *dev, const u8 *cs, const u32 size);
 	void ReleasePipelineState();
+	void SetDispatchGroups(u32 x, u32 y, u32 z);
 
 	GraphicsContext		*mGfxContext;
 	Fence				*mFence;
 	RootSignature		*mRootSignature;
 	ID3D12PipelineState	*mPipelineState;
 	ID3D12CommandQueue	*mCmdQueue;
+
+	// ディスパッチグループ数。
+	// numthreadsとの対応をできるようにする。 
+	// Compute/ComputeVideoOut自体はこの値の意味を関知しない 
+	u32	mGroupX;
+	u32	mGroupY;
+	u32	mGroupZ;
 };
 
 }	// c62emu
