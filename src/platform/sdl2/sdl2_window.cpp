@@ -42,8 +42,10 @@ SDLWindow::~SDLWindow()
 //--------------------------------------------------------------------------------------------------
 s32 SDLWindow::init(s32 w, s32 h, const char *title)
 {
+	C62EMU_LOG_ERROR("sdl2", "initializing SDL_VIDEO...");
+
 	if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-		C62EMU_LOG_ERROR("sdl2", "SDL_Init failed.: %s", SDL_GetError());
+		C62EMU_LOG_ERROR("sdl2", "SDL_Init video failed.: %s", SDL_GetError());
 		return (-1);
 	}
 
@@ -78,6 +80,7 @@ void SDLWindow::shutdown()
 		C62EMU_LOG_INFO("sdl2", "wndow destroyed.");
 	}
 	SDL_Quit();
+	C62EMU_LOG_INFO("sdl2", "SDL_VIDEO termiated.");
 }
 //--------------------------------------------------------------------------------------------------
 // requestClose

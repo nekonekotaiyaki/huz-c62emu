@@ -28,6 +28,7 @@ huzApp::huzApp()
 	mPlatform = nullptr;
 	mGraphics = nullptr;
 	mVce = nullptr;
+	mAudioMixer = nullptr;
 	mInitialized = false;
 }
 //--------------------------------------------------------------------------------------------------
@@ -70,6 +71,13 @@ s32 huzApp::init()
 		return (-1);
 	}
 
+	// オーディオプレットフォーム初期化 
+	mAudio = new SDLAudio();
+	result = mAudio->init(44100, 2);
+	if (result < 0) {
+		return (-1);
+	}
+
 	// プラットフォーム生成 
 	mPlatform = new SDLPlatform();
 	mPlatform->setWindow(mWindow);
@@ -89,6 +97,12 @@ s32 huzApp::init()
 		return (-1);
 	}
 
+	// オーディオミキサー作成 
+	mAudioMixer = CreateSbMixer();
+	if (!mAudioMixer) {
+		return (-1);
+	}
+
 	// テスト 
 	mGraphics->switchVideoOutSource(AsVideoOutSource(mVce));
 
@@ -96,7 +110,7 @@ s32 huzApp::init()
 	mTimer = new SDLTimer();
 
 	// エミュレータ本体を生成  
-	mMachine = new Machine(mVce, mInput);
+	mMachine = new Machine(mVce, mAudioMixer, mInput);
 	mInitialized = true;
 	return (0);
 }
@@ -118,6 +132,10 @@ void huzApp::shutdown(s32 mode)
 		if (mMachine) {
 			delete mMachine;
 			mMachine = nullptr;
+		}
+		if (mAudioMixer) {
+			delete mAudioMixer;
+			mAudioMixer = nullptr;
 		}
 		if (mVce) {
 			delete mVce;

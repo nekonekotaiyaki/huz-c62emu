@@ -10,10 +10,11 @@ namespace c62emu {
 // Machine
 // Desc		: コンストラクタ 
 // Param	: ビデオカラーエンコーダーインターフェース 
+//			: SOUNDBOX インターフェース 
 //			: 入力インターフェース 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-Machine::Machine(IVce *vce, IInput *input)
+Machine::Machine(IVce *vce, ISoundBox *sb, IInput *input)
 {
 	mInput = input;
 
@@ -24,6 +25,8 @@ Machine::Machine(IVce *vce, IInput *input)
 		nullptr,	// supB
 		nullptr,	// aurora
 		nullptr);	// king
+
+	mSB = new c6230::Core(sb);
 }
 //--------------------------------------------------------------------------------------------------
 // ~Machine
@@ -34,6 +37,7 @@ Machine::Machine(IVce *vce, IInput *input)
 Machine::~Machine()
 {
 	delete mNT;
+	delete mSB;
 }
 //--------------------------------------------------------------------------------------------------
 // reset
@@ -43,9 +47,8 @@ Machine::~Machine()
 //--------------------------------------------------------------------------------------------------
 void Machine::reset()
 {
-	if (mNT) {
-		mNT->reset();
-	}
+	mNT->reset();
+	mSB->reset();
 }
 //--------------------------------------------------------------------------------------------------
 // run
@@ -55,7 +58,11 @@ void Machine::reset()
 //--------------------------------------------------------------------------------------------------
 void Machine::run()
 {
+	// NTが最初 
 	mNT->process();
+
+	// 後のもの 
+	mSB->process();
 }
 
 }	// c62emu

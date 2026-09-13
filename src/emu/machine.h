@@ -8,21 +8,26 @@
 #include "common/types.h"
 #include "interface/iinput.h"
 #include "interface/ivce.h"
+#include "interface/isoundbox.h"
 #include "c6261/c6261_core.h"
+#include "c6230/c6230_core.h"
 
 namespace c62emu {
 
 class Machine {
 public:
-	Machine(IVce *vce, IInput *mInput);
+	Machine(IVce *vce, ISoundBox *sb, IInput *mInput);
 	virtual ~Machine();
 
 	void reset();
 	void run();
 
 private:
-	IInput		*mInput;	// 破棄しない 
 	c6261::Core	*mNT;
+	c6230::Core	*mSB;
+
+	// 破棄しない 
+	IInput		*mInput;
 };
 
 }	// c62emu
