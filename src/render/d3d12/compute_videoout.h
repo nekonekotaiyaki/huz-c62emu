@@ -33,6 +33,10 @@ public:
 		return (mTexture);
 	}
 
+protected:
+	virtual void BuildAdditionalTables(RootSignature *rootSig) { }
+	virtual void BindAdditionalResources(ID3D12GraphicsCommandList *list) { }
+
 private:
 	Texture2D		*mTexture;
 	ConstantBuffer	*mConstantBuff;

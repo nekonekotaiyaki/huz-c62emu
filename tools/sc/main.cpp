@@ -22,7 +22,7 @@ struct SHADER_CODE {
 static int Load(const char *filePath, std::string &symbol, std::string &target, std::string &code);
 static ID3DBlob *Compile(
 	const char *symbol, const char *target, const char *shaderCode, unsigned int size);
-static int WriteGeneratedFiles(std::vector<SHADER_CODE> &files);
+static int WriteGeneratedFiles(std::vector<SHADER_CODE> &files, const std::string &outputBase);
 
 //---------------------------------------------------------------------------------------------------
 // Load
@@ -116,25 +116,29 @@ static ID3DBlob *Compile(
 // WriteGeneratedFiles
 // Desc		: h/cppファイルに書き出す 
 // Param	: シェーダーコードリスト 
+//			: 出力ファイルのベース名（<base>_generated.h / <base>_generated.cpp として出力） 
 // Return	:  0=成功 
 //			: -1=失敗 
 //---------------------------------------------------------------------------------------------------
-static int WriteGeneratedFiles(std::vector<SHADER_CODE> &files)
+static int WriteGeneratedFiles(std::vector<SHADER_CODE> &files, const std::string &outputBase)
 {
-	FILE *h = fopen("shaders_generated.h", "w");
-	FILE *cpp = fopen("shaders_generated.cpp", "w");
+	std::string hPath = outputBase + "_generated.h";
+	std::string cppPath = outputBase + "_generated.cpp";
+
+	FILE *h = fopen(hPath.c_str(), "w");
+	FILE *cpp = fopen(cppPath.c_str(), "w");
 	if (!h || !cpp) {
 		if (h) {
 			fclose(h);
 		}
 		else {
-			fprintf(stderr, "Cannot open shaders_generated.h\n");
+			fprintf(stderr, "Cannot open %s\n", hPath.c_str());
 		}
 		if (cpp) {
 			fclose(cpp);
 		}
 		else {
-			fprintf(stderr, "Cannot open shaders_generated.cpp\n");
+			fprintf(stderr, "Cannot open %s\n", cppPath.c_str());
 		}
 		return (-1);
 	}
@@ -179,19 +183,24 @@ static int WriteGeneratedFiles(std::vector<SHADER_CODE> &files)
 //---------------------------------------------------------------------------------------------------
 // main
 // Desc		: おまじない 
+// Param	: argv[1]  = 出力ファイルのベース名（<base>_generated.h/.cpp として出力） 
+//			: argv[2..] = シェーダーファイル群 
 // Return	: おまじない 
 //---------------------------------------------------------------------------------------------------
 int main(int argc, char *argv[])
 {
-	if (argc < 2) {
-		printf("sc files...");
+	if (argc < 3) {
+		printf("sc <output_basename> files...\n");
 		return (0);
 	}
+
+	// 出力ベース名 
+	std::string outputBase = argv[1];
 
 	// シェーダーリスト 
 	std::vector<SHADER_CODE> files;
 	int result;
-	for (int i = 1; i < argc; i++) {
+	for (int i = 2; i < argc; i++) {
 		std::string symbol, target, code;
 		result = Load(argv[i], symbol, target, code);
 		if (result < 0) {
@@ -213,7 +222,6 @@ int main(int argc, char *argv[])
 	}
 
 	// 書き出し 
-	result = WriteGeneratedFiles(files);
+	result = WriteGeneratedFiles(files, outputBase);
 	return (result);
 }
-

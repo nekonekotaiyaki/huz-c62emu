@@ -7,6 +7,8 @@ add_library(c62emu_platform_sdl2 STATIC
 	sdl2_input.cpp
 	sdl2_audio.h
 	sdl2_audio.cpp
+	sdl2_timer.h
+	sdl2_timer.cpp
 	sdl2_platform.h
 	sdl2_platform.cpp
 )

@@ -26,6 +26,8 @@ add_library(c62emu_render_d3d12 STATIC
 	indexbuffer.cpp
 	constantbuffer.h
 	constantbuffer.cpp
+	computebuffer.h
+	computebuffer.cpp
 	transfer.h
 	transfer.cpp
 	processmeter.h
@@ -53,7 +55,10 @@ target_compile_definitions(c62emu_render_d3d12 PRIVATE
 	$<$<CONFIG:Debug>:C62EMU_DEBUG>
 )
 
-target_link_libraries(c62emu_render_d3d12 PRIVATE c62emu_d3d12_shader)
+target_link_libraries(c62emu_render_d3d12 PRIVATE
+	c62emu_common
+	c62emu_d3d12_shader
+)
 target_link_libraries(c62emu_render_d3d12 PUBLIC
 	d3d12
 	dxgi

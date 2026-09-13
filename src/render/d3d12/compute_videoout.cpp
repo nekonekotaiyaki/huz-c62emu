@@ -52,6 +52,7 @@ s32 ComputeVideoOut::init(ID3D12Device *dev, const u8 *cs, u32 csSize, void *par
 	mRootSignature = new RootSignature();
 	mRootSignature->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1, 0);		// u0
 	mRootSignature->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0, 1, 0);		// b0
+	BuildAdditionalTables(mRootSignature);
 	result = mRootSignature->build(dev, D3D12_ROOT_SIGNATURE_FLAG_NONE);
 	if (result < 0) {
 		return (-1);
@@ -161,6 +162,7 @@ s32 ComputeVideoOut::dispatch()
 	list->SetDescriptorHeaps(1, heaps);
 	list->SetComputeRootDescriptorTable(0, mTexture->handleGpu(1));		// UAV
 	list->SetComputeRootDescriptorTable(1, mConstantBuff->handleGpu());	// CBV
+	BindAdditionalResources(list);
 	list->Dispatch(mGroupX, mGroupY, mGroupZ);
 
 	// UAVバリア 

@@ -216,6 +216,21 @@ s32 D3D12Graphics::drawFrame(double delta)
 	mSwapChain->drawBack(mDevice);
 	return (0);
 }
+//--------------------------------------------------------------------------------------------------
+// switchVideoOutSource
+// Desc		: ビデオアウトソースを設定する 
+// Param	: IGraphicsがVideoOutSourceを知らないため、void*で渡される 
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
+s32 D3D12Graphics::switchVideoOutSource(void *src)
+{
+	s32 result = -1;
+	if (mVideoOut) {
+		result = mVideoOut->setCurrentVideoOut((VideoOutSource*)src);
+	}
+	return (result);
+}
 
 }	// c62emu 
 

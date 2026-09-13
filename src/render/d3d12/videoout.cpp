@@ -312,11 +312,18 @@ s32 VideoOut::addDrawCommands()
 
 	return (0);
 }
+//--------------------------------------------------------------------------------------------------
+// setCurrentVideoOut
+// Desc		: ビデオアウトを切り替える 
+// Param	: 対象のビデオアウト 
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
 s32 VideoOut::setCurrentVideoOut(VideoOutSource *src)
 {
 	if (!src) {
-		C62EMU_LOG_WARN("d3d12", "setCurrentVideoOut: src is null!");
-		return (-1);
+		C62EMU_LOG_INFO("d3d12", "setCurrentVideoOut: src is noise!");
+		return (setCurrentVideoOut(mNoise));
 	}
 
 	s32 result = UpdateTexInfo(src);

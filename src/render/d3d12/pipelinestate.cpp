@@ -16,6 +16,7 @@ namespace c62emu {
 PipelineState::PipelineState()
 {
 	mState = nullptr;
+	mDesc = {};	// 0クリア	
 
 	// いくつかは固定 
 	mDesc.Flags = D3D12_PIPELINE_STATE_FLAG_NONE;

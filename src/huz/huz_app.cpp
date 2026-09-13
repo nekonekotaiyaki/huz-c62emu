@@ -2,7 +2,7 @@
 // File		: huz_app.cpp
 // Desc		: アプリメイン  
 //--------------------------------------------------------------------------------------------------
-#include "huz_app.h"
+#include "huz/huz_app.h"
 #include "common/config.h"
 
 #define	APP_NAME	"huz"
@@ -24,8 +24,10 @@ huzApp::huzApp()
 	mWindow = nullptr;
 	mInput = nullptr;
 	mAudio = nullptr;
+	mTimer = nullptr;
 	mPlatform = nullptr;
 	mGraphics = nullptr;
+	mVce = nullptr;
 	mInitialized = false;
 }
 //--------------------------------------------------------------------------------------------------
@@ -36,7 +38,8 @@ huzApp::huzApp()
 //--------------------------------------------------------------------------------------------------
 huzApp::~huzApp()
 {
-	shutdown();
+	// 強制削除 
+	shutdown(0);
 }
 //--------------------------------------------------------------------------------------------------
 // init
@@ -80,34 +83,69 @@ s32 huzApp::init()
 		return (-1);
 	}
 
+	// ビデオカラーエンコーダーを作っておく 
+	mVce = CreateNtVce(mGraphics);
+	if (!mVce) {
+		return (-1);
+	}
+
+	// テスト 
+	mGraphics->switchVideoOutSource(AsVideoOutSource(mVce));
+
+	// タイマー 
+	mTimer = new SDLTimer();
+
 	// エミュレータ本体を生成  
-	mMachine = new Machine(mInput);
+	mMachine = new Machine(mVce, mInput);
 	mInitialized = true;
 	return (0);
 }
 //--------------------------------------------------------------------------------------------------
 // shutdown
 // Desc		: 終了処理 
-// Param	: なし 
+// Param	: 0のときは強制削除  
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void huzApp::shutdown()
+void huzApp::shutdown(s32 mode)
 {
-	if (mInitialized) {
+	// モードが非ゼロで初期化されていないなら何もしない 
+	if (mode && !mInitialized) {
+		return;
+	}
+
+	// 0のとき、あるいは初期化済の時に削除が走る 
+	if (!mode || mInitialized) {
 		if (mMachine) {
 			delete mMachine;
+			mMachine = nullptr;
+		}
+		if (mVce) {
+			delete mVce;
+			mVce = nullptr;
+		}
+		if (mGraphics) {
+			delete mGraphics;
+			mGraphics = nullptr;
 		}
 		if (mPlatform) {
 			delete mPlatform;
+			mPlatform = nullptr;
+		}
+		if (mTimer) {
+			delete mTimer;
+			mTimer = nullptr;
 		}
 		if (mAudio) {
 			delete mAudio;
+			mAudio = nullptr;
 		}
 		if (mInput) {
 			delete mInput;
+			mInput = nullptr;
 		}
 		if (mWindow) {
 			delete mWindow;
+			mWindow = nullptr;
 		}
 		mInitialized = false;
 	}
@@ -124,10 +162,19 @@ void huzApp::run()
 		return;
 	}
 
+	// マシンをリセット 
+	mMachine->reset();
+
+	const double frameTime = 1.0 / 60.0;
 	while (mPlatform->isRunning()) {
 		mPlatform->pumpEvents();
 		mMachine->run();
-		mGraphics->drawFrame(0.0);
+
+		double elapsedTime = mTimer->tick();
+		if (elapsedTime < frameTime) {
+			mTimer->sleep((u32)((frameTime - elapsedTime) * 1000));
+		}
+		mGraphics->drawFrame(mTimer->tick());
 	}
 }
 	

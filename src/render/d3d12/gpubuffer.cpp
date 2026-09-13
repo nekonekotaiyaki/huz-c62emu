@@ -54,7 +54,7 @@ s32 GpuBuffer::init(ID3D12Device *dev, D3D12_RESOURCE_DESC *desc, D3D12_RESOURCE
 
 	// 失敗 
 	if (FAILED(hr)) {
-		C62EMU_LOG_ERROR("d3d12", "failed to create committed resource.: 0x%x", hr);
+		C62EMU_LOG_ERROR("d3d12", "GpuBuffer: failed to create committed resource.: 0x%x", hr);
 		return (-1);
 	}
 

@@ -14,11 +14,11 @@ public:
 	SDLInput();
 	virtual ~SDLInput();
 
-	s32 init() override;
-	void shutdown() override;
+	virtual s32 init() override;
+	virtual void shutdown() override;
 
-	bool isButtonDown(s32 player, s32 button) override;
-	void updateJoystickStatus(bool connected) override;
+	virtual bool isButtonDown(s32 player, s32 button) override;
+	virtual void updateJoystickStatus(bool connected) override;
 };
 
 }	// c62emu

@@ -14,8 +14,8 @@ public:
 	SDLPlatform();
 	virtual ~SDLPlatform();
 
-	void pumpEvents() override;
-	bool isRunning() override;
+	virtual void pumpEvents() override;
+	virtual bool isRunning() override;
 };
 
 }	// c62emu
