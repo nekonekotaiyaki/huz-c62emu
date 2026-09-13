@@ -19,11 +19,11 @@ D3D12Graphics::D3D12Graphics()
 	mDevice = nullptr;
 	mGfxContext = nullptr;
 	mSwapChain = nullptr;
-	//mVideoOut = nullptr;
+	mVideoOut = nullptr;
 
 #if defined(C62EMU_DEBUG)
 	mDebugLayer = nullptr;
-	//mProcessMeter = nullptr;
+	mProcessMeter = nullptr;
 #endif
 }
 //--------------------------------------------------------------------------------------------------
@@ -132,7 +132,6 @@ s32 D3D12Graphics::init(void *handle, s32 w, s32 h, bool fullscreen)
 		return (-1);
 	}
 
-	/*
 	// ビデオアウト 
 	mVideoOut = new VideoOut(mGfxContext);
 	result = mVideoOut->init(mDevice, w, h);
@@ -150,7 +149,6 @@ s32 D3D12Graphics::init(void *handle, s32 w, s32 h, bool fullscreen)
 	}
 
 #endif
-	*/
 
 	return (0);
 }
@@ -167,20 +165,16 @@ s32 D3D12Graphics::shutdown()
 		mDebugLayer->Release();
 		mDebugLayer = nullptr;
 	}
-	/*
 	if (mProcessMeter) {
 		delete mProcessMeter;
 		mProcessMeter = nullptr;
 	}
-	*/
 #endif
 
-	/*
 	if (mVideoOut) {
 		delete mVideoOut;
 		mVideoOut = nullptr;
 	}
-	*/
 	if (mSwapChain) {
 		delete mSwapChain;
 		mSwapChain = nullptr;
@@ -209,7 +203,6 @@ s32 D3D12Graphics::drawFrame(double delta)
 
 	// ここでエミュレータの出力を描画 
 
-	/*
 	// ビデオアウト 
 	if (mVideoOut) {
 		mVideoOut->addDrawCommands();
@@ -218,11 +211,25 @@ s32 D3D12Graphics::drawFrame(double delta)
 #if defined(C62EMU_DEBUG)
 	mProcessMeter->addDrawCommands(delta);
 #endif
-	*/
 
 	// 描画（同期付き）。描画コマンドはここでクローズされる  
 	mSwapChain->drawBack(mDevice);
 	return (0);
+}
+//--------------------------------------------------------------------------------------------------
+// switchVideoOutSource
+// Desc		: ビデオアウトソースを設定する 
+// Param	: IGraphicsがVideoOutSourceを知らないため、void*で渡される 
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
+s32 D3D12Graphics::switchVideoOutSource(void *src)
+{
+	s32 result = -1;
+	if (mVideoOut) {
+		result = mVideoOut->setCurrentVideoOut((VideoOutSource*)src);
+	}
+	return (result);
 }
 
 }	// c62emu 

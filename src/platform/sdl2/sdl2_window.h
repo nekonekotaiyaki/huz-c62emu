@@ -15,18 +15,18 @@ public:
 	SDLWindow();
 	virtual ~SDLWindow();
 
-	s32 init(s32 w, s32 h, const char *title) override;
-	void shutdown() override;
-	void requestClose() override;
-	void *nativeHandle() override;
+	virtual s32 init(s32 w, s32 h, const char *title) override;
+	virtual void shutdown() override;
+	virtual void requestClose() override;
+	virtual void *nativeHandle() override;
 
-	inline bool isRunning() override  {
+	virtual inline bool isRunning() override  {
 		return (mIsRunning);
 	}
-	inline s32 width() override {
+	virtual inline s32 width() override {
 		return (mWidth);
 	}
-	inline s32 height() override {
+	virtual inline s32 height() override {
 		return (mHeight);
 	}
 

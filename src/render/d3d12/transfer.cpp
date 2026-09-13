@@ -285,7 +285,7 @@ ID3D12Resource *Transfer::CreateBuffer(
 
 	// 失敗 
 	if (FAILED(hr)) {
-		C62EMU_LOG_ERROR("d3d12", "failed to create committed resource.: 0x%x", hr);
+		C62EMU_LOG_ERROR("d3d12", "Transfer: failed to create committed resource.: 0x%x", hr);
 		return (nullptr);
 	}
 	return (res);

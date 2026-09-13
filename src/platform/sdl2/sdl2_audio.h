@@ -14,13 +14,13 @@ public:
 	SDLAudio();
 	virtual ~SDLAudio();
 
-	s32 init(s32 sampleRate, u32 channels) override;
-	void shutdown() override;
+	virtual s32 init(s32 sampleRate, u32 channels) override;
+	virtual void shutdown() override;
 
-	void setCallback(AudioPullCallback callback, void *userdata) override;
+	virtual void setCallback(AudioPullCallback callback, void *userdata) override;
 
-	void suspend() override;
-	void resume() override;
+	virtual void suspend() override;
+	virtual void resume() override;
 
 };
 

@@ -1,4 +1,8 @@
 build/
 bin/
 old/
+src/render/d3d12/shader/*_generated.h
+src/render/d3d12/shader/*_generated.cpp
+src/devices/d3d12/shader/*_generated.h
+src/devices/d3d12/shader/*_generated.cpp
 

@@ -1,0 +1,21 @@
+// ピクセルシェーダー 
+// 頂点カラー、ライトなし 
+
+// 入力（使っていない）
+struct PSInput {
+	float4 Position : SV_POSITION;
+};
+
+// 定数バッファ 
+cbuffer COL  : register(b2) {
+	float4 Color;
+};
+
+
+// エントリー 
+float4 main(PSInput In) : SV_Target
+{
+	return (Color);
+}
+
+

@@ -31,6 +31,9 @@ target_include_directories(nlohmann_json INTERFACE
 	${CMAKE_SOURCE_DIR}/third_party
 )
 
+# ツール類のコンパイル  
+add_subdirectory(tools)
+
 # srcディレクトリに移動 
 add_subdirectory(src)
 

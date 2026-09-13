@@ -7,18 +7,22 @@
 
 #include "common/types.h"
 #include "interface/iinput.h"
+#include "interface/ivce.h"
+#include "c6261/c6261_core.h"
 
 namespace c62emu {
 
 class Machine {
 public:
-	Machine(IInput *mInput);
+	Machine(IVce *vce, IInput *mInput);
 	virtual ~Machine();
 
+	void reset();
 	void run();
 
 private:
-	IInput	*mInput;	// 破棄しない 
+	IInput		*mInput;	// 破棄しない 
+	c6261::Core	*mNT;
 };
 
 }	// c62emu

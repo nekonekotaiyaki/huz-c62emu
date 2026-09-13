@@ -1,0 +1,49 @@
+//--------------------------------------------------------------------------------------------------
+// File		: c6261_core.h
+// Desc		: New鉄 コア 
+//--------------------------------------------------------------------------------------------------
+#ifndef	__C62EMU_C6261_CORE_H__
+#define	__C62EMU_C6261_CORE_H__
+
+#include "common/types.h"
+#include "interface/ivce.h"
+#include "interface/idevice.h"
+#include "interface/ivideodevice.h"
+#include "c6261_reg.h"
+#include "c6261_pltt.h"
+#include "c6261_vdcsel.h"
+
+namespace c62emu {
+namespace c6261 {
+
+class Core : public IDevice {
+public:
+	Core(
+		IVce *vce,
+		IDevice *cpu,
+		IVideoDevice *supa,
+		IVideoDevice *supb,
+		IVideoDevice *aur,
+		IVideoDevice *king);
+	virtual ~Core();
+
+	virtual void reset() override;
+	virtual void process() override;
+
+private:
+	void Interlace(bool shift1by2);
+	void NonInterlace(bool line263);
+
+	IVce			*mVce;
+	IDevice			*mCpu;
+	IVideoDevice	*mKing;
+	VdcSelector		*mVdc;
+	Register		*mReg;
+	Palette			*mPltt;
+};
+
+
+}	// c6261
+}	// c62emu
+
+#endif	// __C62EMU_C6261_CORE_H__

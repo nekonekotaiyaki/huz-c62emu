@@ -9,8 +9,10 @@
 #include "platform/sdl2/sdl2_window.h"
 #include "platform/sdl2/sdl2_input.h"
 #include "platform/sdl2/sdl2_audio.h"
+#include "platform/sdl2/sdl2_timer.h"
 #include "platform/sdl2/sdl2_platform.h"
 #include "render/d3d12/d3d12_graphics.h"
+#include "devices/d3d12/nt_vce.h"
 #include "emu/machine.h"
 
 namespace c62emu {
@@ -21,7 +23,7 @@ public:
 	virtual ~huzApp();
 
 	s32 init();
-	void shutdown();
+	void shutdown(s32 mode);
 	void run();
 	
 private:
@@ -29,8 +31,10 @@ private:
 	SDLWindow	*mWindow;
 	SDLInput	*mInput;
 	SDLAudio	*mAudio;
+	SDLTimer	*mTimer;
 	SDLPlatform	*mPlatform;
 	D3D12Graphics	*mGraphics;
+	NtVce			*mVce;
 	bool	mInitialized;
 };
 
