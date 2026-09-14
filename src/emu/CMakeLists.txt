@@ -9,6 +9,14 @@ add_library(c62emu_emu STATIC
 	c6261/c6261_core.cpp
 	c6261/c6261_vdcsel.h
 	c6261/c6261_vdcsel.cpp
+	c6230/c6230_core.h
+	c6230/c6230_core.cpp
+	c6230/c6230_psg.h
+	c6230/c6230_psg.cpp
+	c6230/c6230_adp.h
+	c6230/c6230_adp.cpp
+	c6230/c6230_linein.h
+	c6230/c6230_linein.cpp
 )
 
 target_include_directories(c62emu_emu PUBLIC

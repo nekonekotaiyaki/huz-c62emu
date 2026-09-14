@@ -1,13 +1,13 @@
-# src/device/d3d12/CMakeLists.txt
+# src/device/CMakeLists.txt
 
-# シェーダー 
-add_subdirectory(shader)
-
+add_subdirectory(d3d12/shader)
 
 # 最終出力をライブラリに追加
 add_library(c62emu_device STATIC
-	nt_vce.h
-	nt_vce.cpp
+	d3d12/nt_vce.h
+	d3d12/nt_vce.cpp
+	sdl2/sb_mixer.h
+	sdl2/sb_mixer.cpp
 )
 
 # パスを通す 

@@ -5,7 +5,7 @@ add_subdirectory(huz)
 add_subdirectory(common)
 add_subdirectory(platform/sdl2)
 add_subdirectory(render/d3d12)
-add_subdirectory(devices/d3d12)
+add_subdirectory(devices)
 add_subdirectory(emu)
 
 # 実行ファイル 
