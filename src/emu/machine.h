@@ -10,6 +10,7 @@
 #include "interface/ivce.h"
 #include "interface/isoundbox.h"
 #include "c6261/c6261_core.h"
+#include "c6272/c6272_core.h"
 #include "c6230/c6230_core.h"
 
 namespace c62emu {
@@ -24,6 +25,7 @@ public:
 
 private:
 	c6261::Core	*mNT;
+	c6272::Core	*mKING;
 	c6230::Core	*mSB;
 
 	// 破棄しない 
