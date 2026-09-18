@@ -131,6 +131,12 @@ void Core::process()
 	// 画面表示 
 	mVce->output();
 }
+//--------------------------------------------------------------------------------------------------
+// Interlace
+// Desc		: インターレース 
+// Param	: 1/2ドットシフトするかどうか 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void Core::Interlace(bool shift1by2)
 {
 	// NTSC信号の525ラインで回す 
@@ -148,31 +154,38 @@ void Core::Interlace(bool shift1by2)
 		// CPUサイクルをラスター期間分進ませる 
 		// Hブランク=1131クロック（この間DIPS=1）
 		//mCpu->runCycles(1131);
+		
+		// ビデオデバイスの処理 
+		mVdc->process();
+		mKing->process();
 
 		// 水平同期  
-		mVdc->onHsync(raster);
-		//mKing->onHsync(raster);
+		mVdc->onHsync(line);
+		mKing->onHsync(line);
 
-		// ラインを更新 
-		line++;
+		// 非表示状態にする 
+		mReg->SET_SR_DISP(0);
+		
+		// CPUサイクルを水平同期期間分進ませる 
+		// Hブランク=234クロック 
+		//mCpu->runCycles(234);
 
 		// IVceに現状のレジスタを渡しておく 
 		if ((line >= 22) && (line <= 261)) {
 			mVce->latchRaster(line-22, mReg->get(), mPltt->get());
 		}
+
+		// ラインを更新 
+		line++;
 	}
 
 	// 偶数奇数変更 
 	oddeven ^= 1;
 	mReg->SET_SR_OE(oddeven);
 
-	// ビデオデバイスの処理 
-	mVdc->process();
-	//mKing->process();
-
 	// 垂直同期を送る 
 	mVdc->onVsync();
-	//mKing->onVsync();
+	mKing->onVsync();
 
 	// 非表示状態にする 
 	mReg->SET_SR_DISP(0);
@@ -181,6 +194,12 @@ void Core::Interlace(bool shift1by2)
 	// Vブランク=12285クロック（9H分）
 	//mCpu->runCycles(12285);
 }
+//--------------------------------------------------------------------------------------------------
+// NonInterlace
+// Desc		: ノンインターレース 
+// Param	: 263ラインかどうか 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void Core::NonInterlace(bool line263)
 {
 	s32 numLines = line263 ? 263 : 262;
@@ -192,10 +211,14 @@ void Core::NonInterlace(bool line263)
 		// CPUサイクルをラスター期間分進ませる 
 		// Hブランク=1131クロック（この間DIPS=1）
 		//mCpu->runCycles(1131);
+		
+		// ビデオデバイスの処理 
+		mVdc->process();
+		mKing->process();
 
 		// 水平同期  
 		mVdc->onHsync(raster);
-		//mKing->onHsync(raster);
+		mKing->onHsync(raster);
 
 		// 非表示状態にする 
 		mReg->SET_SR_DISP(0);
@@ -211,13 +234,9 @@ void Core::NonInterlace(bool line263)
 		}
 	}
 
-	// ビデオデバイスの処理 
-	mVdc->process();
-	//mKing->process();
-
 	// 垂直同期を送る 
 	mVdc->onVsync();
-	//mKing->onVsync();
+	mKing->onVsync();
 
 	// 非表示状態にする 
 	mReg->SET_SR_DISP(0);

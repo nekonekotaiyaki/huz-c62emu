@@ -9,6 +9,15 @@ add_library(c62emu_emu STATIC
 	c6261/c6261_core.cpp
 	c6261/c6261_vdcsel.h
 	c6261/c6261_vdcsel.cpp
+	c6272/c6272_reg.h
+	c6272/c6272_core.h
+	c6272/c6272_core.cpp
+	c6272/c6272_kbus.h
+	c6272/c6272_kbus.cpp
+	c6272/c6272_kr.h
+	c6272/c6272_kr.cpp
+	c6272/c6272_ks.h
+	c6272/c6272_ks.cpp
 	c6230/c6230_core.h
 	c6230/c6230_core.cpp
 	c6230/c6230_psg.h

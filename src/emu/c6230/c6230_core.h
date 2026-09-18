@@ -23,6 +23,10 @@ public:
 	virtual void reset() override;
 	virtual void process() override;
 
+	inline IKbusReceiver *kbusReceiver() {
+		return (mAdp);
+	}
+
 private:
 	ISoundBox	*mMixer;
 	Psg			*mPsg;

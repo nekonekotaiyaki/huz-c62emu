@@ -18,15 +18,17 @@ Machine::Machine(IVce *vce, ISoundBox *sb, IInput *input)
 {
 	mInput = input;
 
+	mSB = new c6230::Core(sb);
+
+	mKING = new c6272::Core(nullptr, mSB->kbusReceiver());
+
 	mNT = new c6261::Core(
 		vce,
 		nullptr,	// cpu
 		nullptr,	// supA
 		nullptr,	// supB
 		nullptr,	// aurora
-		nullptr);	// king
-
-	mSB = new c6230::Core(sb);
+		mKING);		// king
 }
 //--------------------------------------------------------------------------------------------------
 // ~Machine
@@ -36,8 +38,9 @@ Machine::Machine(IVce *vce, ISoundBox *sb, IInput *input)
 //--------------------------------------------------------------------------------------------------
 Machine::~Machine()
 {
-	delete mNT;
 	delete mSB;
+	delete mKING;
+	delete mNT;
 }
 //--------------------------------------------------------------------------------------------------
 // reset
@@ -48,6 +51,7 @@ Machine::~Machine()
 void Machine::reset()
 {
 	mNT->reset();
+	mKING->reset();
 	mSB->reset();
 }
 //--------------------------------------------------------------------------------------------------
