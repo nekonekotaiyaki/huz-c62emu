@@ -79,6 +79,12 @@
 #define	C6272_REG_KS_HALF1			(0x5e)	// KS ハーフアドレス#1 
 #define	C6272_REG_KRAM_MODE			(0x61)	// KRAM モード設定 
 
+// KRAM PAGE
+#define	C6272_KRAM_PAGE_SCP			(1 << 0)	// SCSI 転送ページ 
+#define	C6272_KRAM_PAGE_BGP			(1 << 4)	// BG 転送ページ 
+#define	C6272_KRAM_PAGE_SOP			(1 << 8)	// HuC6230 転送ページ 
+#define	C6272_KRAM_PAGE_RAP			(1 << 12)	// HuC6271 転送ページ 
+
 // KR CR
 #define	C6272_KR_CR_REN				(1 << 0)	// KRを有効 
 #define	C6272_KR_CR_RINT			(1 << 1)	// ラスター割り込み許可 

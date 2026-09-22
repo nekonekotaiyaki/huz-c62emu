@@ -5,9 +5,9 @@
 #include "sdl2_audio.h"
 #include "common/logger.h"
 #include <string.h>
+#include <stdio.h>
 
 namespace c62emu {
-
 
 // フォーマット名を返す関数  
 static const char *GetFormatName(SDL_AudioFormat fmt);
@@ -46,9 +46,18 @@ static void AudioPullCallback(void *userdata, Uint8 *stream, int len)
 
 	ISoundBox *mixer = self->mixer();
 	if (mixer) {
-		const s32 numSamples = len / (s32)sizeof(s16);
+		//const s32 numSamples = len / (s32)sizeof(s16);
+		const s32 numSamples = len / (s32)(sizeof(s16) * 2);
 		mixer->read((s16*)stream, numSamples);
 	}
+#ifdef C62EMU_DEBUG
+	static FILE *dump = fopen("pull_dump.raw", "wb");
+	static int cbs = 0;
+	if (dump && cbs < 215) {		// 1024フレーム×215回 ≒ 5秒
+		fwrite(stream, 1, len, dump);
+		if (++cbs == 215) { fclose(dump); dump = NULL; }
+	}
+#endif
 }
 
 //--------------------------------------------------------------------------------------------------

@@ -20,8 +20,9 @@ public:
 	virtual ~KR();
 	void tick();
 
+	// IKbus
 	virtual u32 fetch() override;
-	virtual u32 status() override;
+	virtual u32 signal() override;
 
 private:
 	Register		*mReg;

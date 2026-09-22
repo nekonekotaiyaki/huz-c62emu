@@ -21,11 +21,11 @@ public:
 	void tick();
 
 	// KRAM
-	inline void write(u32 kaddr, u16 data) {
-		mRAM->write(kaddr, data);
+	inline void write(u8 page, u32 kaddr, u16 data) {
+		mRAM->write(page, kaddr, data);
 	}
-	inline u16 read(u32 kaddr) {
-		return (mRAM->read(kaddr));
+	inline u16 read(u8 page, u32 kaddr) {
+		return (mRAM->read(page, kaddr));
 	}
 
 private:
@@ -33,8 +33,8 @@ private:
 	public:
 		Kram();
 		virtual ~Kram();
-		void write(u32 kaddr, u16 data);
-		u16 read(u32 addr);
+		void write(u8 page, u32 kaddr, u16 data);
+		u16 read(u8 page, u32 addr);
 	private:
 		struct {
 			u16 page[2][128 * 1024];

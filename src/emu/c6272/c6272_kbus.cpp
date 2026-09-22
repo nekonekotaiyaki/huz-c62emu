@@ -75,27 +75,27 @@ Kbus::Kram::~Kram()
 //--------------------------------------------------------------------------------------------------
 // write
 // Desc		: KRAMに書き込む 
-// Param	: アドレス 
+// Param	: ページ 
+//			: アドレス 
 //			: データ 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Kbus::Kram::write(u32 kaddr, u16 data)
+void Kbus::Kram::write(u8 page, u32 kaddr, u16 data)
 {
 	u32 bank = (kaddr >> 17) & 1;
-	u32 page = (kaddr >> 16) & 1;
-	mBank[bank].page[page][kaddr & 0xffff] = data;
+	mBank[bank].page[page][kaddr & 0x1ffff] = data;
 }
 //--------------------------------------------------------------------------------------------------
 // read
 // Desc		: KRAMを読み出す 
-// Param	: アドレス 
+// Param	: ページ 
+//			: アドレス 
 // Return	: データ 
 //--------------------------------------------------------------------------------------------------
-u16 Kbus::Kram::read(u32 kaddr)
+u16 Kbus::Kram::read(u8 page, u32 kaddr)
 {
 	u32 bank = (kaddr >> 17) & 1;
-	u32 page = (kaddr >> 16) & 1;
-	return (mBank[bank].page[page][kaddr & 0xffff]);
+	return (mBank[bank].page[page][kaddr & 0x1ffff]);
 }
 
 }	// c6272

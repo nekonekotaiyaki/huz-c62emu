@@ -10,11 +10,7 @@
 #include "interface/ikbusreceiver.h"
 #include "c6272_reg.h"
 
-// status()/fetch() のビット割り当て 
-// bit 0-15  : チャンネル0(#1) 
-// bit 16-31 : チャンネル1(#2) 
-#define	KS_BUSSTAT_ACTIVE		(1 << 0)	// 転送中(READ EN)かどうか 
-#define	KS_BUSSTAT_SHIFT_CH1	(16)		// チャンネル1側のビットシフト量 
+#define	KS_KBUSSIG_SHIFT_CH1	(16)		// チャンネル1側のビットシフト量 
  
 namespace c62emu {
 namespace c6272 {
@@ -26,8 +22,9 @@ public:
 	virtual ~KS();
 	void tick();
 
+	// IKbus
 	virtual u32 fetch() override;
-	virtual u32 status() override;
+	virtual u32 signal() override;
 
 private:
 	void TickChannel(s32 chan);
@@ -36,8 +33,9 @@ private:
 	Kbus			*mBus;
 	IKbusReceiver	*mRcv;
 	u32		mCurrentAddr[2];	// リードポインタ 
+	u32		mDivCount[2];		// チャンネルごとの転送間隔カウンタ 
 	bool	mPrevReadEn[2];		// 直近tickでのREAD EN状態 
-	u32		mLastStatus;		// 直近tickで確定したstatus 
+	u32		mLastSignal;		// 直近tickで確定したKBusの制御線 
 	u16		mLastData[2];		// 直近tickで読み出したデータ 
 };
 

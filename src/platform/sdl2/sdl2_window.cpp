@@ -42,7 +42,7 @@ SDLWindow::~SDLWindow()
 //--------------------------------------------------------------------------------------------------
 s32 SDLWindow::init(s32 w, s32 h, const char *title)
 {
-	C62EMU_LOG_ERROR("sdl2", "initializing SDL_VIDEO...");
+	C62EMU_LOG_INFO("sdl2", "initializing SDL_VIDEO...");
 
 	if (SDL_Init(SDL_INIT_VIDEO) != 0) {
 		C62EMU_LOG_ERROR("sdl2", "SDL_Init video failed.: %s", SDL_GetError());

@@ -8,6 +8,7 @@
 #include "common/types.h"
 #include "interface/idevice.h"
 #include "interface/isoundbox.h"
+#include "c6230_reg.h"
 #include "c6230_psg.h"
 #include "c6230_adp.h"
 #include "c6230_linein.h"
@@ -20,11 +21,18 @@ public:
 	Core(ISoundBox *mixer);
 	virtual ~Core();
 
+	// IDevice
 	virtual void reset() override;
 	virtual void process() override;
 
+	// Kbusのデータを受け取るのはADPCMだけ 
 	inline IKbusReceiver *kbusReceiver() {
 		return (mAdp);
+	}
+
+	// CPUからのレジスタ書き込み 
+	inline void writeReg(u8 no, u8 value) {
+		mReg->setReg(no, value);
 	}
 
 private:
@@ -32,6 +40,8 @@ private:
 	Psg			*mPsg;
 	Adpcm		*mAdp;
 	LineIn		*mLineIn;
+	Register	*mReg;
+	s16			mOut[1024 * 2];	// L,R,L,R,L,R...
 };
 
 }	// c6230

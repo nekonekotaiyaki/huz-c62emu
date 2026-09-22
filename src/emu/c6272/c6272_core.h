@@ -19,6 +19,23 @@ public:
 	Core(IKbusReceiver *kr, IKbusReceiver *ks);
 	virtual ~Core();
 
+	// CPUからのアクセス 
+	inline void writeAR(u16 addr) {
+		mReg->writeAddressReg(addr);
+	}
+	inline void writeDRL(u16 data) {
+		WriteRegL(data);
+	}
+	inline void writeDRH(u16 data) {
+		WriteRegH(data);
+	}
+	inline u16 readDRL() {
+		return (ReadRegL());
+	}
+	inline u16 readDRH() {
+		return (ReadRegH());
+	}
+
 	// IDevice
 	virtual void reset() override;
 	virtual void process() override;
@@ -28,8 +45,13 @@ public:
 	virtual void onHsync(s32 raster) override;
 
 private:
-	Register		*mReg;
-	Kbus			*mBus;
+	void WriteRegL(u16 data);
+	void WriteRegH(u16 data);
+	u16 ReadRegL();
+	u16 ReadRegH();
+
+	Register	*mReg;
+	Kbus		*mBus;
 };
 
 }	// c6272
