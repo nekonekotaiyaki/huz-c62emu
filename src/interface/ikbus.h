@@ -7,18 +7,17 @@
 
 #include "common/types.h"
 
+#define	KBUS_SIG_ACTIVE		(1 << 0)
+#define	KBUS_SIG_KICK		(1 << 1)
+
 namespace c62emu {
 
 class IKbus {
 public:
 	IKbus() { }
 	virtual ~IKbus() { }
-
-	// KRAMから取り出し 
 	virtual u32 fetch() = 0;
-
-	// バスステータス 
-	virtual u32 status() = 0;
+	virtual u32 signal() = 0;
 };
 
 

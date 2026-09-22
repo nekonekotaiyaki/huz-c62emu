@@ -71,6 +71,12 @@ s32 huzApp::init()
 		return (-1);
 	}
 
+	// オーディオミキサー作成 
+	mAudioMixer = CreateSbMixer();
+	if (!mAudioMixer) {
+		return (-1);
+	}
+
 	// オーディオプレットフォーム初期化 
 	mAudio = new SDLAudio();
 	result = mAudio->init(44100, 2);
@@ -97,14 +103,9 @@ s32 huzApp::init()
 		return (-1);
 	}
 
-	// オーディオミキサー作成 
-	mAudioMixer = CreateSbMixer();
-	if (!mAudioMixer) {
-		return (-1);
-	}
-
 	// テスト 
 	mGraphics->switchVideoOutSource(AsVideoOutSource(mVce));
+	mAudio->attachSource(mAudioMixer);
 
 	// タイマー 
 	mTimer = new SDLTimer();
@@ -134,6 +135,13 @@ void huzApp::shutdown(s32 mode)
 			mMachine = nullptr;
 		}
 		if (mAudioMixer) {
+
+			// ソースをnull化しておく 
+			if (mAudio) {
+				mAudio->attachSource(nullptr);	// デタッチ 
+			}
+
+			// 破棄 
 			delete mAudioMixer;
 			mAudioMixer = nullptr;
 		}
@@ -194,6 +202,7 @@ void huzApp::run()
 		}
 		mGraphics->drawFrame(mTimer->tick());
 	}
+
 }
 	
 }	// c62emu

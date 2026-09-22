@@ -25,5 +25,6 @@ target_compile_definitions(c62emu_device PRIVATE
 target_link_libraries(c62emu_device PRIVATE
 	c62emu_devices_shader
 	c62emu_render_d3d12
+	samplerate
 )
 
