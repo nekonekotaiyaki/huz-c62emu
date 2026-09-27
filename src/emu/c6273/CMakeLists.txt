@@ -1,0 +1,38 @@
+# src/emu/c6273
+
+add_subdirectory(cmdop)
+
+add_library(c62emu_c6273 STATIC
+	c6273_reg.h
+	c6273_core.h
+	c6273_core.cpp
+	c6273_cmdfifo.h
+	c6273_cmdfifo.cpp
+	c6273_cmdbus.h
+	c6273_cmdbus.cpp
+	c6273_cmdproc.h
+	c6273_cmdproc.cpp
+	c6273_cmdop.h
+	c6273_TE.h
+	c6273_TE.cpp
+	c6273_TE_reg.h
+	c6273_TE_reg.cpp
+	c6273_TE_cop_core.h
+	c6273_TE_cop_core.cpp
+	c6273_TE_cop_mtx.h
+	c6273_TE_cop_mtx.cpp
+)
+
+target_include_directories(c62emu_c6273 PUBLIC
+	${CMAKE_SOURCE_DIR}/src
+)
+
+target_compile_definitions(c62emu_c6273 PRIVATE
+	$<$<CONFIG:Debug>:C62EMU_DEBUG>
+)
+
+target_link_libraries(c62emu_c6273 PRIVATE
+	c62emu_c6273_cmdop
+)
+
+
