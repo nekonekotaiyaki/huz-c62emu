@@ -7,6 +7,7 @@
 
 #include "common/types.h"
 #include "interface/ivce.h"
+#include "interface/iclock.h"
 #include "interface/idevice.h"
 #include "interface/ivideodevice.h"
 #include "c6261_reg.h"
@@ -20,7 +21,8 @@ class Core : public IDevice {
 public:
 	Core(
 		IVce *vce,
-		IDevice *cpu,
+		IClock *cpu,
+		IClock *psg,
 		IVideoDevice *supa,
 		IVideoDevice *supb,
 		IVideoDevice *aur,
@@ -35,7 +37,8 @@ private:
 	void NonInterlace(bool line263);
 
 	IVce			*mVce;
-	IDevice			*mCpu;
+	IClock			*mCpu;
+	IClock			*mPsg;
 	IVideoDevice	*mKing;
 	VdcSelector		*mVdc;
 	Register		*mReg;

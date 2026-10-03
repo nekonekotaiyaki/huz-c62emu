@@ -34,9 +34,7 @@ Adpcm::Adpcm(Register *r)
 			mVolumeTable[i] = (s32)(16384.90 * gain + 0.5);
 		}
 	}
-	
 	mFrameCount = 0;
-	mCycles = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // ~Adpcm
@@ -68,7 +66,6 @@ void Adpcm::reset()
 		mChannel[i]->setVolumeR(0);
 	}
 	mFrameCount = 0;
-	mCycles = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // onTick
@@ -134,9 +131,6 @@ void Adpcm::onTick(IKbus *kbus)
 		mChannel[chan]->setInterp((cr & (C6230_ADP_CR_LINEAR0 << chan)) != 0);
 		mChannel[chan]->setReset((cr & (C6230_ADP_CR_RESET0 << chan)) != 0);
 	}
-
-	// 延々回る 
-	mCycles++;
 }
 
 }	// c6230

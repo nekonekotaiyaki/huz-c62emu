@@ -8,6 +8,12 @@ add_library(c62emu_device STATIC
 	d3d12/nt_vce.cpp
 	sdl2/sb_mixer.h
 	sdl2/sb_mixer.cpp
+	sdl2/sb_input.h
+	sdl2/sb_input.cpp
+	sdl2/sb_resampled_input.h
+	sdl2/sb_resampled_input.cpp
+	sdl2/sb_direct_input.h
+	sdl2/sb_direct_input.cpp
 )
 
 # パスを通す 

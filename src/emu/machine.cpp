@@ -18,13 +18,17 @@ Machine::Machine(IVce *vce, ISoundBox *sb, IInput *input)
 {
 	mInput = input;
 
+	// SoundBox
 	mSB = new c6230::Core(sb);
 
-	mKING = new c6272::Core(nullptr, mSB->kbusReceiver());
+	// King
+	mKING = new c6272::Core(nullptr, mSB->adpcm());
 
+	// New鉄観音 
 	mNT = new c6261::Core(
 		vce,
 		nullptr,	// cpu
+		mSB->psg(),	// psg
 		nullptr,	// supA
 		nullptr,	// supB
 		nullptr,	// aurora

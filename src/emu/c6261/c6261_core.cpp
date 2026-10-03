@@ -28,6 +28,7 @@ namespace c6261 {
 // Desc		: コンストラクタ 
 // Param	: VCEコア 
 //			: CPU
+//			: SB PSG
 //			: 7upA
 //			: 7upB
 //			: Aurora
@@ -36,7 +37,8 @@ namespace c6261 {
 //--------------------------------------------------------------------------------------------------
 Core::Core(
 	IVce *vce,
-	IDevice *cpu,
+	IClock *cpu,
+	IClock *psg,
 	IVideoDevice *supa,
 	IVideoDevice *supb,
 	IVideoDevice *aur,
@@ -49,6 +51,7 @@ Core::Core(
 	// 破棄しちゃだめ 
 	mKing = king;
 	mCpu = cpu;
+	mPsg = psg;
 	mVce = vce;
 }
 //--------------------------------------------------------------------------------------------------
@@ -169,6 +172,13 @@ void Core::Interlace(bool shift1by2)
 		// CPUサイクルを水平同期期間分進ませる 
 		// Hブランク=234クロック 
 		//mCpu->runCycles(234);
+		
+		// PSGは本来ビデオタイミングと無関係な7.16MHz独立クロック駆動だが、 
+		// エミュレータの都合上、進める場所としてここ（hsync、1ラインに1回）を使う。 
+		// 1ライン=約63.556us、7.16MHzで約455クロック 
+		if (mPsg) {
+			mPsg->onClock(455);
+		}
 
 		// IVceに現状のレジスタを渡しておく 
 		if ((line >= 22) && (line <= 261)) {
@@ -226,6 +236,14 @@ void Core::NonInterlace(bool line263)
 		// CPUサイクルを水平同期期間分進ませる 
 		// Hブランク=234クロック 
 		//mCpu->runCycles(234);
+		
+		// PSGは本来ビデオタイミングと無関係な7.16MHz独立クロック駆動だが、 
+		// エミュレータの都合上、進める場所としてここ（hsync、1ラインに1回）を使う。 
+		// 1ライン=約63.556us、7.16MHzで約455クロック 
+		if (mPsg) {
+			mPsg->onClock(455);
+		}
+
 
 		// IVceに現状のレジスタを渡しておく 
 		if ((raster >= 22) && (raster <= 261)) {

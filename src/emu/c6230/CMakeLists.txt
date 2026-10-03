@@ -4,8 +4,15 @@ add_library(c62emu_c6230 STATIC
 	c6230_reg.h
 	c6230_core.h
 	c6230_core.cpp
+	c6230_source.h
 	c6230_psg.h
 	c6230_psg.cpp
+	c6230_psg_chan.h
+	c6230_psg_chan.cpp
+	c6230_psg_noise.h
+	c6230_psg_noise.cpp
+	c6230_psg_lfo.h
+	c6230_psg_lfo.cpp
 	c6230_adp.h
 	c6230_adp.cpp
 	c6230_adp_chan.h
