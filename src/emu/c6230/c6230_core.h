@@ -26,16 +26,27 @@ public:
 	virtual void process() override;
 
 	// Kbusのデータを受け取るのはADPCMだけ 
-	inline IKbusReceiver *kbusReceiver() {
+	inline IKbusReceiver *adpcm() {
 		return (mAdp);
+	}
+
+	// クロックを受け取るのはPSGだけ 
+	inline IClock *psg() {
+		return (mPsg);
 	}
 
 	// CPUからのレジスタ書き込み 
 	inline void writeReg(u8 no, u8 value) {
+		if (no <= C6230_REG_PSG_LFOCR) {
+			mPsg->writeReg(no, value);
+			return;
+		}
 		mReg->setReg(no, value);
 	}
 
 private:
+	void SendToMixer(Source *src, u32 input);
+
 	ISoundBox	*mMixer;
 	Psg			*mPsg;
 	Adpcm		*mAdp;

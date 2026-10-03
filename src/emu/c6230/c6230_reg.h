@@ -9,13 +9,13 @@
 
 // レジスタ 
 #define	C6230_REG_PSG_CHSEL		(0x00)		// PSG Channel選択 
-#define	C6230_REG_PSG_MVOL		(0x01)		// PSG メインアンプレベル 
-#define	C6230_REG_PSG_FRQL		(0x02)		// PSG 周波数（下位） 
-#define	C6230_REG_PSG_FRQH		(0x03)		// PSG 周波数（上位） 
-#define	C6230_REG_PSG_VOL		(0x04)		// PSG チャンネルアンプレベル 
-#define	C6230_REG_PSG_PAN		(0x05)		// PSG 左右音量 
-#define	C6230_REG_PSG_WAVE		(0x06)		// PSG 波形 
-#define	C6230_REG_PSG_NOISE		(0x07)		// PSG ノイズ 
+#define	C6230_REG_PSG_MAL		(0x01)		// PSG メインアンプレベル 
+#define	C6230_REG_PSG_FRQL		(0x02)		// PSG チャンネル周波数（下位） 
+#define	C6230_REG_PSG_FRQH		(0x03)		// PSG チャンネル周波数（上位） 
+#define	C6230_REG_PSG_AL		(0x04)		// PSG チャンネルアンプレベル 
+#define	C6230_REG_PSG_PAN		(0x05)		// PSG チャンネル左右音量 
+#define	C6230_REG_PSG_WAVE		(0x06)		// PSG チャンネル波形 
+#define	C6230_REG_PSG_NOISE		(0x07)		// PSG チャンネルノイズ 
 #define	C6230_REG_PSG_LFOFRQ	(0x08)		// PSG LFO周波数 
 #define	C6230_REG_PSG_LFOCR		(0x09)		// PSG LFO制御 
 #define	C6230_REG_ADP_CR		(0x10)		// ADPCM 制御 

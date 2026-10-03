@@ -10,11 +10,12 @@
 #include "interface/ikbusreceiver.h"
 #include "c6230_reg.h"
 #include "c6230_adp_chan.h"
+#include "c6230_source.h"
 
 namespace c62emu {
 namespace c6230 {
 
-class Adpcm : public IKbusReceiver {
+class Adpcm : public IKbusReceiver, public Source {
 public:
 	Adpcm(Register *r);
 	virtual ~Adpcm();
@@ -23,22 +24,18 @@ public:
 	// IKbusReceiver
 	virtual void onTick(IKbus *kbus) override;
 
+	// Source
 	// チャンネルをミックスしたステレオバッファ 
-	inline const s32 *frames() {
+	virtual const s32 *frames() override {
 		return (mFrames);
 	}
-	inline u32 frameCount() {
+	virtual u32 frameCount() override {
 		return (mFrameCount);
 	}
-	inline void clearFrames() {
+	virtual void clearFrames() override {
 		mFrameCount = 0;
 	}
 	
-	// ADPCMカウンター 
-	inline u64 cycles() {
-		return (mCycles);
-	}
-
 	// リセット 
 	inline void resetChannel(u8 chan) {
 		mChannel[chan]->reset();
@@ -58,7 +55,6 @@ private:
 	s32	mVolumeTable[64];	// 6bit値→ゲイン(Q14) 
 	s32	mFrames[1024 * 2];	// 263*2ぶんのデータを余裕で溜められるサイズ 
 	u32	mFrameCount;
-	u64	mCycles;
 };
 
 }	// c6230
