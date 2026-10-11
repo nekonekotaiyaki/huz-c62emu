@@ -16,18 +16,21 @@ public:
 	CmdOp() {
 		mHeader = 0;
 		mWordCounter = 0;
+		mGroupCounter = 0;
 	}
 	virtual ~CmdOp() { }
 
 	virtual s32 setHeader(u16 word) override {
 		mHeader = word;
 		mWordCounter = 0;
+		mGroupCounter = 0;
 		return (C62EMU_CMD_OP_STAT_CONTINUE);
 	}
 
 protected:
 	u16	mHeader;
 	u8	mWordCounter;
+	u8	mGroupCounter;
 };
 
 

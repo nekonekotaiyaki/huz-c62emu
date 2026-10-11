@@ -9,7 +9,10 @@
 #include "interface/icmdbus.h"
 #include "interface/icmdbusdevice.h"
 #include "interface/icmddispatcher.h"
+#include "interface/irasterizer.h"
+#include "interface/ipixeltiming.h"
 #include "c6273_cmdproc.h"
+#include "c6273_pixelfifo.h"
 #include "c6273_TE_reg.h"
 #include "c6273_TE_cop_mtx.h"
 
@@ -32,20 +35,39 @@ namespace c6273 {
 
 class TE : public ICmdBusDevice, public ICmdDispatcher {
 public:
-	TE(ICmdBus *bus, CmdProcessor *cmdProcessor);
+	TE(
+		ICmdBus *bus,
+		CmdProcessor *cmdProcessor,
+		IRasterizer *r,
+		PixelFifo *pixelFifo);
 	virtual ~TE();
 
 	// IDevice
 	virtual void reset() override;
-	virtual void process() override;
+	virtual void process() override { }
 
 	// ICmdBusDevice
 	virtual void onPacket(u16 data) override;
 
 	// ICmdDispatcher
-	virtual void pushTriangle(s16 *vertices) override;
-	virtual void pushLine(s16 *vertices) override;
-	virtual void calcLight(s16 *normal) override;
+	virtual void pushStripV(u16 *cmd, u8 index) override;
+	virtual void pushStripVG(u16 *cmd, u8 index) override;
+	virtual void pushStripVF(u16 *cmd, u8 index) override;
+	virtual void pushStripT(u16 *cmd, u8 index) override;
+	virtual void pushStripTG(u16 *cmd, u8 index) override;
+	virtual void pushStripTF(u16 *cmd, u8 index) override;
+	virtual void pushStripD(u16 *cmd, u8 index) override;
+	virtual void pushStripDG(u16 *cmd, u8 index) override;
+	virtual void pushStripDF(u16 *cmd, u8 index) override;
+	virtual void pushTriangleV(u16 *cmd) override;	
+	virtual void pushTriangleVG(u16 *cmd) override;
+	virtual void pushTriangleVF(u16 *cmd) override;
+	virtual void pushTriangleT(u16 *cmd) override;
+	virtual void pushTriangleTG(u16 *cmd) override;
+	virtual void pushTriangleTF(u16 *cmd) override;
+	virtual void pushTriangleD(u16 *cmd) override;
+	virtual void pushTriangleDG(u16 *cmd) override;
+	virtual void pushTriangleDF(u16 *cmd) override;
 	virtual void writeReg(u8 option, u16 *data) override;
 	virtual void writeRegAddr(u16 addr, u16 data) override;
 	virtual void readReg(u8 option) override;
@@ -61,10 +83,18 @@ public:
 	virtual void fillbuffer(u16 l, u16 t, u16 r, u16 b, u16 d, u16 z) override { }
 
 private:
-	ICmdBus	*mBus;
+	void TransformV(IRasterizer::VERTEX *out, const u16 *p);
+	u32 KickTriangle(const IRasterizer::VERTEX v[3]);
+
+	ICmdBus			*mBus;
+	IRasterizer		*mRasterizer;
 	CmdProcessor	*mCmdProcessor;
-	TERegister	*mReg;
-	TECopMtx	*mCop;
+	PixelFifo		*mPixelFifo;
+	TERegister		*mReg;
+	TECopMtx		*mCop;
+
+	// トライアングルストリップのキャッシュ 
+	IRasterizer::VERTEX	mStrip[2];
 };
 
 }	// c6273

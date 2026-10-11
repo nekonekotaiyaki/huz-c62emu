@@ -4,6 +4,7 @@
 //--------------------------------------------------------------------------------------------------
 #include "c6273_TE.h"
 #include "c6273_reg.h"
+#include "c6273_timing.h"
 
 namespace c62emu {
 namespace c6273 {
@@ -13,13 +14,21 @@ namespace c6273 {
 // Desc		: コンストラクタ 
 // Param	: コマンドバス 
 //			: コマンドプロセッサ 
+//			: ラスタライザ 
+//			: ピクセルFIFO 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-TE::TE(ICmdBus *bus, CmdProcessor *cmdProcessor)
+TE::TE(
+	ICmdBus *bus,
+	CmdProcessor *cmdProcessor,
+	IRasterizer *r,
+	PixelFifo *pixelFifo)
 {
 	// 破棄しちゃダメ 
 	mBus = bus;
 	mCmdProcessor = cmdProcessor;
+	mRasterizer = r;
+	mPixelFifo = pixelFifo;
 
 	// その他 
 	mReg = new TERegister();
@@ -48,15 +57,6 @@ void TE::reset()
 	mReg->writeControl(0x0000);
 }
 //--------------------------------------------------------------------------------------------------
-// process
-// Desc		: リセット 
-// Param	: なし 
-// Return	: なし 
-//--------------------------------------------------------------------------------------------------
-void TE::process() 
-{
-}
-//--------------------------------------------------------------------------------------------------
 // onPacket
 // Desc		: パケット取得 
 // Param	: ワード 
@@ -70,30 +70,108 @@ void TE::onPacket(u16 data)
 	}
 }
 //--------------------------------------------------------------------------------------------------
+// pushStrip
+// Desc		: プリミティブキック （トライアングルストリップ）
+// Param	: 頂点リスト 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void TE::pushStripV(u16 *cmd, u8 index) 
+{
+	// [c,x,y,z]
+	IRasterizer::VERTEX curr;
+	TransformV(&curr, cmd);
+
+	if (index < 2) {
+		mStrip[index] = curr;
+		return;
+	}
+
+	// 三角形 = index - 2
+	// 偶数と奇数で回転方向が変わる 
+	// 偶数=(k,k+1,curr)
+	// 奇数=(k+1,k,curr)
+	IRasterizer::VERTEX tri[3];
+	if (((index - 2) & 1) == 0) {
+		tri[0] = mStrip[0];
+		tri[1] = mStrip[1];
+	}
+	else {
+		tri[0] = mStrip[1];
+		tri[1] = mStrip[0];
+	}
+	tri[2] = curr;
+
+	// ラスタライザに投げる 
+	KickTriangle(tri);
+
+	// 頂点をキャッシュする 
+	mStrip[0] = mStrip[1];
+	mStrip[1] = curr;
+}
+void TE::pushStripVG(u16 *cmd, u8 index)
+{
+}
+void TE::pushStripVF(u16 *cmd, u8 index)
+{
+}
+void TE::pushStripT(u16 *cmd, u8 index)
+{
+}
+void TE::pushStripTG(u16 *cmd, u8 index)
+{
+}
+void TE::pushStripTF(u16 *cmd, u8 index)
+{
+}
+void TE::pushStripD(u16 *cmd, u8 index)
+{
+}
+void TE::pushStripDG(u16 *cmd, u8 index)
+{
+}
+void TE::pushStripDF(u16 *cmd, u8 index)
+{
+}
+//--------------------------------------------------------------------------------------------------
 // pushTriangle
-// Desc		: プリミティブキック （トライアングル）
-// Param	: 頂点リスト xyz x3
+// Desc		: プリミティブキック （トライアングルリスト）
+// Param	: 頂点リスト 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void TE::pushTriangle(s16 *vertices)
+void TE::pushTriangleV(u16 *cmd)
+{
+	// [c,x,y,z] x3
+	IRasterizer::VERTEX v[3];
+	for (s32 i = 0; i < 3; i++) {
+		const u16 *p = &cmd[i * 4];
+		TransformV(&v[i], p);
+	}
+
+	// ラスタライザに投げる 
+	KickTriangle(v);
+}
+void TE::pushTriangleVG(u16 *cmd)
 {
 }
-//--------------------------------------------------------------------------------------------------
-// pushLine
-// Desc		: プリミティブキック（ライン）
-// Param	: 頂点リスト xyz x2
-// Return	: なし 
-//--------------------------------------------------------------------------------------------------
-void TE::pushLine(s16 *vertices)
+void TE::pushTriangleVF(u16 *cmd)
 {
 }
-//--------------------------------------------------------------------------------------------------
-// calcLight
-// Desc		: ライト計算 
-// Param	: 法線ベクトル xyz
-// Param	: なし 
-//--------------------------------------------------------------------------------------------------
-void TE::calcLight(s16 *normal)
+void TE::pushTriangleT(u16 *cmd)
+{
+}
+void TE::pushTriangleTG(u16 *cmd)
+{
+}
+void TE::pushTriangleTF(u16 *cmd)
+{
+}
+void TE::pushTriangleD(u16 *cmd)
+{
+}
+void TE::pushTriangleDG(u16 *cmd)
+{
+}
+void TE::pushTriangleDF(u16 *cmd)
 {
 }
 //--------------------------------------------------------------------------------------------------
@@ -134,7 +212,7 @@ void TE::writeRegAddr(u16 addr, u16 data)
 }
 //--------------------------------------------------------------------------------------------------
 // readReg
-// Desc		: otpion指定で書き込む 
+// Desc		: otpionのレジスタ尾を読み出す 
 // Param	: option
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
@@ -236,6 +314,67 @@ void TE::vertextest(s16 *vertices, u16 num)
 void TE::syncTE()
 {
 	mBus->onIrqRequest(C6273_INT_TESYNC);
+}
+
+//--------------------------------------------------------------------------------------------------
+// private
+//--------------------------------------------------------------------------------------------------
+// TransformV
+// Desc		: プリミティブVの座標変換 
+// Param	: 出力先 
+//			: 入力 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void TE::TransformV(IRasterizer::VERTEX *out, const u16 *p)
+{
+	VEC3 in = {
+		(s16)p[1],
+		(s16)p[2],
+		(s16)p[3],
+	};
+	VEC4 xyzw;
+	mCop->transformVertex(xyzw, in);
+
+	// 設定 
+	out->x = xyzw[0];
+	out->y = xyzw[1];
+	out->z = xyzw[2];
+	out->rw = xyzw[3];	// 1/w (0ならリジェクト） 
+	out->u = 0;
+	out->v = 0;
+	out->I = 0;		// ライトなし 
+	out->C = p[0];	// 頂点カラー 
+}
+//--------------------------------------------------------------------------------------------------
+// KickTriangle
+// Desc		: ラスタライザーに三角形を飛ばす 
+// Param	: 入力 
+// Return	: 画素数 
+//--------------------------------------------------------------------------------------------------
+u32 TE::KickTriangle(const IRasterizer::VERTEX *v)
+{
+	const s16 clip[4] = {
+		(s16)mReg->getReg(C6273_TEADDR_WINCLIP_LEFT),
+		(s16)mReg->getReg(C6273_TEADDR_WINCLIP_TOP),
+		(s16)mReg->getReg(C6273_TEADDR_WINCLIP_RIGHT),
+		(s16)mReg->getReg(C6273_TEADDR_WINCLIP_BOTTOM),
+	};
+	const s16 st[4] = {
+		(s16)mReg->getReg(C6273_TEADDR_WINSCALE_X),
+		(s16)mReg->getReg(C6273_TEADDR_WINTRANS_X),
+		(s16)mReg->getReg(C6273_TEADDR_WINSCALE_Y),
+		(s16)mReg->getReg(C6273_TEADDR_WINTRANS_Y),
+	};
+	u16 cr = mReg->getReg(C6273_TEADDR_CTRLREG);
+	u32 pixels = mRasterizer->drawTriangle(v, clip, st, cr);
+
+	// 段1: ラスタライザは1フラグメント/クロックでピクセルFIFOへ出力する。
+	mBus->onCost(pixels * C6273_CLK_RASTER_PIXEL);
+
+	// 段2: PEが処理する画素をピクセルFIFOに積む。
+	// 1画素あたりのクロックはPEが自分の設定（Z比較など）から決める 
+	mPixelFifo->push(pixels);
+	return (pixels);
 }
 
 }	// c6273

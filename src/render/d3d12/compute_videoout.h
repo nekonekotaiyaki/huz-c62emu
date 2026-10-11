@@ -2,8 +2,8 @@
 // File		: compute_videoout.h
 // Desc		: ビデオアウト用のコンピュートクラス 
 //--------------------------------------------------------------------------------------------------
-#ifndef	__C62EMU_COMPUTE_VIDEOUT_H__
-#define	__C62EMU_COMPUTE_VIDEOUT_H__
+#ifndef	__C62EMU_COMPUTE_VIDEOOUT_H__
+#define	__C62EMU_COMPUTE_VIDEOOUT_H__
 
 #include "common/types.h"
 #include "gfxctx.h"
@@ -45,5 +45,5 @@ private:
 
 }	// c62emu
 
-#endif	// __C62EMU_COMPUTE_VIDEOUT_H__
+#endif	// __C62EMU_COMPUTE_VIDEOOUT_H__
 

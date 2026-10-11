@@ -8,17 +8,21 @@
 #include "common/types.h"
 #include "interface/idevice.h"
 #include "interface/icmdbus.h"
+#include "interface/irasterizer.h"
+#include "interface/iclockreceiver.h"
 #include "c6273_cmdproc.h"
 #include "c6273_reg.h"
 #include "c6273_cmdfifo.h"
+#include "c6273_pixelfifo.h"
 #include "c6273_TE.h"
+#include "c6273_PE.h"
 
 namespace c62emu {
 namespace c6273 {
 
-class CmdBus : public IDevice, public ICmdBus {
+class CmdBus : public IDevice, public ICmdBus, public IClockReceiver {
 public:
-	CmdBus(Register *r, CmdFifo *fifo);
+	CmdBus(Register *r, CmdFifo *cmdFifo, PixelFifo *pixelFifo, IRasterizer *rasterizer);
 	virtual ~CmdBus();
 
 	// IDevice
@@ -29,9 +33,14 @@ public:
 	virtual void onResult(u8 no, u16 data) override;
 	virtual void onError() override;
 	virtual void onIrqRequest(u16 kind) override;
+	virtual void onCost(u32 clocks) override;
+
+	// IClockReceiver
+	virtual void onReceiveClock(u32 cycles) override;
 
 private:
 	ICmdBusDevice *RouteDevice(u32 opcode, u32 option);
+	void DispatchWord(u16 word);
 	void HandleHeaderWord(u16 word);
 
 	enum class State {
@@ -41,12 +50,14 @@ private:
 		Hung,	// コマンドバスパニック状態 
 	} mState;
 	u32	mBodyCount;
+	s32	mCycles;
 	Register		*mReg;
-	CmdFifo			*mFifo;
+	CmdFifo			*mCmdFifo;
+	PixelFifo		*mPixelFifo;
 	CmdProcessor	*mCmdProcessor;
 	ICmdBusDevice	*mCurrentDev;
 	TE	*mTE;
-	//PE	*mPE;
+	PE	*mPE;
 };
 
 }	// c6273

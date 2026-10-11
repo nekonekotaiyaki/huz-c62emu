@@ -7,6 +7,8 @@
 
 #include "common/types.h"
 #include "interface/ivideodevice.h"
+#include "interface/ivdc.h"
+#include "interface/ivdcselect.h"
 
 namespace c62emu {
 namespace c6261 {
@@ -16,7 +18,7 @@ namespace c6261 {
 
 class VdcSelector : public IVideoDevice {
 public:
-	VdcSelector(IVideoDevice *supa, IVideoDevice *supb, IVideoDevice *aur);
+	VdcSelector(IVdc *supa, IVdc *supb, IVdc *aur, IVdcSelect *sel);
 	virtual ~VdcSelector();
 	virtual void process() override;
 	virtual void reset() override;
@@ -27,9 +29,10 @@ public:
 	}
 
 private:
-	IVideoDevice	*mSupA;		// 破棄しない 
-	IVideoDevice	*mSupB;		// 破棄しない 
-	IVideoDevice	*mAurora;	// 破棄しない 
+	IVdc	*mSupA;			// 破棄しない 
+	IVdc	*mSupB;			// 破棄しない 
+	IVdc	*mAurora;		// 破棄しない 
+	IVdcSelect	*mAurSel;	// 破棄しない 
 };
 
 }	// c6261

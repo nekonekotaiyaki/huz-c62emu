@@ -1,0 +1,93 @@
+//--------------------------------------------------------------------------------------------------
+// File		: c6273_PE.h
+// Desc		: AURORA コマンドバスデバイス（Pixel Engine） 
+//--------------------------------------------------------------------------------------------------
+#ifndef	__C62EMU_C6273_PE_H__
+#define	__C62EMU_C6273_PE_H__
+
+#include "common/types.h"
+#include "interface/icmdbus.h"
+#include "interface/icmdbusdevice.h"
+#include "interface/icmddispatcher.h"
+#include "interface/irasterizer.h"
+#include "interface/ipixeltiming.h"
+#include "interface/iclockreceiver.h"
+#include "c6273_cmdproc.h"
+#include "c6273_pixelfifo.h"
+#include "c6273_PE_reg.h"
+
+
+namespace c62emu {
+namespace c6273 {
+
+class PE :
+	public ICmdBusDevice,
+	public ICmdDispatcher,
+	public IPixelTiming,
+	public IClockReceiver {
+public:
+	PE(ICmdBus *bus, CmdProcessor *cmdProcessor, IRasterizer *r, PixelFifo *pixelFifo);
+	virtual ~PE();
+
+	// IDevice
+	virtual void reset() override;
+	virtual void process() override { }
+
+	// ICmdBusDevice
+	virtual void onPacket(u16 data) override;
+
+	// ICmdDispatcher
+	virtual void putImage(u8 kind, u16 *data, u16 size) override;
+	virtual void readPixel(u8 kind, u16 x, u16 y) override;
+	virtual void fillbuffer(u16 l, u16 t, u16 r, u16 b, u16 d, u16 z) override;
+	virtual void readReg(u8 option) override;
+	virtual void readRegAddr(u16 addr) override { }
+	virtual void writeReg(u8 option, u16 *data) override;
+	virtual void writeRegAddr(u16 addr, u16 data) override { }
+
+	// IPixelTiming
+	virtual u32 clocksPerPixel() override;
+
+	// IClockReceiver
+	virtual void onReceiveClock(u32 cycles) override {
+		mCycles += cycles;
+	}
+
+	// TE only
+	virtual void pushStripV(u16 *cmd, u8 index) override { }
+	virtual void pushStripVG(u16 *cmd, u8 index) override { }
+	virtual void pushStripVF(u16 *cmd, u8 index) override { }
+	virtual void pushStripT(u16 *cmd, u8 index) override { }
+	virtual void pushStripTG(u16 *cmd, u8 index) override { }
+	virtual void pushStripTF(u16 *cmd, u8 index) override { }
+	virtual void pushStripD(u16 *cmd, u8 index) override { }
+	virtual void pushStripDG(u16 *cmd, u8 index) override { }
+	virtual void pushStripDF(u16 *cmd, u8 index) override { }
+	virtual void pushTriangleV(u16 *cmd) override { }
+	virtual void pushTriangleVG(u16 *cmd) override { }
+	virtual void pushTriangleVF(u16 *cmd) override { }
+	virtual void pushTriangleT(u16 *cmd) override { }
+	virtual void pushTriangleTG(u16 *cmd) override { }
+	virtual void pushTriangleTF(u16 *cmd) override { }
+	virtual void pushTriangleD(u16 *cmd) override { }
+	virtual void pushTriangleDG(u16 *cmd) override { }
+	virtual void pushTriangleDF(u16 *cmd) override { }
+	virtual void matrixOp(u8 kind, s16 *m) override { }
+	virtual void matrixCopy(u8 kind) override { }
+	virtual void vertextest(s16 *vertices, u16 num) override { }
+	virtual void syncTE() override { }
+
+private:
+	ICmdBus			*mBus;
+	IRasterizer		*mRasterizer;
+	CmdProcessor	*mCmdProcessor;
+	PixelFifo		*mPixelFifo;
+	PERegister		*mReg;
+	u32	mCycles;
+};
+
+}	// c6273
+}	// c62emu
+
+#endif	// __C62EMU_C6273_PE_H__
+

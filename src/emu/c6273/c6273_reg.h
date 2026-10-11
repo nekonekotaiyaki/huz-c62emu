@@ -56,6 +56,7 @@
 #define C6273_REG_RES15				(45)	// result register[15]
 #define C6273_REG_CMTBUF			(46)	// CMT buffer
 #define C6273_REG_TEXBUF			(47)	// Texture buffer
+#define	C6273_REG_RASTERIZER0		(48)	// rasterizer register[0] ... 63
 
 // コマンドFIFO 制御 
 #define	C6273_CFCTL_AEMPWD_SHIFT	(4)			// almost empty words shift
@@ -223,7 +224,7 @@ public:
 	}
 
 private:
-	u16	mReg[48];
+	u16	mReg[48 + 64];
 };
 
 }	// c6273

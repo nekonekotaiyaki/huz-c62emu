@@ -16,6 +16,7 @@ public:
 	virtual void onResult(u8 no, u16 data) = 0;
 	virtual void onError() = 0;
 	virtual void onIrqRequest(u16 kind) = 0;
+	virtual void onCost(u32 clocks) = 0;
 };
 
 }	// c62emu

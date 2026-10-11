@@ -14,25 +14,35 @@ namespace c62emu {
 //			: 入力インターフェース 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-Machine::Machine(IVce *vce, ISoundBox *sb, IInput *input)
+Machine::Machine(
+	IVce *vce,
+	IRasterizer *rasterizer,
+	ISoundBox *sb,
+	IInput *input)
 {
 	mInput = input;
 
 	// SoundBox
 	mSB = new c6230::Core(sb);
 
-	// King
+	// ビデオデバイス 
 	mKING = new c6272::Core(nullptr, mSB->adpcm());
+	mAURORA = new c6273::Core(rasterizer);
+
+	// 発振器 
+	mOscillator = new Oscillator();
+	//mOscillator->attach(nullptr, 2);	// 21.475MHz
+	mOscillator->attach(mSB->psg(), 6);	// 7.16MHz
+	mOscillator->attach(mAURORA, 1);	// 42.95MHz
 
 	// New鉄観音 
 	mNT = new c6261::Core(
+		mOscillator,
 		vce,
-		nullptr,	// cpu
-		mSB->psg(),	// psg
 		nullptr,	// supA
 		nullptr,	// supB
-		nullptr,	// aurora
-		mKING);		// king
+		mAURORA,
+		mKING);
 }
 //--------------------------------------------------------------------------------------------------
 // ~Machine
@@ -42,8 +52,10 @@ Machine::Machine(IVce *vce, ISoundBox *sb, IInput *input)
 //--------------------------------------------------------------------------------------------------
 Machine::~Machine()
 {
+	delete mOscillator;
 	delete mSB;
 	delete mKING;
+	delete mAURORA;
 	delete mNT;
 }
 //--------------------------------------------------------------------------------------------------
@@ -54,8 +66,10 @@ Machine::~Machine()
 //--------------------------------------------------------------------------------------------------
 void Machine::reset()
 {
+	mOscillator->reset();
 	mNT->reset();
 	mKING->reset();
+	mAURORA->reset();
 	mSB->reset();
 }
 //--------------------------------------------------------------------------------------------------

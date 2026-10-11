@@ -4,8 +4,12 @@ add_subdirectory(d3d12/shader)
 
 # 最終出力をライブラリに追加
 add_library(c62emu_device STATIC
+	d3d12/videotransfer.h
+	d3d12/videotransfer.cpp
 	d3d12/nt_vce.h
 	d3d12/nt_vce.cpp
+	d3d12/aur_rasterizer.h
+	d3d12/aur_rasterizer.cpp
 	sdl2/sb_mixer.h
 	sdl2/sb_mixer.cpp
 	sdl2/sb_input.h
