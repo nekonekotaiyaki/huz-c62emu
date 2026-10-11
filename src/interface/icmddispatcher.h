@@ -36,10 +36,27 @@ public:
 	ICmdDispatcher() { }
 	virtual ~ICmdDispatcher() { }
 
-	// プリミティブ（仮） 
-	virtual void pushTriangle(s16 *vertices) = 0;
-	virtual void pushLine(s16 *vertices) = 0;
-	virtual void calcLight(s16 *normal) = 0;
+	// トライアングルストリップ 
+	virtual void pushStripV(u16 *cmd, u8 index) = 0;	// 0x0
+	virtual void pushStripVG(u16 *cmd, u8 index) = 0;	// 0x1
+	virtual void pushStripVF(u16 *cmd, u8 index) = 0;	// 0x2
+	virtual void pushStripT(u16 *cmd, u8 index) = 0;	// 0x4
+	virtual void pushStripTG(u16 *cmd, u8 index) = 0;	// 0x5
+	virtual void pushStripTF(u16 *cmd, u8 index) = 0;	// 0x6
+	virtual void pushStripD(u16 *cmd, u8 index) = 0;	// 0x8
+	virtual void pushStripDG(u16 *cmd, u8 index) = 0;	// 0x9
+	virtual void pushStripDF(u16 *cmd, u8 index) = 0;	// 0xa
+
+	// トライアングルリスト  
+	virtual void pushTriangleV(u16 *cmd) = 0;			// 0x0
+	virtual void pushTriangleVG(u16 *cmd) = 0;			// 0x1
+	virtual void pushTriangleVF(u16 *cmd) = 0;			// 0x2
+	virtual void pushTriangleT(u16 *cmd) = 0;			// 0x4
+	virtual void pushTriangleTG(u16 *cmd) = 0;			// 0x5
+	virtual void pushTriangleTF(u16 *cmd) = 0;			// 0x6
+	virtual void pushTriangleD(u16 *cmd) = 0;			// 0x8
+	virtual void pushTriangleDG(u16 *cmd) = 0;			// 0x9
+	virtual void pushTriangleDF(u16 *cmd) = 0;			// 0xa
 
 	// イメージコピー 
 	virtual void putImage(u8 kind, u16 *data, u16 size) = 0;

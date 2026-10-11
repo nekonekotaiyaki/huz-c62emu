@@ -14,14 +14,16 @@ namespace c6261 {
 // Param	: HuC6270A
 //			: HuC6270B
 //			: HuC6273
+//			: HuC6273セレクト 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-VdcSelector::VdcSelector(IVideoDevice *supa, IVideoDevice *supb, IVideoDevice *aur)
+VdcSelector::VdcSelector(IVdc *supa, IVdc *supb, IVdc *aur, IVdcSelect *sel)
 {
 	// 破棄しちゃだめ 
 	mSupA = supa;
 	mSupB = supb;
 	mAurora = aur;
+	mAurSel = sel;
 }
 //--------------------------------------------------------------------------------------------------
 // ~VdcSelector
@@ -58,6 +60,27 @@ void VdcSelector::reset()
 //--------------------------------------------------------------------------------------------------
 void VdcSelector::onVsync()
 {
+	if (mSupA) {
+		mSupA->onVsync();
+	}
+	if (mSupB) {
+		mSupB->onVsync();
+	}
+	if (mAurora) {
+		mAurora->onVsync();
+	}
+
+	// 70Aは出力 
+	if (mSupA) {
+		mSupA->output();
+	}
+
+	// 70Bの位置はSELで切り替わる 
+	bool aur = (mAurora && mAurSel && mAurSel->selected());
+	IVdc *lower = aur ? mAurora : mSupB;
+	if (lower) {
+		lower->output();
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // onHsync
@@ -67,6 +90,15 @@ void VdcSelector::onVsync()
 //--------------------------------------------------------------------------------------------------
 void VdcSelector::onHsync(s32 raster)
 {
+	if (mSupA) {
+		mSupA->onHsync(raster);
+	}
+	if (mSupB) {
+		mSupB->onHsync(raster);
+	}
+	if (mAurora) {
+		mAurora->onHsync(raster);
+	}
 }
 
 }	// c6261

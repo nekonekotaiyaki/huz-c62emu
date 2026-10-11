@@ -6,26 +6,41 @@
 #define	__C62EMU_C6273_CORE_H__
 
 #include "common/types.h"
-#include "interface/ivideodevice.h"
+#include "interface/ivdc.h"
+#include "interface/ivdcselect.h"
+#include "interface/iclock.h"
+#include "interface/irasterizer.h"
 #include "c6273_reg.h"
 #include "c6273_cmdfifo.h"
 #include "c6273_cmdbus.h"
+#include "c6273_pixelfifo.h"
 
 namespace c62emu {
 namespace c6273 {
 
-class Core : public IVideoDevice {
+class Core : public IVdc, public IVdcSelect, public IClock {
 public:
-	Core();
+	Core(IRasterizer *r);
 	virtual ~Core();
 
 	// IDevice
 	virtual void reset() override;
-	virtual void process() override;
+	virtual void process() override { }
+
+	// IClock
+	virtual void onClock(u32 cycles) override;
 
 	// IVideoDevice
 	virtual void onVsync() override;
 	virtual void onHsync(s32 raster) override;
+
+	// IVdc
+	virtual void output() override;
+
+	// IVdcSelect
+	virtual bool selected() override {
+		return ((mReg->getReg(C6273_REG_MSTAT) & C6273_MSTAT_SEL) != 0);
+	}
 
 	// CPUバスからのアクセス 
 	void writeReg(u8 no, u16 data);
@@ -35,7 +50,9 @@ public:
 private:
 	Register	*mReg;
 	CmdFifo		*mCmdFifo;
+	PixelFifo	*mPixelFifo;
 	CmdBus		*mCmdBus;
+	IRasterizer	*mRasterizer;
 };
 
 }	// c6273

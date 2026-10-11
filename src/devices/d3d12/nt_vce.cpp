@@ -32,7 +32,7 @@ NtVce::NtVce(GraphicsContext *gfxContext)
 }
 //--------------------------------------------------------------------------------------------------
 // ~NtVce
-// Desc		: コンストラクタ 
+// Desc		: デストラクタ 
 // Param	: グラフィックスコンテキスト 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
@@ -75,6 +75,7 @@ s32 NtVce::init(ID3D12Device *dev)
 		mRegsPerRaster);
 	result = computeVce->init(dev, gNtVceCsh, gNtVceCshSize, &initParam);
 	if (result < 0) {
+		delete computeVce;
 		C62EMU_LOG_ERROR("devices", "NtVce: failed to initialize ComputeVce.");
 		return (-1);
 	}
@@ -239,7 +240,7 @@ void NtVce::latchScreen(u16 CR, u16 oddEven)
 }
 
 //--------------------------------------------------------------------------------------------------
-// protected
+// private
 //--------------------------------------------------------------------------------------------------
 // InitAdditionalBuffers
 // Desc		: 追加バッファの初期化 

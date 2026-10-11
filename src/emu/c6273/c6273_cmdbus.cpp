@@ -3,6 +3,9 @@
 // Desc		: AURORA 仮想コマンドバス 
 //--------------------------------------------------------------------------------------------------
 #include "c6273_cmdbus.h"
+#include "c6273_timing.h"
+
+// コマンドオペ  
 #include "cmdop/c6273_cmdop_0.h"
 #include "cmdop/c6273_cmdop_1.h"
 #include "cmdop/c6273_cmdop_2.h"
@@ -17,6 +20,7 @@
 #include "cmdop/c6273_cmdop_d.h"
 #include "cmdop/c6273_cmdop_e.h"
 #include "cmdop/c6273_cmdop_f.h"
+
 
 // ヘッダ 
 #define	CMD_HEADER_OPCODE_SHIFT	(12)
@@ -36,22 +40,30 @@ namespace c6273 {
 // CmdBus
 // Desc		: コンストラクタ 
 // Param	: レジスタ 
-//			: FIFO
+//			: コマンドFIFO
+//			: ピクセルFIFO 
+//			: ラスタライザー 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-CmdBus::CmdBus(Register *r, CmdFifo *fifo)
+CmdBus::CmdBus(Register *r, CmdFifo *cmdFifo, PixelFifo *pixelFifo, IRasterizer *rasterizer)
 {
 	// 破棄しちゃダメ 
 	mReg = r;
-	mFifo = fifo;
+	mCmdFifo = cmdFifo;
+	mPixelFifo = pixelFifo;
 
-	// コマンドプロセッサ 
+	// コマンドプロセッサ  
 	mCmdProcessor = new CmdProcessor();
 
+	// プロセッサ 
+	mTE = new TE(this, mCmdProcessor, rasterizer, pixelFifo);
+	mPE = new PE(this, mCmdProcessor, rasterizer, pixelFifo);
+
 	// その他 
-	mTE = new TE(this, mCmdProcessor);
+	mCurrentDev = nullptr;
 	mState = State::Idle;
 	mBodyCount = 0;
+	mCycles = 0;
 
 	// コマンドを登録 
 	mCmdProcessor->entry(0x0, new CmdOp0());				// NOP
@@ -59,13 +71,13 @@ CmdBus::CmdBus(Register *r, CmdFifo *fifo)
 	mCmdProcessor->entry(0x2, new CmdOp2(mTE));				// Triangle list
 	mCmdProcessor->entry(0x3, new CmdOp3(mTE));				// Poly line
 	mCmdProcessor->entry(0x4, new CmdOp4(mTE));				// Line list
-	mCmdProcessor->entry(0x6, new CmdOp6(nullptr));			// Put image
-	mCmdProcessor->entry(0x7, new CmdOp7(nullptr));			// Read pixel
+	mCmdProcessor->entry(0x6, new CmdOp6(mPE));				// Put image
+	mCmdProcessor->entry(0x7, new CmdOp7(mPE));				// Read pixel
 	mCmdProcessor->entry(0x8, new CmdOp8(mTE));				// Write TE register
-	mCmdProcessor->entry(0x9, new CmdOp9(nullptr));			// Write PE register
-	mCmdProcessor->entry(0xa, new CmdOpA(mTE, nullptr));	// Misc command
+	mCmdProcessor->entry(0x9, new CmdOp9(mPE));				// Write PE register
+	mCmdProcessor->entry(0xa, new CmdOpA(mTE, mPE));		// Misc command
 	mCmdProcessor->entry(0xc, new CmdOpC(mTE));				// Read TE register
-	mCmdProcessor->entry(0xd, new CmdOpD(nullptr));			// Read PE register
+	mCmdProcessor->entry(0xd, new CmdOpD(mPE));				// Read PE register
 	mCmdProcessor->entry(0xe, new CmdOpE(nullptr));			// Write LUT
 	mCmdProcessor->entry(0xf, new CmdOpF(nullptr));			// Read LUT
 }
@@ -77,8 +89,9 @@ CmdBus::CmdBus(Register *r, CmdFifo *fifo)
 //--------------------------------------------------------------------------------------------------
 CmdBus::~CmdBus()
 {
-	delete mTE;
 	delete mCmdProcessor;
+	delete mTE;
+	delete mPE;
 }
 //--------------------------------------------------------------------------------------------------
 // reset
@@ -91,9 +104,11 @@ void CmdBus::reset()
 	mCurrentDev = nullptr;
 	mState = State::Idle;
 	mBodyCount = 0;
+	mCycles = 0;
 
 	mCmdProcessor->reset();
 	mTE->reset();
+	mPE->reset();
 }
 //--------------------------------------------------------------------------------------------------
 // process
@@ -103,45 +118,28 @@ void CmdBus::reset()
 //--------------------------------------------------------------------------------------------------
 void CmdBus::process()
 {
-	u16 word;
-	while (mFifo->pop(&word)) {
-		switch (mState) {
-		case State::Idle:
-			HandleHeaderWord(word);
-			break;
+	// PEの別の段として自分の時間で進む 
+	mPE->process();
 
-		case State::Body:
-			if (mCurrentDev) {
-				mCurrentDev->onPacket(word);
-			}
-			if (--mBodyCount == 0) {
-				mState = State::Term;
-			}
-			break;
+	while (mCycles > 0) {
 
-		case State::Term:
-			// NTRM=1のとき、termination wordを省略可能。
-			// 省略時はヘッダになっているはず。 
-			if (word == CMD_TERMINATION_WORD) {
-				mCurrentDev = nullptr;
-				mState = State::Idle;
-			}
-			else if (mReg->getReg(C6273_REG_MSTAT) & C6273_MSTAT_NTRM) {
-				mCurrentDev = nullptr;
-				HandleHeaderWord(word);
-			}
-			else {
-				// NTRM=0のとき、ターミネーションワードがないのでフォーマットエラー 
-				mReg->SET_IRQ(C6273_INT_CSE);
-				mCurrentDev = nullptr;
-				mState = State::Idle;
-			}
-			break;
-
-		case State::Hung:
-			// ハングアップ。手動でリセットが呼ばれるまで抜けられない 
-			break;
+		// ピクセルFIFOが詰まっているあいだは次のコマンドを取らない。
+		// TEに入るとラスタライザまで止められないため、取り出す前に止める。
+		// 待っていた時間は戻らない（貯めない）
+		if (!mPixelFifo->hasSpace()) {
+			mCycles = 0;
+			return;
 		}
+
+		u16 word;
+		if (!mCmdFifo->pop(&word)) {
+			mCycles = 0;	// 仕事がなかった時間は貯めない 
+			return;
+		}
+
+		// FIFOから１ワード取り出す時間 
+		mCycles -= C6273_CLK_CMD_WORD;
+		DispatchWord(word);
 	}
 }
 //--------------------------------------------------------------------------------------------------
@@ -180,6 +178,27 @@ void CmdBus::onIrqRequest(u16 kind)
 	mReg->SET_IRQ(kind);
 }
 //--------------------------------------------------------------------------------------------------
+// onCost
+// Desc		: 転送先デバイスの処理時間を加算 
+// Param	: クロック数 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void CmdBus::onCost(u32 clocks)
+{
+	mCycles -= (s32)clocks;
+}
+//--------------------------------------------------------------------------------------------------
+// onReceiveClock
+// Desc		: 使える時間を受け取る 
+// Param	: クロック数 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void CmdBus::onReceiveClock(u32 cycles)
+{
+	mCycles += (s32)cycles;
+	mPE->onReceiveClock(cycles);
+}
+//--------------------------------------------------------------------------------------------------
 // private
 //--------------------------------------------------------------------------------------------------
 // RouteDevice
@@ -203,7 +222,7 @@ ICmdBusDevice *CmdBus::RouteDevice(u32 opcode, u32 option)
 	case 0x7:	// Read pixel
 	case 0x9:	// Write PE registers
 	case 0xd:	// Read PE registers
-		return (nullptr);
+		return (mPE);
 
 	case 0xe:	// Write LUT
 	case 0xf:	// Read LUT
@@ -212,7 +231,10 @@ ICmdBusDevice *CmdBus::RouteDevice(u32 opcode, u32 option)
 	case 0xa:	// Misc command
 		// option 0 = fill buffer
 		// 残りのオプション（verrtex test / TE sync / matrix op / matrix copy）はTE 
-		return ((option != 0) ? mTE : nullptr);
+		if (option == 0) {
+			return (mPE);
+		}
+		return (mTE);
 	
 	default:
 		// 0x0: NOP (呼び出し元でLength=0として処理）
@@ -220,6 +242,58 @@ ICmdBusDevice *CmdBus::RouteDevice(u32 opcode, u32 option)
 		return (nullptr);
 	}
 }
+//--------------------------------------------------------------------------------------------------
+// DispatchWord
+// Desc		: FIFOから取り出した1ワードを、バスの状態に応じて処理する 
+// Param	: ワード 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void CmdBus::DispatchWord(u16 word)
+{
+	switch (mState) {
+	case State::Idle:
+		HandleHeaderWord(word);
+		break;
+
+	case State::Body:
+		if (mCurrentDev) {
+			mCurrentDev->onPacket(word);
+		}
+		if (--mBodyCount == 0) {
+			mState = State::Term;
+		}
+		break;
+
+	case State::Term:
+		// NTRM=1のとき、termination wordを省略可能。
+		// 省略時はヘッダになっているはず。 
+		if (word == CMD_TERMINATION_WORD) {
+			mCurrentDev = nullptr;
+			mState = State::Idle;
+		}
+		else if (mReg->getReg(C6273_REG_MSTAT) & C6273_MSTAT_NTRM) {
+			mCurrentDev = nullptr;
+			HandleHeaderWord(word);
+		}
+		else {
+			// NTRM=0のとき、ターミネーションワードがないのでフォーマットエラー 
+			mReg->SET_IRQ(C6273_INT_CSE);
+			mCurrentDev = nullptr;
+			mState = State::Idle;
+		}
+		break;
+
+	case State::Hung:
+		// ハングアップ。手動でリセットが呼ばれるまで抜けられない 
+		break;
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// HandleHeaderWord
+// Desc		: コマンドヘッダ処理 
+// Param	: コマンド 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void CmdBus::HandleHeaderWord(u16 word)
 {
 	u32 opcode = (word & CMD_HEADER_OPCODE_MASK) >> CMD_HEADER_OPCODE_SHIFT;
@@ -230,6 +304,7 @@ void CmdBus::HandleHeaderWord(u16 word)
 	if (opcode == 0x0) {
 		mCurrentDev = nullptr;
 		mState = State::Idle;
+		return;
 	}
 
 	// 可変長コマンドでLength=0の時、

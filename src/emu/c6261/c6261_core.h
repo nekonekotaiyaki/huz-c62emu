@@ -10,6 +10,7 @@
 #include "interface/iclock.h"
 #include "interface/idevice.h"
 #include "interface/ivideodevice.h"
+#include "emu/oscillator.h"
 #include "c6261_reg.h"
 #include "c6261_pltt.h"
 #include "c6261_vdcsel.h"
@@ -20,9 +21,8 @@ namespace c6261 {
 class Core : public IDevice {
 public:
 	Core(
+		Oscillator *osc,
 		IVce *vce,
-		IClock *cpu,
-		IClock *psg,
 		IVideoDevice *supa,
 		IVideoDevice *supb,
 		IVideoDevice *aur,
@@ -37,8 +37,7 @@ private:
 	void NonInterlace(bool line263);
 
 	IVce			*mVce;
-	IClock			*mCpu;
-	IClock			*mPsg;
+	Oscillator		*mOsc;
 	IVideoDevice	*mKing;
 	VdcSelector		*mVdc;
 	Register		*mReg;

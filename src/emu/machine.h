@@ -8,24 +8,33 @@
 #include "common/types.h"
 #include "interface/iinput.h"
 #include "interface/ivce.h"
+#include "interface/irasterizer.h"
 #include "interface/isoundbox.h"
 #include "c6261/c6261_core.h"
 #include "c6272/c6272_core.h"
+#include "c6273/c6273_core.h"
 #include "c6230/c6230_core.h"
+#include "oscillator.h"
 
 namespace c62emu {
 
 class Machine {
 public:
-	Machine(IVce *vce, ISoundBox *sb, IInput *mInput);
+	Machine(
+		IVce *vce,
+		IRasterizer *rasterizer,
+		ISoundBox *sb,
+		IInput *mInput);
 	virtual ~Machine();
 
 	void reset();
 	void run();
 
 private:
+	Oscillator	*mOscillator;
 	c6261::Core	*mNT;
 	c6272::Core	*mKING;
+	c6273::Core	*mAURORA;
 	c6230::Core	*mSB;
 
 	// 破棄しない 

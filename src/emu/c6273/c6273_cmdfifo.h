@@ -23,7 +23,7 @@ public:
 
 	// IDevice
 	virtual void reset() override;
-	virtual void process() override;
+	virtual void process() override { }
 
 	// FIFO portへのアクセス 
 	bool push(u16 data);

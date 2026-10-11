@@ -14,7 +14,7 @@ namespace c6273 {
 
 // 配列型（TE内部用）
 typedef s16	VEC3[3];
-typedef s16	VEC4[4];
+typedef s32	VEC4[4];
 typedef s16	MTX3x3[3][3];
 typedef s16	MTX4x4[4][4];
 

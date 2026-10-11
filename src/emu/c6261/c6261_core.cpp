@@ -27,6 +27,7 @@ namespace c6261 {
 // Core
 // Desc		: コンストラクタ 
 // Param	: VCEコア 
+//			: Auroraラスタライザ 
 //			: CPU
 //			: SB PSG
 //			: 7upA
@@ -36,9 +37,8 @@ namespace c6261 {
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 Core::Core(
+	Oscillator *osc,
 	IVce *vce,
-	IClock *cpu,
-	IClock *psg,
 	IVideoDevice *supa,
 	IVideoDevice *supb,
 	IVideoDevice *aur,
@@ -46,13 +46,16 @@ Core::Core(
 {
 	mReg = new Register();
 	mPltt = new Palette();
-	mVdc = new VdcSelector(supa, supb, aur);
+	mVdc = new VdcSelector(
+		static_cast<IVdc*>(supa),
+		static_cast<IVdc*>(supb),
+		static_cast<IVdc*>(aur),
+		dynamic_cast<IVdcSelect*>(aur));
 
 	// 破棄しちゃだめ 
 	mKing = king;
-	mCpu = cpu;
-	mPsg = psg;
 	mVce = vce;
+	mOsc = osc;
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core
@@ -154,9 +157,8 @@ void Core::Interlace(bool shift1by2)
 		// 表示状態にする 
 		mReg->SET_SR_DISP(1);
 
-		// CPUサイクルをラスター期間分進ませる 
-		// Hブランク=1131クロック（この間DIPS=1）
-		//mCpu->runCycles(1131);
+		// サイクルをラスター期間分進ませる 
+		mOsc->advance(C62EMU_MCLK_H_ACTIVE);
 		
 		// ビデオデバイスの処理 
 		mVdc->process();
@@ -170,16 +172,8 @@ void Core::Interlace(bool shift1by2)
 		mReg->SET_SR_DISP(0);
 		
 		// CPUサイクルを水平同期期間分進ませる 
-		// Hブランク=234クロック 
-		//mCpu->runCycles(234);
+		mOsc->advance(C62EMU_MCLK_H_BLANK);
 		
-		// PSGは本来ビデオタイミングと無関係な7.16MHz独立クロック駆動だが、 
-		// エミュレータの都合上、進める場所としてここ（hsync、1ラインに1回）を使う。 
-		// 1ライン=約63.556us、7.16MHzで約455クロック 
-		if (mPsg) {
-			mPsg->onClock(455);
-		}
-
 		// IVceに現状のレジスタを渡しておく 
 		if ((line >= 22) && (line <= 261)) {
 			mVce->latchRaster(line-22, mReg->get(), mPltt->get());
@@ -201,8 +195,7 @@ void Core::Interlace(bool shift1by2)
 	mReg->SET_SR_DISP(0);
 
 	// CPUサイクルを水平同期期間分進ませる 
-	// Vブランク=12285クロック（9H分）
-	//mCpu->runCycles(12285);
+	mOsc->advance(C62EMU_MCLK_V_BLANK);
 }
 //--------------------------------------------------------------------------------------------------
 // NonInterlace
@@ -219,8 +212,7 @@ void Core::NonInterlace(bool line263)
 		mReg->SET_SR_DISP(1);
 
 		// CPUサイクルをラスター期間分進ませる 
-		// Hブランク=1131クロック（この間DIPS=1）
-		//mCpu->runCycles(1131);
+		mOsc->advance(C62EMU_MCLK_H_ACTIVE);
 		
 		// ビデオデバイスの処理 
 		mVdc->process();
@@ -234,17 +226,8 @@ void Core::NonInterlace(bool line263)
 		mReg->SET_SR_DISP(0);
 		
 		// CPUサイクルを水平同期期間分進ませる 
-		// Hブランク=234クロック 
-		//mCpu->runCycles(234);
+		mOsc->advance(C62EMU_MCLK_H_BLANK);
 		
-		// PSGは本来ビデオタイミングと無関係な7.16MHz独立クロック駆動だが、 
-		// エミュレータの都合上、進める場所としてここ（hsync、1ラインに1回）を使う。 
-		// 1ライン=約63.556us、7.16MHzで約455クロック 
-		if (mPsg) {
-			mPsg->onClock(455);
-		}
-
-
 		// IVceに現状のレジスタを渡しておく 
 		if ((raster >= 22) && (raster <= 261)) {
 			s32 line = raster - 22;
@@ -260,8 +243,7 @@ void Core::NonInterlace(bool line263)
 	mReg->SET_SR_DISP(0);
 
 	// CPUサイクルを水平同期期間分進ませる 
-	// Vブランク=12285クロック（9H分）
-	//mCpu->runCycles(12285);
+	mOsc->advance(C62EMU_MCLK_V_BLANK);
 }
 
 }	// c6261
