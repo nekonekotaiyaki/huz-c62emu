@@ -1,46 +1,28 @@
 //--------------------------------------------------------------------------------------------------
-// File		: c6261_vdcsel.cpp
-// Desc		: New鉄 VDCセレクタ  
+// File		: c6261_vdcbus.cpp
+// Desc		: VDCバス  
 //--------------------------------------------------------------------------------------------------
-#include "c6261_vdcsel.h"
+#include "c6261_vdcbus.h"
 
 namespace c62emu {
 namespace c6261 {
 
-
 //--------------------------------------------------------------------------------------------------
-// VdcSelector
+// VdcBus
 // Desc		: コンストラクタ 
-// Param	: HuC6270A
-//			: HuC6270B
-//			: HuC6273
-//			: HuC6273セレクト 
-// Return	: なし 
-//--------------------------------------------------------------------------------------------------
-VdcSelector::VdcSelector(IVdc *supa, IVdc *supb, IVdc *aur, IVdcSelect *sel)
-{
-	// 破棄しちゃだめ 
-	mSupA = supa;
-	mSupB = supb;
-	mAurora = aur;
-	mAurSel = sel;
-}
-//--------------------------------------------------------------------------------------------------
-// ~VdcSelector
-// Desc		: なし 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-VdcSelector::~VdcSelector()
+VdcBus::VdcBus()
 {
 }
 //--------------------------------------------------------------------------------------------------
-// process
-// Desc		: 処理 
+// ~VdcBus
+// Desc		: デストラクタ 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void VdcSelector::process()
+VdcBus::~VdcBus()
 {
 }
 //--------------------------------------------------------------------------------------------------
@@ -49,57 +31,49 @@ void VdcSelector::process()
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void VdcSelector::reset()
+void VdcBus::reset()
 {
+	for (const auto &vdc : mDevices) {
+		vdc->reset();
+	}
 }
 //--------------------------------------------------------------------------------------------------
-// onVsync
-// Desc		: 垂直同期コールバック 
+// process
+// Desc		: 処理 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void VdcSelector::onVsync()
+void VdcBus::process()
 {
-	if (mSupA) {
-		mSupA->onVsync();
+	for (const auto &vdc : mDevices) {
+		vdc->process();
 	}
-	if (mSupB) {
-		mSupB->onVsync();
-	}
-	if (mAurora) {
-		mAurora->onVsync();
-	}
-
-	// 70Aは出力 
-	if (mSupA) {
-		mSupA->output();
-	}
-
-	// 70Bの位置はSELで切り替わる 
-	bool aur = (mAurora && mAurSel && mAurSel->selected());
-	IVdc *lower = aur ? mAurora : mSupB;
-	if (lower) {
-		lower->output();
+}
+//--------------------------------------------------------------------------------------------------
+// onVsync
+// Desc		: 垂直同期 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void VdcBus::onVsync()
+{
+	for (const auto &vdc : mDevices) {
+		vdc->onVsync();
 	}
 }
 //--------------------------------------------------------------------------------------------------
 // onHsync
-// Desc		: 水平同期コールバック 
+// Desc		: 水平同期 
 // Param	: ラスター番号  
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void VdcSelector::onHsync(s32 raster)
+void VdcBus::onHsync(s32 raster)
 {
-	if (mSupA) {
-		mSupA->onHsync(raster);
-	}
-	if (mSupB) {
-		mSupB->onHsync(raster);
-	}
-	if (mAurora) {
-		mAurora->onHsync(raster);
+	for (const auto &vdc : mDevices) {
+		vdc->onHsync(raster);
 	}
 }
+
 
 }	// c6261
 }	// c62emu

@@ -10,10 +10,10 @@
 #include "interface/iclock.h"
 #include "interface/idevice.h"
 #include "interface/ivideodevice.h"
-#include "emu/oscillator.h"
+#include "interface/ivdcselector.h"
 #include "c6261_reg.h"
 #include "c6261_pltt.h"
-#include "c6261_vdcsel.h"
+#include "c6261_vdcbussel.h"
 
 namespace c62emu {
 namespace c6261 {
@@ -21,14 +21,17 @@ namespace c6261 {
 class Core : public IDevice {
 public:
 	Core(
-		Oscillator *osc,
+		IClock *cpu,
+		IClock *psg,
 		IVce *vce,
-		IVideoDevice *supa,
-		IVideoDevice *supb,
-		IVideoDevice *aur,
+		IVdcSelector *vdcsel,
+		IVdc *supa,
+		IVdc *supb,
+		IVdc *aur,
 		IVideoDevice *king);
 	virtual ~Core();
 
+	// IDevice
 	virtual void reset() override;
 	virtual void process() override;
 
@@ -36,10 +39,12 @@ private:
 	void Interlace(bool shift1by2);
 	void NonInterlace(bool line263);
 
+	IClock			*mCpu;
+	IClock			*mPsg;
+	IClock			*mAurora;
 	IVce			*mVce;
-	Oscillator		*mOsc;
 	IVideoDevice	*mKing;
-	VdcSelector		*mVdc;
+	VdcBusSelector	*mVdcBusSel;
 	Register		*mReg;
 	Palette			*mPltt;
 };

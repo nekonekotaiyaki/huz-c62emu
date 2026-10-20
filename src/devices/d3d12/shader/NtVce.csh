@@ -546,7 +546,18 @@ void main(
 			}
 		}
 	}
-
+	/*
+	uint rv = CR & 0x7fff;
+	if (rv == 0x0303) {
+		resultColor = yuvOf(0xEB, 0x80, 0x80);   // 白: R[0] は期待どおり
+	}
+	else if (rv == 0) {
+		resultColor = yuvOf(0x51, 0x5A, 0xF0);   // 赤: GPU の RegsPerRaster が空
+	}
+	else {
+		resultColor = yuvOf(0x29, 0xF0, 0x6E);   // 青: 別の値
+	}
+	*/
 
 	// 仮想スクリーンのライン 
 	uint virtualRaster = raster * 2;

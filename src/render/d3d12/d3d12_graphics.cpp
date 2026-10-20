@@ -57,6 +57,13 @@ s32 D3D12Graphics::init(void *handle, s32 w, s32 h, bool fullscreen)
 	// デバッグレイヤーを有効にする 
 	if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&mDebugLayer)))) {
 		mDebugLayer->EnableDebugLayer();
+		/*
+		ID3D12Debug1 *dbg1 = nullptr;
+		if (SUCCEEDED(mDebugLayer->QueryInterface(IID_PPV_ARGS(&dbg1)))) {
+			dbg1->SetEnableGPUBasedValidation(FALSE);
+			dbg1->Release();
+		}
+		*/
 	}
 #endif
 
@@ -140,6 +147,12 @@ s32 D3D12Graphics::init(void *handle, s32 w, s32 h, bool fullscreen)
 	}
 
 #if defined(C62EMU_DEBUG)
+
+	ID3D12InfoQueue *iq = nullptr;
+	if (SUCCEEDED(mDevice->QueryInterface(IID_PPV_ARGS(&iq)))) {
+		iq->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, TRUE);
+		iq->Release();
+	}
 
 	// プロセスメーター 
 	mProcessMeter = new ProcessMeter(mGfxContext);

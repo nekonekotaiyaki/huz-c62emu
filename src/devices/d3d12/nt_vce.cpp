@@ -3,6 +3,7 @@
 // Desc		: New鉄観音 シェーダーグルー 
 //--------------------------------------------------------------------------------------------------
 #include "nt_vce.h"
+#include "nt_vdcsel.h"
 #include "common/logger.h"
 #include "devices/d3d12/shader/devices_shader_generated.h"
 
@@ -23,9 +24,6 @@ NtVce::NtVce(GraphicsContext *gfxContext)
 	mCompute = nullptr;
 
 	// コンピュート用追加バッファ 
-	mPixelVdc = nullptr;
-	mPixelKing = nullptr;
-	mPixelRainbow = nullptr;
 	mPlttRAM = nullptr;
 	mVirtualScreen = nullptr;
 	mRegsPerRaster = nullptr;
@@ -65,21 +63,19 @@ s32 NtVce::init(ID3D12Device *dev)
 		groupZ
 	};
 
-	ComputeVce *computeVce = new ComputeVce(
+	Vce *vce = new Vce(
 		mGfxContext,
-		mPixelVdc,
-		mPixelKing,
-		mPixelRainbow,
 		mPlttRAM,
 		mVirtualScreen,
 		mRegsPerRaster);
-	result = computeVce->init(dev, gNtVceCsh, gNtVceCshSize, &initParam);
+	result = vce->init(dev, gNtVceCsh, gNtVceCshSize, &initParam);
+	//result = vce->init(dev, gNtVceDebugCsh, gNtVceCshDebugSize, &initParam);
 	if (result < 0) {
-		delete computeVce;
-		C62EMU_LOG_ERROR("devices", "NtVce: failed to initialize ComputeVce.");
+		delete vce;
+		C62EMU_LOG_ERROR("devices", "NtVce: failed to initialize Vce.");
 		return (-1);
 	}
-	mCompute = computeVce;
+	mCompute = vce;
 
 	return (0);
 }
@@ -91,18 +87,12 @@ s32 NtVce::init(ID3D12Device *dev)
 //--------------------------------------------------------------------------------------------------
 s32 NtVce::shutdown()
 {
-	if (mPixelVdc) {
-		delete mPixelVdc;
-		mPixelVdc = nullptr;
+	// ダミーのピクセルバッファ 
+	if (mDummyBuffer) {
+		delete mDummyBuffer;
+		mDummyBuffer = nullptr;
 	}
-	if (mPixelKing) {
-		delete mPixelKing;
-		mPixelKing = nullptr;
-	}
-	if (mPixelRainbow) {
-		delete mPixelRainbow;
-		mPixelRainbow = nullptr;
-	}
+
 	if (mPlttRAM) {
 		delete mPlttRAM;
 		mPlttRAM = nullptr;
@@ -238,6 +228,21 @@ void NtVce::latchScreen(u16 CR, u16 oddEven)
 		regAddr[0x00] = (value & ~0x80cf) | (CR & 0x80cf);
 	}
 }
+//--------------------------------------------------------------------------------------------------
+// attachVideoDevice
+// Desc		: ビデオデバイスの出力バッファをVCEに接続する 
+// Param	: VDC
+//			: KING
+//			: RAINBOW
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void NtVce::attachVideoDevice(IVdcSelector *vdc, IKingRasterizer *king, IRainRasterizer *rainbow)
+{
+	NtVdcSelector *sel = dynamic_cast<NtVdcSelector*>(vdc);
+	((Vce*)mCompute)->setVdc(sel->pixelVdc());
+	((Vce*)mCompute)->setKing(mDummyBuffer);
+	((Vce*)mCompute)->setRainbow(mDummyBuffer);
+}
 
 //--------------------------------------------------------------------------------------------------
 // private
@@ -295,21 +300,9 @@ s32 NtVce::InitAdditionalBuffers(ID3D12Device *dev)
 		},
 	};
 	s32 result;
-	for (s32 i = 0; i < 6; i++) {
-		PARAM *initParam;
-		if (i < 3) {
-			initParam = &params[0];
-		}
-		else if (i == 3) {
-			initParam = &params[1];
-		}
-		else if (i == 4) {
-			initParam = &params[2];
-		}
-		else if (i == 5) {
-			initParam = &params[3];
-		}
-
+	s32 n = sizeof(params) / sizeof(PARAM);
+	for (s32 i = 0; i < n; i++) {
+		PARAM *initParam = &params[i];
 		ComputeBuffer *buff = new ComputeBuffer(d);
 		result = buff->init(
 			dev,
@@ -329,13 +322,10 @@ s32 NtVce::InitAdditionalBuffers(ID3D12Device *dev)
 		}
 		return (-1);
 	}
-
-	mPixelVdc = buffers[0];
-	mPixelKing = buffers[1];
-	mPixelRainbow = buffers[2];
-	mPlttRAM = buffers[3];
-	mVirtualScreen = buffers[4];
-	mRegsPerRaster = buffers[5];
+	mDummyBuffer = buffers[0];
+	mPlttRAM = buffers[1];
+	mVirtualScreen = buffers[2];
+	mRegsPerRaster = buffers[3];
 	return (0);
 }
 
@@ -344,42 +334,37 @@ s32 NtVce::InitAdditionalBuffers(ID3D12Device *dev)
 //--------------------------------------------------------------------------------------------------
 // VCEコンピュート本体 
 //--------------------------------------------------------------------------------------------------
-// ComputeVce
+// Vce
 // Desc		: コンストラクタ 
 // Param	: グラフィックスコンテキスト 
-//			: VDC用ピクセルバッファ 
-//			: King用ピクセルバッファ 
-//			: Rainbow用ピクセルバッファ 
 //			: パレットRAMバッファ 
 //			: 仮想スクリーンバッファ 
 //			: レジスタバッファ 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-NtVce::ComputeVce::ComputeVce(
+NtVce::Vce::Vce(
 	GraphicsContext *gfxContext,
-	ComputeBuffer *pixelVdc,
-	ComputeBuffer *pixelKing,
-	ComputeBuffer *pixelRainbow,
 	ComputeBuffer *plttRAM,
 	ComputeBuffer *virtualScreen,
 	ComputeBuffer *regsPerRaster)
 	: ComputeVideoOut(gfxContext)
 {
 	// 破棄してはならない 
-	mPixelVdc = pixelVdc;
-	mPixelKing = pixelKing;
-	mPixelRainbow = pixelRainbow;
+	// pixelVdc, pixelKing, pixelRainbowはセッターで設定される 
+	mPixelVdc = nullptr;
+	mPixelKing = nullptr;
+	mPixelRainbow = nullptr;
 	mPlttRAM = plttRAM;
 	mVirtualScreen = virtualScreen;
 	mRegsPerRaster = regsPerRaster;
 }
 //--------------------------------------------------------------------------------------------------
-// ~ComputeVce
+// ~Vce
 // Desc		: デストラクタ 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-NtVce::ComputeVce::~ComputeVce()
+NtVce::Vce::~Vce()
 {
 }
 //--------------------------------------------------------------------------------------------------
@@ -390,7 +375,7 @@ NtVce::ComputeVce::~ComputeVce()
 // Param	: 登録先ルートシグネチャ 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void NtVce::ComputeVce::BuildAdditionalTables(RootSignature *rootSig)
+void NtVce::Vce::BuildAdditionalTables(RootSignature *rootSig)
 {
 	// u0はOutBuffで予約 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0);	// u1
@@ -406,8 +391,14 @@ void NtVce::ComputeVce::BuildAdditionalTables(RootSignature *rootSig)
 // Param	: ID3D12GraphicsCommandList*
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void NtVce::ComputeVce::BindAdditionalResources(ID3D12GraphicsCommandList *list)
+void NtVce::Vce::BindAdditionalResources(ID3D12GraphicsCommandList *list)
 {
+	// セット前は帰る 
+	if (!mPixelVdc || !mPixelKing || !mPixelRainbow) {
+		C62EMU_LOG_WARN("devices", "NtVce::BindAdditionalResource(): pixelBuffer is not set.");
+		return;
+	}
+
 	// 0=u0, 1=b0 OutBuffとConstantBuffで予約 
 	list->SetComputeRootDescriptorTable(2, mPixelVdc->handleGpu());
 	list->SetComputeRootDescriptorTable(3, mPixelKing->handleGpu());

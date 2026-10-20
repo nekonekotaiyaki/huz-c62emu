@@ -1,5 +1,5 @@
 //--------------------------------------------------------------------------------------------------
-// File		: aur_rasterizer.h
+// File		: aur_rasterizer.cpp
 // Desc		: Aurora シェーダーグルー 
 //--------------------------------------------------------------------------------------------------
 #include "aur_rasterizer.h"
@@ -174,7 +174,7 @@ s32 AurRasterizer::readBack(u32 *out)
 // Return	: 描画される画素数の見積もり。リジェクトなら0
 //--------------------------------------------------------------------------------------------------
 u32 AurRasterizer::drawTriangle(
-	const IRasterizer::VERTEX v[3], const s16 *clip, const s16 *st, u16 cr)
+	const IAurRasterizer::VERTEX v[3], const s16 *clip, const s16 *st, u16 cr)
 {
 	TRIANGLE tri;
 	if (!SetupTriangle(&tri, v, clip, st, cr)) {
@@ -252,7 +252,7 @@ s32 AurRasterizer::InitBuffers(ID3D12Device *dev)
 //--------------------------------------------------------------------------------------------------
 bool AurRasterizer::SetupTriangle(
 	TRIANGLE *out,
-	const IRasterizer::VERTEX v[3],
+	const IAurRasterizer::VERTEX v[3],
 	const s16 *clip,
 	const s16 *st,
 	u16 cr)

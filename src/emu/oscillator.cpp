@@ -3,7 +3,7 @@
 // Desc		: マスタークロック発振器（42.95MHz） 
 //--------------------------------------------------------------------------------------------------
 #include "oscillator.h"
-
+#include <stdio.h>
 
 namespace c62emu {
 
@@ -64,7 +64,9 @@ void Oscillator::advance(u32 cycles)
 		e.acc += cycles;
 		u32 ticks = e.acc / e.divisor;
 		if (ticks > 0) {
+			printf("ticks=%d, acc=%d, div=%d\n", ticks, e.acc, e.divisor);
 			e.dev->onClock(ticks);
+			e.acc -= ticks * e.divisor;
 		}
 	}
 }

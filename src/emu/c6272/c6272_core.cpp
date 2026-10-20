@@ -13,12 +13,16 @@ namespace c6272 {
 //--------------------------------------------------------------------------------------------------
 // Core
 // Desc		: コンストラクタ 
-// Param	: KRレシーバー 
+// Param	: ラスタライザ 
+//			: KRレシーバー 
 //			: KSレシーバー 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-Core::Core(IKbusReceiver *kr, IKbusReceiver *ks)
+Core::Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks)
 {
+	// 破棄しちゃダメ 
+	mRasterizer = r;
+
 	mReg = new Register();
 	mBus = new Kbus(mReg, kr, ks);
 }

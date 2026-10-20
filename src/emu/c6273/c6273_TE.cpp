@@ -21,7 +21,7 @@ namespace c6273 {
 TE::TE(
 	ICmdBus *bus,
 	CmdProcessor *cmdProcessor,
-	IRasterizer *r,
+	IAurRasterizer *r,
 	PixelFifo *pixelFifo)
 {
 	// 破棄しちゃダメ 
@@ -78,7 +78,7 @@ void TE::onPacket(u16 data)
 void TE::pushStripV(u16 *cmd, u8 index) 
 {
 	// [c,x,y,z]
-	IRasterizer::VERTEX curr;
+	IAurRasterizer::VERTEX curr;
 	TransformV(&curr, cmd);
 
 	if (index < 2) {
@@ -90,7 +90,7 @@ void TE::pushStripV(u16 *cmd, u8 index)
 	// 偶数と奇数で回転方向が変わる 
 	// 偶数=(k,k+1,curr)
 	// 奇数=(k+1,k,curr)
-	IRasterizer::VERTEX tri[3];
+	IAurRasterizer::VERTEX tri[3];
 	if (((index - 2) & 1) == 0) {
 		tri[0] = mStrip[0];
 		tri[1] = mStrip[1];
@@ -141,7 +141,7 @@ void TE::pushStripDF(u16 *cmd, u8 index)
 void TE::pushTriangleV(u16 *cmd)
 {
 	// [c,x,y,z] x3
-	IRasterizer::VERTEX v[3];
+	IAurRasterizer::VERTEX v[3];
 	for (s32 i = 0; i < 3; i++) {
 		const u16 *p = &cmd[i * 4];
 		TransformV(&v[i], p);
@@ -325,7 +325,7 @@ void TE::syncTE()
 //			: 入力 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void TE::TransformV(IRasterizer::VERTEX *out, const u16 *p)
+void TE::TransformV(IAurRasterizer::VERTEX *out, const u16 *p)
 {
 	VEC3 in = {
 		(s16)p[1],
@@ -351,7 +351,7 @@ void TE::TransformV(IRasterizer::VERTEX *out, const u16 *p)
 // Param	: 入力 
 // Return	: 画素数 
 //--------------------------------------------------------------------------------------------------
-u32 TE::KickTriangle(const IRasterizer::VERTEX *v)
+u32 TE::KickTriangle(const IAurRasterizer::VERTEX *v)
 {
 	const s16 clip[4] = {
 		(s16)mReg->getReg(C6273_TEADDR_WINCLIP_LEFT),
