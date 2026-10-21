@@ -11,8 +11,6 @@ add_subdirectory(c6230)
 add_library(c62emu_emu STATIC
 	machine.h
 	machine.cpp
-	oscillator.h
-	oscillator.cpp
 )
 
 target_include_directories(c62emu_emu PUBLIC
