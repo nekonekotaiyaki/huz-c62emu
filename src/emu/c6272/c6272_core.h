@@ -39,11 +39,11 @@ public:
 
 	// IDevice
 	virtual void reset() override;
-	virtual void process() override;
+	virtual void process() override { }
 
 	// IVideoDevice
-	virtual void onVsync() override;
-	virtual void onHsync(s32 raster) override;
+	virtual void onDotClock(u32 cycles) override;
+	virtual void kickVideo() override;
 
 private:
 	void WriteRegL(u16 data);
@@ -54,6 +54,7 @@ private:
 	IKingRasterizer	*mRasterizer;
 	Register	*mReg;
 	Kbus		*mBus;
+	u32	mDot;
 };
 
 }	// c6272

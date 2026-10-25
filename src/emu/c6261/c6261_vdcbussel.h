@@ -17,7 +17,12 @@ namespace c6261 {
 
 class VdcBusSelector : public IVideoDevice {
 public:
-	VdcBusSelector(IVdc *supa, IVdc *supb, IVdc *aur, IAuroraSelect *aurSel, IVdcSelector *selector);
+	VdcBusSelector(
+		IVideoDevice *supa,
+		IVideoDevice *supb,
+		IVideoDevice *aur,
+		IAuroraSelect *aurSel,
+		IVdcSelector *selector);
 	virtual ~VdcBusSelector();
 
 	// IDevice
@@ -25,8 +30,8 @@ public:
 	virtual void process() override { }
 
 	// IVideoDevice
-	virtual void onVsync() override;
-	virtual void onHsync(s32 raster) override;
+	virtual void onDotClock(u32 cycles) override;
+	virtual void kickVideo() override;
 
 private:
 	SupBus	*mSupBus;

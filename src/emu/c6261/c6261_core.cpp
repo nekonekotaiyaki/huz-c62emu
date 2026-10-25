@@ -3,19 +3,8 @@
 // Desc		: New鉄 コア 
 //--------------------------------------------------------------------------------------------------
 #include "c6261_core.h"
+#include "emu/clock_timing.h"
 #include <stdio.h>
-
-// マスタークロック 
-#define	C62EMU_MCLK_H_ACTIVE		(2262)	// 42.95MHz で 1 ライン(63.556us)
-#define	C62EMU_MCLK_H_BLANK			(468)
-#define	C62EMU_MCLK_V_BLANK			(24570)	// 9H分 
-
-// 各クロック 
-#define	C62EMU_CLOCK_PSG			((C62EMU_MCLK_H_ACTIVE + C62EMU_MCLK_H_BLANK) / 6)
-#define	C62EMU_CLOCK_AURORA			((C62EMU_MCLK_H_ACTIVE + C62EMU_MCLK_H_BLANK) / 1)
-#define	C62EMU_CLOCK_CPU_H_ACTIVE	(C62EMU_MCLK_H_ACTIVE / 2)
-#define	C62EMU_CLOCK_CPU_H_BLANK	(C62EMU_MCLK_H_BLANK / 2)
-#define	C62EMU_CLOCK_CPU_V_BLANK	(C62EMU_MCLK_V_BLANK / 2)
 
 // CRの各種ビット 
 #define	CR_MASK_DCC					(0x0003)	// 0=263p、1=262p、2=480i、3=1/2H
@@ -53,9 +42,9 @@ Core::Core(
 	IClock *psg,
 	IVce *vce,
 	IVdcSelector *vdcsel,
-	IVdc *supa,
-	IVdc *supb,
-	IVdc *aur,
+	IVideoDevice *supa,
+	IVideoDevice *supb,
+	IVideoDevice *aur,
 	IVideoDevice *king)
 {
 	mReg = new Register();
@@ -130,7 +119,8 @@ void Core::reset()
 	mReg->SET_SR_DISP(0);
 
 	// test
-	mReg->setReg(C6261_REG_CR, 0x0301);
+	//mReg->setReg(C6261_REG_CR, 0x0301);
+	mReg->setReg(C6261_REG_CR, 0x0309);
 	mReg->setReg(C6261_REG_PRI1, 0x0576);
 	mReg->setReg(C6261_REG_PRI2, 0x1234);
 
@@ -150,16 +140,20 @@ void Core::process()
 	u16 CR = mReg->getReg(C6261_REG_CR);
 	u16 oddEven = mReg->readStatusReg() & C6261_SR_MASK_OE;
 	u16 dcc = CR & CR_MASK_DCC;	// 0=263p、1=262p、2=480i、3=480i halfShift
+	u16 dc7 = CR & CR_MASK_DC7;
 
 	// vsync後適用のレジスタをラッチ 
 	mVce->latchScreen(CR, oddEven);
 
 	if (dcc & 0x2) {
-		Interlace(dcc == 3);
+		Interlace((dcc == 3), (dc7 != 0));
 	}
 	else {
-		NonInterlace(dcc == 0);
+		NonInterlace((dcc == 0), (dc7 != 0));
 	}
+
+	// ビデオ出力 
+	mVdcBusSel->kickVideo();
 
 	// 画面表示 
 	mVce->output();
@@ -168,9 +162,10 @@ void Core::process()
 // Interlace
 // Desc		: インターレース 
 // Param	: 1/2ドットシフトするかどうか 
+//			: 7MHzモードかどうか 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Core::Interlace(bool shift1by2)
+void Core::Interlace(bool shift1by2, bool use7MHz)
 {
 	// NTSC信号の525ラインで回す 
 	u16 oddeven = (mReg->readStatusReg() >> 14) & 0x1;
@@ -188,12 +183,8 @@ void Core::Interlace(bool shift1by2)
 		//mCpu->onClock(C62EMU_CLOCK_CPU_H_ACTIVE);
 		
 		// ビデオデバイスの処理 
-		mVdcBusSel->process();
-		mKing->process();
-
-		// 水平同期  
-		mVdcBusSel->onHsync(line);
-		mKing->onHsync(line);
+		mVdcBusSel->onDotClock(use7MHz ? C62EMU_CLOCK_DCLK_320 : C62EMU_CLOCK_DCLK_256);
+		mKing->onDotClock(C62EMU_CLOCK_DCLK_256);
 
 		// 非表示状態にする 
 		mReg->SET_SR_DISP(0);
@@ -216,10 +207,6 @@ void Core::Interlace(bool shift1by2)
 	oddeven ^= 1;
 	mReg->SET_SR_OE(oddeven);
 
-	// 垂直同期を送る 
-	mVdcBusSel->onVsync();
-	mKing->onVsync();
-
 	// 非表示状態にする 
 	mReg->SET_SR_DISP(0);
 
@@ -230,9 +217,10 @@ void Core::Interlace(bool shift1by2)
 // NonInterlace
 // Desc		: ノンインターレース 
 // Param	: 263ラインかどうか 
+//			: 7MHzモードかどうか 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Core::NonInterlace(bool line263)
+void Core::NonInterlace(bool line263, bool use7MHz)
 {
 	s32 numLines = line263 ? 263 : 262;
 	for (s32 raster = 0; raster < numLines; raster++) {
@@ -244,12 +232,8 @@ void Core::NonInterlace(bool line263)
 		//mCpu->onClock(C62EMU_CLOCK_CPU_H_ACTIVE);
 		
 		// ビデオデバイスの処理 
-		mVdcBusSel->process();
-		mKing->process();
-
-		// 水平同期  
-		mVdcBusSel->onHsync(raster);
-		mKing->onHsync(raster);
+		mVdcBusSel->onDotClock(use7MHz ? C62EMU_CLOCK_DCLK_320 : C62EMU_CLOCK_DCLK_256);
+		mKing->onDotClock(C62EMU_CLOCK_DCLK_256);
 
 		// 非表示状態にする 
 		mReg->SET_SR_DISP(0);
@@ -265,10 +249,6 @@ void Core::NonInterlace(bool line263)
 			mVce->latchRaster(line, mReg->get(), mPltt->get());
 		}
 	}
-
-	// 垂直同期を送る 
-	mVdcBusSel->onVsync();
-	mKing->onVsync();
 
 	// 非表示状態にする 
 	mReg->SET_SR_DISP(0);

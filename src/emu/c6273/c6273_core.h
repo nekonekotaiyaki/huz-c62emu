@@ -6,7 +6,7 @@
 #define	__C62EMU_C6273_CORE_H__
 
 #include "common/types.h"
-#include "interface/ivdc.h"
+#include "interface/ivideodevice.h"
 #include "interface/iauroraselect.h"
 #include "interface/iclock.h"
 #include "interface/iaurrasterizer.h"
@@ -18,7 +18,7 @@
 namespace c62emu {
 namespace c6273 {
 
-class Core : public IVdc, public IAuroraSelect, public IClock {
+class Core : public IVideoDevice, public IAuroraSelect, public IClock {
 public:
 	Core(IAurRasterizer *r);
 	virtual ~Core();
@@ -31,11 +31,8 @@ public:
 	virtual void onClock(u32 cycles) override;
 
 	// IVideoDevice
-	virtual void onVsync() override;
-	virtual void onHsync(s32 raster) override;
-
-	// IVdc
-	virtual void output() override;
+	virtual void onDotClock(u32 cycles) override;
+	virtual void kickVideo() override { }
 
 	// IVdcSelect
 	virtual bool selected() override {

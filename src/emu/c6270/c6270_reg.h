@@ -8,34 +8,64 @@
 #include "common/types.h"
 
 // 内部レジスタ 
-#define	C6270_REG_MAWR		(0x00)		// メモリアドレスライトレジスタ 
-#define	C6270_REG_MARR		(0x01)		// メモリアドレスリードレジスタ 
-#define	C6270_REG_VWR		(0x02)		// VRAMデータライトレジスタ 
-#define	C6270_REG_VRR		(0x02)		// VRAMデータリードレジスタ 
-#define	C6270_REG_CR		(0x05)		// コントロールレジスタ 
-#define	C6270_REG_RCR		(0x06)		// ラスタ検出レジスタ 
-#define	C6270_REG_BXR		(0x07)		// BGXスクロールジスタ 
-#define	C6270_REG_BYR		(0x08)		// BGYスクロールレジスタ 
-#define	C6270_REG_MWR		(0x09)		// メモリ幅レジスタ 
-#define	C6270_REG_HSR		(0x0a)		// 水平同期レジスタ 
-#define	C6270_REG_HDR		(0x0b)		// 水平表示レジスタ 
-#define	C6270_REG_VPR		(0x0c)		// 垂直同期レジスタ 
-#define	C6270_REG_VDR		(0x0d)		// 垂直表示レジスタ 
-#define	C6270_REG_VCR		(0x0e)		// 垂直表示エンド位置レジスタ 
-#define	C6270_REG_DCR		(0x0f)		// DMAコントロールレジスタ 
-#define	C6270_REG_SOUR		(0x10)		// DMAソースアドレスレジスタ 
-#define	C6270_REG_DESR		(0x11)		// DMAデスティネーションアドレスレジスタ 
-#define	C6270_REG_LENR		(0x12)		// DMAブロック長レジスタ 
-#define	C6270_REG_DDSSR		(0x13)		// DMA VRAM-SATBソースアドレスレジスタ 
+#define	C6270_REG_MAWR			(0x00)		// メモリアドレスライトレジスタ 
+#define	C6270_REG_MARR			(0x01)		// メモリアドレスリードレジスタ 
+#define	C6270_REG_VWR			(0x02)		// VRAMデータライトレジスタ 
+#define	C6270_REG_VRR			(0x02)		// VRAMデータリードレジスタ 
+#define	C6270_REG_CR			(0x05)		// コントロールレジスタ 
+#define	C6270_REG_RCR			(0x06)		// ラスタ検出レジスタ 
+#define	C6270_REG_BXR			(0x07)		// BGXスクロールジスタ 
+#define	C6270_REG_BYR			(0x08)		// BGYスクロールレジスタ 
+#define	C6270_REG_MWR			(0x09)		// メモリ幅レジスタ 
+#define	C6270_REG_HSR			(0x0a)		// 水平同期レジスタ 
+#define	C6270_REG_HDR			(0x0b)		// 水平表示レジスタ 
+#define	C6270_REG_VPR			(0x0c)		// 垂直同期レジスタ 
+#define	C6270_REG_VDR			(0x0d)		// 垂直表示レジスタ 
+#define	C6270_REG_VCR			(0x0e)		// 垂直表示エンド位置レジスタ 
+#define	C6270_REG_DCR			(0x0f)		// DMAコントロールレジスタ 
+#define	C6270_REG_SOUR			(0x10)		// DMAソースアドレスレジスタ 
+#define	C6270_REG_DESR			(0x11)		// DMAデスティネーションアドレスレジスタ 
+#define	C6270_REG_LENR			(0x12)		// DMAブロック長レジスタ 
+#define	C6270_REG_DDSSR			(0x13)		// DMA VRAM-SATBソースアドレスレジスタ 
 
 // ステータスレジスタマスク 
-#define	C6270_SR_MASK_CR	(1 << 0)	// 衝突検出 
-#define	C6270_SR_MASK_OR	(1 << 1)	// オーバー検出 
-#define	C6270_SR_MASK_RR	(1 << 2)	// ラスタ検出 
-#define	C6270_SR_MASK_DS	(1 << 3)	// DMA転送終了検出（VRAM-SATB間） 
-#define	C6270_SR_MASK_DV	(1 << 4)	// DMA転送終了検出（VRAM-VRAM間） 
-#define	C6270_SR_MASK_VD	(1 << 5)	// 垂直帰線期間検出 
-#define	C6270_SR_MASK_BSY	(1 << 6)	// CPUからみてVRAMアクセス中かどうか 
+#define	C6270_SR_MASK_CR		(1 << 0)	// 衝突検出 
+#define	C6270_SR_MASK_OR		(1 << 1)	// オーバー検出 
+#define	C6270_SR_MASK_RR		(1 << 2)	// ラスタ検出 
+#define	C6270_SR_MASK_DS		(1 << 3)	// DMA転送終了検出（VRAM-SATB間） 
+#define	C6270_SR_MASK_DV		(1 << 4)	// DMA転送終了検出（VRAM-VRAM間） 
+#define	C6270_SR_MASK_VD		(1 << 5)	// 垂直帰線期間検出 
+#define	C6270_SR_MASK_BSY		(1 << 6)	// CPUからみてVRAMアクセス中かどうか 
+
+// コントロールレジスタ 
+#define	C6270_CR_MASK_IE		(0x000f)	// 割り込み許可 
+#define	C6270_CR_MASK_EX		(0x0030)	// 外部同期 =常に0
+#define	C6270_CR_MASK_SB		(0x0040)	// スプライトブランキング 
+#define	C6270_CR_MASK_BB		(0x0080)	// バックグラウンドブランキング 
+#define	C6270_CR_MASK_TE		(0x0300)	// DISP表示選択 =常に0
+#define	C6270_CR_MASK_DR		(0x0400)	// ダイナミックRAMリフレッシュ =常に0
+#define	C6270_CR_MASK_IW		(0x1800)	// CPU-VRAMアクセスのアドレスインクリメント幅
+#define	C6270_CR_IE_MASK_CC		(0x0001)	// 割り込み許可ビット：衝突検出 
+#define	C6270_CR_IE_MASK_OC		(0x0002)	// 割り込み許可ビット：オーバー検出 
+#define	C6270_CR_IE_MASK_RC		(0x0004)	// 割り込み許可ビット：ラスター検出 
+#define	C6270_CR_IE_MASK_VC		(0x0008)	// 割り込み許可ビット：垂直帰線期間検出 
+
+// DMAコントロールレジスタ 
+#define	C6270_DCR_MASK_DSC		(1 << 0)	// VRAM-SATB間転送終了割り込み許可 
+#define	C6270_DCR_MASK_DVC		(1 << 1)	// VRAM-VRAM間転送終了割り込み許可 
+#define	C6270_DCR_MASK_SID		(1 << 2)	// ソースアドレスINC/DEC
+#define	C6270_DCR_MASK_DID		(1 << 3)	// デスティネーションアドレスINC/DEC
+#define	C6270_DCR_MASK_DSR		(1 << 4)	// VRAM-SATB間転送自動繰り返し  
+
+// メモリ幅レジスタ 
+#define	C6270_MWR_MASK_VM		(0x0003)	// VRAMドット幅 
+#define	C6270_MWR_MASK_SM		(0x000c)	// スプライトドット幅 
+#define	C6270_MWR_MASK_SCREEN	(0x0070)	// スクリーンドット幅 
+#define	C6270_MWR_MASK_CM		(0x0080)	// CGモード 
+#define	C6270_MWR_SM_1DOT_SEQ	(0)			// 1ドット2色 1ドットずつ 
+#define	C6270_MWR_SM_2DOT		(1)			// 2ドット4色 同時に2ドット 
+#define	C6270_MWR_SM_2DOT_SEQ	(2)			// 2ドット4色 1ドットずつ 
+#define	C6270_MWR_SM_4DOT		(3)			// 4ドット16色 同時に2ドット 
 
 namespace c62emu {
 namespace c6270 {
@@ -65,6 +95,9 @@ public:
 	}
 
 	// SR
+	inline void clearSR() {
+		mStatusReg = 0;
+	}
 	inline u16 readStatusReg() {
 		return (mStatusReg);
 	}

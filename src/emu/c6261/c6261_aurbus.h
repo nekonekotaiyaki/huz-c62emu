@@ -6,7 +6,7 @@
 #define	__C62EMU_C6261_AURBUS_H__
 
 #include "common/types.h"
-#include "interface/ivdc.h"
+#include "interface/ivideodevice.h"
 #include "c6261_vdcbus.h"
 
 namespace c62emu {
@@ -14,10 +14,10 @@ namespace c6261 {
 
 class AurBus : public VdcBus {
 public:
-	AurBus(IVdc *vdc);
+	AurBus(IVideoDevice *vdc);
 	virtual ~AurBus();
 
-	inline IVdc *aur() {
+	inline IVideoDevice *aur() {
 		return (get(0));
 	}
 };

@@ -6,7 +6,7 @@
 #define	__C62EMU_C6261_SUPBUS_H__
 
 #include "common/types.h"
-#include "interface/ivdc.h"
+#include "interface/ivideodevice.h"
 #include "c6261_vdcbus.h"
 
 namespace c62emu {
@@ -14,13 +14,13 @@ namespace c6261 {
 
 class SupBus : public VdcBus {
 public:
-	SupBus(IVdc *a, IVdc *b);
+	SupBus(IVideoDevice *a, IVideoDevice *b);
 	virtual ~SupBus();
 
-	inline IVdc *supA() {
+	inline IVideoDevice *supA() {
 		return (get(0));
 	}
-	inline IVdc *supB() {
+	inline IVideoDevice *supB() {
 		return (get(1));
 	}
 };

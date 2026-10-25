@@ -6,11 +6,11 @@
 #define	__C62EMU_C6261_CORE_H__
 
 #include "common/types.h"
-#include "interface/ivce.h"
 #include "interface/iclock.h"
 #include "interface/idevice.h"
 #include "interface/ivideodevice.h"
 #include "interface/ivdcselector.h"
+#include "interface/ivce.h"
 #include "c6261_reg.h"
 #include "c6261_pltt.h"
 #include "c6261_vdcbussel.h"
@@ -25,9 +25,9 @@ public:
 		IClock *psg,
 		IVce *vce,
 		IVdcSelector *vdcsel,
-		IVdc *supa,
-		IVdc *supb,
-		IVdc *aur,
+		IVideoDevice *supa,
+		IVideoDevice *supb,
+		IVideoDevice *aur,
 		IVideoDevice *king);
 	virtual ~Core();
 
@@ -36,8 +36,8 @@ public:
 	virtual void process() override;
 
 private:
-	void Interlace(bool shift1by2);
-	void NonInterlace(bool line263);
+	void Interlace(bool shift1by2, bool use7MHz);
+	void NonInterlace(bool line263, bool use7MHz);
 
 	IClock			*mCpu;
 	IClock			*mPsg;

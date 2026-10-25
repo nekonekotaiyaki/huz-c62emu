@@ -20,7 +20,11 @@ namespace c6261 {
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 VdcBusSelector::VdcBusSelector(
-	IVdc *supa, IVdc *supb, IVdc *aur, IAuroraSelect *aurSel, IVdcSelector *selector)
+	IVideoDevice *supa,
+	IVideoDevice *supb,
+	IVideoDevice *aur,
+	IAuroraSelect *aurSel,
+	IVdcSelector *selector)
 {
 	// 破棄しちゃだめ 
 	mAurSel = aurSel;
@@ -53,39 +57,36 @@ void VdcBusSelector::reset()
 	mAurBus->reset();
 }
 //--------------------------------------------------------------------------------------------------
-// onVsync
-// Desc		: 垂直同期コールバック 
+// onDotClock
+// Desc		: ドットクロック 
+// Param	: サイクル数 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void VdcBusSelector::onDotClock(u32 cycles)
+{
+	mSupBus->onDotClock(cycles);
+	mAurBus->onDotClock(cycles);
+}
+//--------------------------------------------------------------------------------------------------
+// kickVideo
+// Desc		: ビデオデータをVCEに流す 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void VdcBusSelector::onVsync()
+void VdcBusSelector::kickVideo()
 {
-	mSupBus->onVsync();
-	mAurBus->onVsync();
-
 	// HuC6273は、下位の6270インターフェースに置き換わる形で接続される。
 	// 上位（70A）はSELに関わらずそのまま。 
 	bool auroraSelected = mAurSel->selected();
-	IVdc *high = mSupBus->supA();
-	IVdc *low = auroraSelected ? mAurBus->aur() : mSupBus->supB();
+	IVideoDevice *high = mSupBus->supA();
+	IVideoDevice *low = auroraSelected ? mAurBus->aur() : mSupBus->supB();
 
 	// 各デバイスが1画面分のデータを出力 
-	high->output();
-	low->output();
+	high->kickVideo();
+	low->kickVideo();
  
 	// 各デバイス面から出力面を作って転送  
 	mSelector->dispatch(auroraSelected);
-}
-//--------------------------------------------------------------------------------------------------
-// onHsync
-// Desc		: 水平同期コールバック 
-// Param	: ラスター番号  
-// Return	: なし 
-//--------------------------------------------------------------------------------------------------
-void VdcBusSelector::onHsync(s32 raster)
-{
-	mSupBus->onHsync(raster);
-	mAurBus->onHsync(raster);
 }
 
 }	// c6261

@@ -14,8 +14,8 @@ class IVideoDevice : public IDevice {
 public:
 	IVideoDevice() { }
 	virtual ~IVideoDevice() { }
-	virtual void onVsync() = 0;
-	virtual void onHsync(s32 raster) = 0;
+	virtual void onDotClock(u32 cycles) = 0;
+	virtual void kickVideo() = 0;
 };
 
 }	// c62emu

@@ -14,7 +14,7 @@ namespace c6261 {
 //			: c6273 B
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-SupBus::SupBus(IVdc *a, IVdc *b)
+SupBus::SupBus(IVideoDevice *a, IVideoDevice *b)
 {
 	// 破棄しちゃダメ 
 	attachVdc(a);

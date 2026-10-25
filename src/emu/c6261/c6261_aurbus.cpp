@@ -13,7 +13,7 @@ namespace c6261 {
 // Param	: c6273
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-AurBus::AurBus(IVdc *vdc)
+AurBus::AurBus(IVideoDevice *vdc)
 {
 	// 破棄しちゃダメ 
 	attachVdc(vdc);

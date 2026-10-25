@@ -7,8 +7,10 @@
 
 #include "common/types.h"
 #include "interface/ivideodevice.h"
-#include "interface/ivdc.h"
 #include <vector>
+
+#define	C62EMU_VDC_DCLK_MODE_5MHz	(0)		// 約5.37MHz
+#define	C62EMU_VDC_DCLK_MODE_7MHz	(1)		// 約7.16MHz
 
 namespace c62emu {
 namespace c6261 {
@@ -23,18 +25,18 @@ public:
 	virtual void process() override;
 
 	// IVideoDevice
-	virtual void onVsync() override;
-	virtual void onHsync(s32 raster) override;
+	virtual void onDotClock(u32 cycles) override;
+	virtual void kickVideo() override { }
 
-	inline void attachVdc(IVdc *vdc) {
+	inline void attachVdc(IVideoDevice *vdc) {
 		mDevices.push_back(vdc);
 	}
-	inline IVdc *get(s32 index) {
+	inline IVideoDevice *get(s32 index) {
 		return (mDevices[index]);
 	}
 
 protected:
-	std::vector<IVdc*>	mDevices;
+	std::vector<IVideoDevice*>	mDevices;
 };
 
 }	// c6261
