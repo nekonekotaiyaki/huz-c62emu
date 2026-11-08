@@ -6,6 +6,8 @@ add_library(c62emu_c6270 STATIC
 	c6270_core.cpp
 	c6270_bus.h
 	c6270_bus.cpp
+	c6270_ram.h
+	c6270_ram.cpp
 )
 
 target_include_directories(c62emu_c6270 PUBLIC

@@ -62,10 +62,23 @@
 #define	C6270_MWR_MASK_SM		(0x000c)	// スプライトドット幅 
 #define	C6270_MWR_MASK_SCREEN	(0x0070)	// スクリーンドット幅 
 #define	C6270_MWR_MASK_CM		(0x0080)	// CGモード 
-#define	C6270_MWR_SM_1DOT_SEQ	(0)			// 1ドット2色 1ドットずつ 
-#define	C6270_MWR_SM_2DOT		(1)			// 2ドット4色 同時に2ドット 
-#define	C6270_MWR_SM_2DOT_SEQ	(2)			// 2ドット4色 1ドットずつ 
-#define	C6270_MWR_SM_4DOT		(3)			// 4ドット16色 同時に2ドット 
+#define	C6270_MWR_VM_00			(0)			// 1ドットずつ 
+#define	C6270_MWR_VM_01_2DOT	(1)			// 2ドットずつ 
+#define	C6270_MWR_VM_10_2DOT	(2)			// 2ドットずつ 
+#define	C6270_MWR_VM_11			(3)			// 4ドットずつ 
+#define	C6270_MWR_SM_00			(0)			// 1ドット2色 1ドットずつ 
+#define	C6270_MWR_SM_01			(1)			// 2ドット4色 同時に2ドット 
+#define	C6270_MWR_SM_10			(2)			// 2ドット4色 1ドットずつ 
+#define	C6270_MWR_SM_11			(3)			// 4ドット16色 同時に2ドット 
+#define	C6270_MWR_VM_1DOT		(C6270_MWR_VM_00)
+#define	C6270_MWR_VM_4DOT		(C6270_MWR_VM_11)
+#define	C6270_MWR_SM_1DOT		(C6270_MWR_SM_00)
+#define	C6270_MWR_SM_2DOT		(C6270_MWR_SM_01)
+#define	C6270_MWR_SM_4DOT		(C6270_MWR_SM_11)
+
+// スクロールレジスタ  
+#define	C6270_BXR_MASK			(0x3ff)		// 水平スクロールフィールドマスク 
+#define	C6270_BYR_MASK			(0x1ff)		// 垂直スクロールフィールドマスク 
 
 namespace c62emu {
 namespace c6270 {
@@ -121,6 +134,9 @@ public:
 	}
 	inline void SET_SR_BSY() {
 		mStatusReg = (mStatusReg & ~C6270_SR_MASK_BSY) | C6270_SR_MASK_BSY;
+	}
+	inline void RESET_SR_BSY() {
+		mStatusReg = (mStatusReg & ~C6270_SR_MASK_BSY);
 	}
 
 private:

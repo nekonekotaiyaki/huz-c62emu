@@ -43,6 +43,8 @@ public:
 
 	// IVideoDevice
 	virtual void onDotClock(u32 cycles) override;
+	virtual void onHsync() override { }
+	virtual void onVsync() override { }
 	virtual void kickVideo() override;
 
 private:

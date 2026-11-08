@@ -20,6 +20,10 @@
 #define	CR_MASK_BMG3				(0x2000)	// 0=非表示、1=表示 
 #define	CR_MASK_BG71				(0x4000)	// 0=非表示、1=表示 
 
+// 有効ライン 
+#define	VIDEO_ACTIVE_LINE_START		(C62EMU_VIDEO_TOP_LINE)
+#define	VIDEO_ACTIVE_LINE_END		(C62EMU_VIDEO_LINES + C62EMU_VIDEO_TOP_LINE)
+
 namespace c62emu {
 namespace c6261 {
 
@@ -119,14 +123,24 @@ void Core::reset()
 	mReg->SET_SR_DISP(0);
 
 	// test
-	//mReg->setReg(C6261_REG_CR, 0x0301);
-	mReg->setReg(C6261_REG_CR, 0x0309);
+	mReg->setReg(C6261_REG_CR, 0x0301);
+	//mReg->setReg(C6261_REG_CR, 0x0309);
 	mReg->setReg(C6261_REG_PRI1, 0x0576);
 	mReg->setReg(C6261_REG_PRI2, 0x1234);
 
 	// 白 
 	for (s32 i = 1; i < 16; i++) {
 		mPltt->write(i, ((i*0x11)<<8)|0x88);
+	}
+
+	// 70BG:16-31、70SP:32-47
+	mReg->setReg(C6261_REG_CPO1, 0x2010);
+	const u16 gp2_clut[16] = {
+		0xff88, 0xaa7a, 0xed79, 0xed79, 0x7599, 0xf189, 0xf089, 0xed79,
+		0xed79, 0xe659, 0xee89, 0x5299, 0xe949, 0xca89, 0x5199, 0x895c,
+	};
+	for (s32 i = 0; i < 16; i++) {
+		mPltt->write(16 + i, gp2_clut[i]);
 	}
 }
 //--------------------------------------------------------------------------------------------------
@@ -167,6 +181,10 @@ void Core::process()
 //--------------------------------------------------------------------------------------------------
 void Core::Interlace(bool shift1by2, bool use7MHz)
 {
+	// 垂直同期（同期パルスの先頭。ラスター0）
+	mVdcBusSel->onVsync();
+	mKing->onVsync();
+
 	// NTSC信号の525ラインで回す 
 	u16 oddeven = (mReg->readStatusReg() >> 14) & 0x1;
 	s32 line = 0;
@@ -188,6 +206,10 @@ void Core::Interlace(bool shift1by2, bool use7MHz)
 
 		// 非表示状態にする 
 		mReg->SET_SR_DISP(0);
+
+		// 水平同期 
+		mVdcBusSel->onHsync();
+		mKing->onHsync();
 		
 		// CPUサイクルを水平同期期間分進ませる 
 		//mCpu->onClock(C62EMU_CLOCK_CPU_H_BLANK);
@@ -195,8 +217,8 @@ void Core::Interlace(bool shift1by2, bool use7MHz)
 		mAurora->onClock(C62EMU_CLOCK_AURORA);
 		
 		// IVceに現状のレジスタを渡しておく 
-		if ((line >= 22) && (line <= 261)) {
-			mVce->latchRaster(line-22, mReg->get(), mPltt->get());
+		if ((line >= VIDEO_ACTIVE_LINE_START) && (line < VIDEO_ACTIVE_LINE_END)) {
+			mVce->latchRaster(line-VIDEO_ACTIVE_LINE_START, mReg->get(), mPltt->get());
 		}
 
 		// ラインを更新 
@@ -222,6 +244,11 @@ void Core::Interlace(bool shift1by2, bool use7MHz)
 //--------------------------------------------------------------------------------------------------
 void Core::NonInterlace(bool line263, bool use7MHz)
 {
+	// 垂直同期（同期パルスの先頭。ラスター0）
+	mVdcBusSel->onVsync();
+	mKing->onVsync();
+
+	// 標準的なラインで回す 
 	s32 numLines = line263 ? 263 : 262;
 	for (s32 raster = 0; raster < numLines; raster++) {
 
@@ -237,6 +264,10 @@ void Core::NonInterlace(bool line263, bool use7MHz)
 
 		// 非表示状態にする 
 		mReg->SET_SR_DISP(0);
+
+		// 水平同期 
+		mVdcBusSel->onHsync();
+		mKing->onHsync();
 		
 		// CPUサイクルを水平同期期間分進ませる 
 		//mCpu->onClock(C62EMU_CLOCK_CPU_H_BLANK);
@@ -244,8 +275,8 @@ void Core::NonInterlace(bool line263, bool use7MHz)
 		mAurora->onClock(C62EMU_CLOCK_AURORA);
 		
 		// IVceに現状のレジスタを渡しておく 
-		if ((raster >= 22) && (raster <= 261)) {
-			s32 line = raster - 22;
+		if ((raster >= VIDEO_ACTIVE_LINE_START) && (raster < VIDEO_ACTIVE_LINE_END)) {
+			s32 line = raster - VIDEO_ACTIVE_LINE_START;
 			mVce->latchRaster(line, mReg->get(), mPltt->get());
 		}
 	}

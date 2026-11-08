@@ -5,6 +5,7 @@
 #include "sup_rasterizer.h"
 #include "common/logger.h"
 #include "devices/d3d12/shader/devices_shader_generated.h"
+#include <string.h>
 
 namespace c62emu {
 
@@ -22,6 +23,8 @@ SupRasterizer::SupRasterizer(GraphicsContext *gfxContext)
 	// その他 
 	mCompute = nullptr;
 	mDots = nullptr;
+	mSpLineBuffs = nullptr;
+	mBgLineBuffs = nullptr;
 }
 //--------------------------------------------------------------------------------------------------
 // ~SupRasterizer
@@ -51,7 +54,7 @@ s32 SupRasterizer::init(ID3D12Device *dev)
 
 	// 1ラスタ=1グループ（256スレッド）
 	VideoTransfer::INIT_PARAM initParam = {1, SUP_VERTICAL_RESO, 1};
-	Rasterizer *rasterizer = new Rasterizer(mGfxContext, mDots);
+	Rasterizer *rasterizer = new Rasterizer(mGfxContext, this);
 	result = rasterizer->init(dev, gSupRasterizerCsh, gSupRasterizerCshSize, &initParam);
 	if (result < 0) {
 		delete rasterizer;
@@ -59,6 +62,11 @@ s32 SupRasterizer::init(ID3D12Device *dev)
 		return (-1);
 	}
 	mCompute = rasterizer;
+	
+	// バッファクリア 
+	memset(mLatchedSpLineBuff, 0, sizeof(u32) * SUP_VERTICAL_RESO * SUP_SP_LINEBUFF_SIZE);
+	memset(mLatchedBgLineBuff, 0, sizeof(u32) * SUP_VERTICAL_RESO * SUP_BG_LINEBUFF_SIZE);
+
 	return (0);
 }
 //--------------------------------------------------------------------------------------------------
@@ -77,6 +85,14 @@ s32 SupRasterizer::shutdown()
 		delete mDots;
 		mDots = nullptr;
 	}
+	if (mSpLineBuffs) {
+		delete mSpLineBuffs;
+		mSpLineBuffs = nullptr;
+	}
+	if (mBgLineBuffs) {
+		delete mBgLineBuffs;
+		mBgLineBuffs = nullptr;
+	}
 	return (0);
 }
 //--------------------------------------------------------------------------------------------------
@@ -92,8 +108,82 @@ s32 SupRasterizer::dispatch()
 		C62EMU_LOG_WARN("devices", "SupRasterizer::dispatch(): not initialized.");
 		return (-1);
 	}
-	s32 result = mCompute->dispatchSync();
+
+	s32 result;
+
+	if (mSpLineBuffs) {
+		result = mSpLineBuffs->write(
+			mGfxContext->transfer(),
+			(void*)mLatchedSpLineBuff,
+			sizeof(u32) * SUP_SP_LINEBUFF_SIZE * SUP_VERTICAL_RESO);
+		if (result < 0) {
+			C62EMU_LOG_WARN("devices", "SupRasterizer::dispatch: failed to upload sprite line buffers.");
+		}
+	}
+	if (mBgLineBuffs) {
+		result = mBgLineBuffs->write(
+			mGfxContext->transfer(),
+			(void*)mLatchedBgLineBuff,
+			sizeof(u32) * SUP_BG_LINEBUFF_SIZE * SUP_VERTICAL_RESO);
+		if (result < 0) {
+			C62EMU_LOG_WARN("devices", "SupRasterizer::dispatch: failed to upload BG line buffers.");
+		}
+	}
+
+	// 同期ありでディスパッチする 
+	result = mCompute->dispatchSync();
+
+	// クリア 
+	memset(mLatchedSpLineBuff, 0, sizeof(u32) * SUP_VERTICAL_RESO * SUP_SP_LINEBUFF_SIZE);
+	memset(mLatchedBgLineBuff, 0, sizeof(u32) * SUP_VERTICAL_RESO * SUP_BG_LINEBUFF_SIZE);
+
 	return (result);
+}
+//--------------------------------------------------------------------------------------------------
+// latchSpriteLine
+// Desc		: 描画するラスターのスプライトラインデータをラッチする 
+// Param	: ラスター 
+//			: ラインバッファ 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void SupRasterizer::latchSpriteLine(s32 raster, const u16 *lineBuff)
+{
+	// 範囲外は無視 
+	if ((raster < 0) || (raster >= SUP_VERTICAL_RESO)) {
+		return;
+	}
+
+	u32 *latched = &mLatchedSpLineBuff[raster][0];
+	if (lineBuff) {
+		for (s32 i = 0; i < SUP_SP_LINEBUFF_SIZE; i++) {
+			latched[i] = (u32)lineBuff[i];
+		}
+	}
+	else {
+		memset(latched, 0, sizeof(u32) * SUP_SP_LINEBUFF_SIZE);
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// latchBgLine
+// Desc		: 描画するラスターのバックグランドラインデータをラッチする 
+// Param	: ラスター 
+//			: ラインバッファ 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void SupRasterizer::latchBgLine(s32 raster, const u32 *lineBuff)
+{
+	// 範囲外は無視 
+	if ((raster < 0) || (raster >= SUP_VERTICAL_RESO)) {
+		return;
+	}
+
+	u32 *latched = &mLatchedBgLineBuff[raster][0];
+	if (lineBuff) {
+		memcpy(latched, lineBuff, sizeof(u32) * SUP_BG_LINEBUFF_SIZE);
+	}
+	else {
+		memset(latched, 0, sizeof(u32) * SUP_BG_LINEBUFF_SIZE);
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // private
@@ -106,15 +196,48 @@ s32 SupRasterizer::dispatch()
 //--------------------------------------------------------------------------------------------------
 s32 SupRasterizer::InitBuffers(ID3D12Device *dev)
 {
+	s32 result;
+
+	// 出力先バッファ 
 	mDots = new ComputeBuffer(mGfxContext->descriptorContext());
-	s32 result = mDots->init(
+	result = mDots->init(
 		dev,
 		DXGI_FORMAT_R32_UINT,
 		ComputeBuffer::VIEW_TYPE_TYPED_UAV,
 		SUP_HORIZONTAL_RESO * SUP_VERTICAL_RESO,
 		sizeof(u32),
 		D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-	return (result);
+	if (result < 0) {
+		return (-1);
+	}
+
+	// スプライトラインバッファ 
+	mSpLineBuffs = new ComputeBuffer(mGfxContext->descriptorContext());
+	result = mSpLineBuffs->init(
+		dev,
+		DXGI_FORMAT_R32_UINT,
+		ComputeBuffer::VIEW_TYPE_TYPED_UAV,
+		SUP_VERTICAL_RESO,
+		SUP_SP_LINEBUFF_SIZE * sizeof(u32),
+		D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	if (result < 0) {
+		return (-1);
+	}
+
+	// バックグランドラインバッファ 
+	mBgLineBuffs = new ComputeBuffer(mGfxContext->descriptorContext());
+	result = mBgLineBuffs->init(
+		dev,
+		DXGI_FORMAT_R32_UINT,
+		ComputeBuffer::VIEW_TYPE_TYPED_UAV,
+		SUP_VERTICAL_RESO,
+		SUP_BG_LINEBUFF_SIZE * sizeof(u32),
+		D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	if (result < 0) {
+		return (-1);
+	}
+
+	return (0);
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -123,13 +246,15 @@ s32 SupRasterizer::InitBuffers(ID3D12Device *dev)
 // Rasterizer
 // Desc		: コンストラクタ 
 // Param	: グラフィックスコンテキスト 
-//			: 書き込みバッファ 
+//			: SupRasterizer*
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-SupRasterizer::Rasterizer::Rasterizer(GraphicsContext *gfxContext, ComputeBuffer *dots)
+SupRasterizer::Rasterizer::Rasterizer(GraphicsContext *gfxContext, SupRasterizer *owner)
 	: VideoTransfer(gfxContext)
 {
-	mDots = dots;
+	mDots = owner->dots();
+	mSpLineBuffs = owner->spLineBuffs();
+	mBgLineBuffs = owner->bgLineBuffs();
 }
 //--------------------------------------------------------------------------------------------------
 // ~Rasterizer
@@ -151,6 +276,8 @@ SupRasterizer::Rasterizer::~Rasterizer()
 void SupRasterizer::Rasterizer::BuildTables(RootSignature *rootSig)
 {
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1, 0);	// u0 ドット出力 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0);	// u1 SPラインバッファ 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 1, 0);	// u2 BGラインバッファ 
 }
 //--------------------------------------------------------------------------------------------------
 // BindResources
@@ -161,6 +288,8 @@ void SupRasterizer::Rasterizer::BuildTables(RootSignature *rootSig)
 void SupRasterizer::Rasterizer::BindResources(ID3D12GraphicsCommandList *list)
 {
 	list->SetComputeRootDescriptorTable(0, mDots->handleGpu());
+	list->SetComputeRootDescriptorTable(1, mSpLineBuffs->handleGpu());
+	list->SetComputeRootDescriptorTable(2, mBgLineBuffs->handleGpu());
 }
 //--------------------------------------------------------------------------------------------------
 // BarrierResources

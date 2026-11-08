@@ -11,11 +11,15 @@ namespace c6270 {
 //--------------------------------------------------------------------------------------------------
 // Bus
 // Desc		: コンストラクタ  
-// Param	: なし 
+// Param	: VRAM
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-Bus::Bus()
+Bus::Bus(Ram *ram)
 {
+	// 破棄しちゃダメ 
+	mRAM = ram;
+
+	// DMAフラグ 
 	mDma = 0;
 }
 //--------------------------------------------------------------------------------------------------
@@ -35,6 +39,7 @@ Bus::~Bus()
 //--------------------------------------------------------------------------------------------------
 void Bus::reset()
 {
+	mRAM->reset();
 	mDma = 0;
 }
 //--------------------------------------------------------------------------------------------------
@@ -52,7 +57,8 @@ void Bus::dmaCopy(u16 destAddr, u16 srcAddr, s32 len, bool destDir, bool srcDir)
 	s32 srcOfs = srcDir ? 1 : -1;
 	s32 destOfs = destDir ? 1 : -1;
 	for (s32 i = 0; i < len; i++) {
-		mRAM[destAddr] = mRAM[srcAddr];
+		u16 srcData = mRAM->fetch(srcAddr);
+		mRAM->store(destAddr, srcData);
 		srcAddr += srcOfs;
 		destAddr += destOfs;
 	}
@@ -66,7 +72,7 @@ void Bus::dmaCopy(u16 destAddr, u16 srcAddr, s32 len, bool destDir, bool srcDir)
 void Bus::dmaSATB(u16 srcAddr)
 {
 	for (s32 i = 0; i < (4*64); i++) {
-		mSATB[i] = mRAM[(u16)(srcAddr + i)];
+		mSATB[i] = mRAM->fetch((u16)(srcAddr + i));
 	}
 }
 

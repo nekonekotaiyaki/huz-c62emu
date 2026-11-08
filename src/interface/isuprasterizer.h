@@ -14,6 +14,8 @@ class ISupRasterizer : public IRasterizer {
 public:
 	ISupRasterizer() { }
 	virtual ~ISupRasterizer() { }
+	virtual void latchSpriteLine(s32 raster, const u16 *lineBuff) = 0;
+	virtual void latchBgLine(s32 raster, const u32 *lineBuff) = 0;
 };
 
 }	// c62emu

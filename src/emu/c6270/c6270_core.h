@@ -10,6 +10,7 @@
 #include "interface/isuprasterizer.h"
 #include "c6270_reg.h"
 #include "c6270_bus.h"
+#include "c6270_ram.h"
 
 namespace c62emu {
 namespace c6270 {
@@ -25,6 +26,8 @@ public:
 
 	// IVideoDevice
 	virtual void onDotClock(u32 cycles) override;
+	virtual void onHsync() override;
+	virtual void onVsync() override;
 	virtual void kickVideo() override;
 
 	// CPUバスからのアクセス 
@@ -43,25 +46,49 @@ private:
 	u16 ReadReg();
 	void ReadVRAM();
 	void WriteVRAM();
+	void SyncVRAMBusy();
 	void OnRaster(u32 lineDots, u32 cycles);
-	void OnVsync();
+	void OnVblank();
 	void DmaCopy();
-	void CheckSpriteStatus(s32 ypos);
-	void FetchSpriteLine(u8 *buff, s32 *width, const u16 *sat, s32 ypos);
+	void GenerateSpriteLine(s32 ypos, s32 line);
+	void GenerateBgLine(s32 ypos, s32 line);
+	void FetchSprite(u8 *buff, s32 *width, const u16 *sat, s32 ypos);
+	void DrawSpriteLine(u16 *lineBuff, s32 num);
+	s32 CollectSprites(s32 ypos);
+	s32 SearchableSATs();
+	s32 CalcFetchSpriteDotBudget();
+	s32 FetchSpriteDots(bool cgx);
+	s32 CalcCPUToVRAMAccessBudget(bool isDisplayLine);
 
 	ISupRasterizer	*mRasterizer;
 	Register	*mReg;
 	Bus			*mBus;
+	Ram			*mRam;
 
 	// 内部カウンタ 
-	u32	mDot;
-	s32	mRaster;
+	u32		mDot;
+	u32		mDotClockCycles;
+	s32		mRaster;
+	bool	mIsRasterDone;
+
+	// ラインあたりのスプライトキャッシュ構造体 
+	struct SPRITE {
+		u32 index;		// sat番号 
+		u16 sat[4];		// satそのもの 
+		u16 dots[32];	// デコード済み  
+	} mSpriteCache[16];
 
 	// ラッチ 
+	u16	mBxr;
+	u16	mByr;
 	u16	mVdw;
+	u8	mBB;
+	u8	mSB;
 	u8	mSpriteMode;
+	u8	mVramMode;
+	u8	mScreen;
+	u8	mCGMode;
 	bool mIsBurst;
-
 };
 
 }	// c6270
