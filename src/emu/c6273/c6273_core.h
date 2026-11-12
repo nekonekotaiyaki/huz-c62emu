@@ -6,10 +6,10 @@
 #define	__C62EMU_C6273_CORE_H__
 
 #include "common/types.h"
-#include "interface/ivdc.h"
-#include "interface/ivdcselect.h"
+#include "interface/ivideodevice.h"
+#include "interface/iauroraselect.h"
 #include "interface/iclock.h"
-#include "interface/irasterizer.h"
+#include "interface/iaurrasterizer.h"
 #include "c6273_reg.h"
 #include "c6273_cmdfifo.h"
 #include "c6273_cmdbus.h"
@@ -18,9 +18,9 @@
 namespace c62emu {
 namespace c6273 {
 
-class Core : public IVdc, public IVdcSelect, public IClock {
+class Core : public IVideoDevice, public IAuroraSelect, public IClock {
 public:
-	Core(IRasterizer *r);
+	Core(IAurRasterizer *r);
 	virtual ~Core();
 
 	// IDevice
@@ -31,11 +31,10 @@ public:
 	virtual void onClock(u32 cycles) override;
 
 	// IVideoDevice
-	virtual void onVsync() override;
-	virtual void onHsync(s32 raster) override;
-
-	// IVdc
-	virtual void output() override;
+	virtual void onDotClock(u32 cycles) override;
+	virtual void onHsync() override { }
+	virtual void onVsync() override { }
+	virtual void kickVideo() override { }
 
 	// IVdcSelect
 	virtual bool selected() override {
@@ -48,11 +47,11 @@ public:
 
 
 private:
-	Register	*mReg;
-	CmdFifo		*mCmdFifo;
-	PixelFifo	*mPixelFifo;
-	CmdBus		*mCmdBus;
-	IRasterizer	*mRasterizer;
+	Register		*mReg;
+	CmdFifo			*mCmdFifo;
+	PixelFifo		*mPixelFifo;
+	CmdBus			*mCmdBus;
+	IAurRasterizer	*mRasterizer;
 };
 
 }	// c6273

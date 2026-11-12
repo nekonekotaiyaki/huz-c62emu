@@ -25,6 +25,7 @@ public:
 	virtual s32 shutdown() override;
 	virtual s32 dispatch() override;
 
+	s32 dispatchSync();
 	s32 sync();
 
 protected:

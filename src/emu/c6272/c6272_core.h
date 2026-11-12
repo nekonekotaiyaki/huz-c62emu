@@ -8,6 +8,7 @@
 #include "common/types.h"
 #include "interface/ivideodevice.h"
 #include "interface/ikbusreceiver.h"
+#include "interface/ikingrasterizer.h"
 #include "c6272_reg.h"
 #include "c6272_kbus.h"
 
@@ -16,7 +17,7 @@ namespace c6272 {
 
 class Core : public IVideoDevice {
 public:
-	Core(IKbusReceiver *kr, IKbusReceiver *ks);
+	Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks);
 	virtual ~Core();
 
 	// CPUからのアクセス 
@@ -38,11 +39,13 @@ public:
 
 	// IDevice
 	virtual void reset() override;
-	virtual void process() override;
+	virtual void process() override { }
 
 	// IVideoDevice
-	virtual void onVsync() override;
-	virtual void onHsync(s32 raster) override;
+	virtual void onDotClock(u32 cycles) override;
+	virtual void onHsync() override { }
+	virtual void onVsync() override { }
+	virtual void kickVideo() override;
 
 private:
 	void WriteRegL(u16 data);
@@ -50,8 +53,10 @@ private:
 	u16 ReadRegL();
 	u16 ReadRegH();
 
+	IKingRasterizer	*mRasterizer;
 	Register	*mReg;
 	Kbus		*mBus;
+	u32	mDot;
 };
 
 }	// c6272

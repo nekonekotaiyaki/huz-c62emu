@@ -34,22 +34,34 @@ public:
 	virtual void output() override;
 	virtual void latchRaster(s32 raster, u16 *vceRegs, u16 *plttRAM) override;
 	virtual void latchScreen(u16 CR, u16 oddEven) override;
+	virtual void attachVideoDevice(
+		IVdcSelector *vdc,
+		IKingRasterizer *king,
+		IRainRasterizer *rainbow) override;
 
 private:
 	s32 InitAdditionalBuffers(ID3D12Device *dev);
 
-	// VCEコンピュート本体 
-	class ComputeVce : public ComputeVideoOut {
+	// VCE 
+	class Vce : public ComputeVideoOut {
 	public:
-		ComputeVce(
+		Vce(
 			GraphicsContext *gfxContext,
-			ComputeBuffer *pixelVdc,
-			ComputeBuffer *pixelKing,
-			ComputeBuffer *pixelRainbow,
 			ComputeBuffer *plttRAM,
 			ComputeBuffer *virtualScreen,
 			ComputeBuffer *regsPerRaster);
-		virtual ~ComputeVce();
+		virtual ~Vce();
+
+		inline void setVdc(ComputeBuffer *buff) {
+			mPixelVdc = buff;
+		}
+		inline void setKing(ComputeBuffer *buff) {
+			mPixelKing = buff;
+		}
+		inline void setRainbow(ComputeBuffer *buff) {
+			mPixelRainbow = buff;
+		}
+
 	protected:
 		virtual void BuildAdditionalTables(RootSignature *rootSig) override;
 		virtual void BindAdditionalResources(ID3D12GraphicsCommandList *list) override;
@@ -64,12 +76,10 @@ private:
 
 	GraphicsContext	*mGfxContext;
 	ComputeVideoOut	*mCompute;
-	ComputeBuffer	*mPixelVdc;
-	ComputeBuffer	*mPixelKing;
-	ComputeBuffer	*mPixelRainbow;
 	ComputeBuffer	*mPlttRAM;
 	ComputeBuffer	*mVirtualScreen;
 	ComputeBuffer	*mRegsPerRaster;
+	ComputeBuffer	*mDummyBuffer;
 
 	// メインメモリ側のテンポラリ 
 	u32	mRegSnap[NTVCE_VERTICAL_RESO * 0x16];

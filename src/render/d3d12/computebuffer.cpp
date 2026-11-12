@@ -7,6 +7,29 @@
 
 namespace c62emu {
 
+namespace {
+
+	inline u32 GetFormatSize(DXGI_FORMAT format) {
+		switch (format) {
+		case DXGI_FORMAT_R8_UINT:
+		case DXGI_FORMAT_R8_UNORM:
+			return (1);
+		case DXGI_FORMAT_R16_UINT:
+			return (2);
+		case DXGI_FORMAT_R32_UINT:
+		case DXGI_FORMAT_R32_SINT:
+		case DXGI_FORMAT_R32_FLOAT:
+		case DXGI_FORMAT_R8G8B8A8_UNORM:
+			return (4);
+		case DXGI_FORMAT_R32G32_UINT:
+			return (8);
+		case DXGI_FORMAT_R32G32B32A32_UINT:
+			return (16);
+		default:
+			return (0);
+		}
+	}
+}
 //--------------------------------------------------------------------------------------------------
 // ComputeBuffer
 // Desc		: コンストラクタ 
@@ -89,11 +112,18 @@ s32 ComputeBuffer::init(
 			return (-1);
 		}
 
+		// サイズ 
+		u32 formatSize = GetFormatSize(format);
+		if (formatSize == 0) {
+			C62EMU_LOG_ERROR("d3d12", "ComputeBuffer: unsupported format for typed UAV.");
+			return (-1);
+		}
+
 		// UAV情報   
 		D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
 		uavDesc.Format = format;
 		uavDesc.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
-		uavDesc.Buffer.NumElements = count;
+		uavDesc.Buffer.NumElements = (u32)(((u64)count * stride) / formatSize);
 
 		// UAV作成 
 		mHandleCpu = mDescriptorContext->getCpuHandle(DESCRIPTOR_TYPE_UAV, mDHeapIndex);

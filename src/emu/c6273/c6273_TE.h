@@ -9,7 +9,7 @@
 #include "interface/icmdbus.h"
 #include "interface/icmdbusdevice.h"
 #include "interface/icmddispatcher.h"
-#include "interface/irasterizer.h"
+#include "interface/iaurrasterizer.h"
 #include "interface/ipixeltiming.h"
 #include "c6273_cmdproc.h"
 #include "c6273_pixelfifo.h"
@@ -38,7 +38,7 @@ public:
 	TE(
 		ICmdBus *bus,
 		CmdProcessor *cmdProcessor,
-		IRasterizer *r,
+		IAurRasterizer *r,
 		PixelFifo *pixelFifo);
 	virtual ~TE();
 
@@ -83,18 +83,18 @@ public:
 	virtual void fillbuffer(u16 l, u16 t, u16 r, u16 b, u16 d, u16 z) override { }
 
 private:
-	void TransformV(IRasterizer::VERTEX *out, const u16 *p);
-	u32 KickTriangle(const IRasterizer::VERTEX v[3]);
+	void TransformV(IAurRasterizer::VERTEX *out, const u16 *p);
+	u32 KickTriangle(const IAurRasterizer::VERTEX v[3]);
 
 	ICmdBus			*mBus;
-	IRasterizer		*mRasterizer;
+	IAurRasterizer	*mRasterizer;
 	CmdProcessor	*mCmdProcessor;
 	PixelFifo		*mPixelFifo;
 	TERegister		*mReg;
 	TECopMtx		*mCop;
 
 	// トライアングルストリップのキャッシュ 
-	IRasterizer::VERTEX	mStrip[2];
+	IAurRasterizer::VERTEX	mStrip[2];
 };
 
 }	// c6273

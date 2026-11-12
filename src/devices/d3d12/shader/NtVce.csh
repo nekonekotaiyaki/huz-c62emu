@@ -125,6 +125,7 @@ VCE_INPUT decodeVdc(uint pos, uint pltt_addr, REG r, out bool isSp, out uint spB
 	// SP/BGのチェック 1=SP 
 	if (isSp) {
 		offset = (CPO1 >> 8) & 0xff;
+		index &= 0xff;	// VD8を含めない 
 
 		// sp256フラグをチェックして拡張する  
 		if ((CR & 0x40) && vdb) {
@@ -546,7 +547,18 @@ void main(
 			}
 		}
 	}
-
+	/*
+	uint rv = CR & 0x7fff;
+	if (rv == 0x0303) {
+		resultColor = yuvOf(0xEB, 0x80, 0x80);   // 白: R[0] は期待どおり
+	}
+	else if (rv == 0) {
+		resultColor = yuvOf(0x51, 0x5A, 0xF0);   // 赤: GPU の RegsPerRaster が空
+	}
+	else {
+		resultColor = yuvOf(0x29, 0xF0, 0x6E);   // 青: 別の値
+	}
+	*/
 
 	// 仮想スクリーンのライン 
 	uint virtualRaster = raster * 2;

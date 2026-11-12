@@ -13,6 +13,8 @@
 #include "platform/sdl2/sdl2_platform.h"
 #include "render/d3d12/d3d12_graphics.h"
 #include "devices/d3d12/nt_vce.h"
+#include "devices/d3d12/nt_vdcsel.h"
+#include "devices/d3d12/sup_rasterizer.h"
 #include "devices/d3d12/aur_rasterizer.h"
 #include "devices/sdl2/sb_mixer.h"
 #include "emu/machine.h"
@@ -37,7 +39,9 @@ private:
 	SDLPlatform	*mPlatform;
 	D3D12Graphics	*mGraphics;
 	NtVce			*mVce;
-	AurRasterizer	*mRasterizer;
+	NtVdcSelector	*mVdcSelector;
+	SupRasterizer	*mSupRasterizer[2];
+	AurRasterizer	*mAurRasterizer;
 	SbMixer			*mAudioMixer;
 	bool	mInitialized;
 };

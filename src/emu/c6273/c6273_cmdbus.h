@@ -8,7 +8,7 @@
 #include "common/types.h"
 #include "interface/idevice.h"
 #include "interface/icmdbus.h"
-#include "interface/irasterizer.h"
+#include "interface/iaurrasterizer.h"
 #include "interface/iclockreceiver.h"
 #include "c6273_cmdproc.h"
 #include "c6273_reg.h"
@@ -22,7 +22,7 @@ namespace c6273 {
 
 class CmdBus : public IDevice, public ICmdBus, public IClockReceiver {
 public:
-	CmdBus(Register *r, CmdFifo *cmdFifo, PixelFifo *pixelFifo, IRasterizer *rasterizer);
+	CmdBus(Register *r, CmdFifo *cmdFifo, PixelFifo *pixelFifo, IAurRasterizer *rasterizer);
 	virtual ~CmdBus();
 
 	// IDevice

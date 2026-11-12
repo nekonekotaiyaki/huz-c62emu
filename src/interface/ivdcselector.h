@@ -1,23 +1,23 @@
 //--------------------------------------------------------------------------------------------------
-// File		: ivdc.h
-// Desc		: VDCインターフェース 
+// File		: ivdcselector.h
+// Desc		: VdcSelectorインターフェース 
 //--------------------------------------------------------------------------------------------------
-#ifndef	__C62EMU_VDC_H__
-#define	__C62EMU_VDC_H__
+#ifndef	__C62EMU_IVDC_SELECTOR_H__
+#define	__C62EMU_IVDC_SELECTOR_H__
 
 #include "common/types.h"
 #include "ivideodevice.h"
 
 namespace c62emu {
 
-class IVdc : public IVideoDevice {
+class IVdcSelector {
 public:
-	IVdc() { }
-	virtual ~IVdc() { }
-	virtual void output() = 0;
+	IVdcSelector() { }
+	virtual ~IVdcSelector() { }
+	virtual s32 dispatch(bool auroraSelected) = 0;
 };
 
 }	// c62emu
 
-#endif	//__C62EMU_IVDC_H__
+#endif	// __C62EMU_IVDC_SELECTOR_H__
 

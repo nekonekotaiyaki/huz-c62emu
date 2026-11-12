@@ -6,7 +6,7 @@
 #define	__C62EMU_AUR_RASTERIZER_H__
 
 #include "common/types.h"
-#include "interface/irasterizer.h"
+#include "interface/iaurrasterizer.h"
 #include "render/d3d12/d3d12_graphics.h"
 #include "render/d3d12/computebuffer.h"
 #include "videotransfer.h"
@@ -19,7 +19,7 @@
 
 namespace c62emu {
 
-class AurRasterizer : public IRasterizer {
+class AurRasterizer : public IAurRasterizer {
 public:
 	struct TRIANGLE {
 		struct POINT {
@@ -42,6 +42,8 @@ public:
 
 	// IRasterizer
 	virtual s32 dispatch() override;
+
+	// IAurRasterizer
 	virtual u32 drawTriangle(const VERTEX v[3], const s16 *clip, const s16 *st, u16 cr) override;
 
 	s32 readBack(u32 *out);
@@ -65,7 +67,7 @@ private:
 	s32 InitBuffers(ID3D12Device *dev);
 	bool SetupTriangle(
 		TRIANGLE *out,
-		const IRasterizer::VERTEX v[3],
+		const IAurRasterizer::VERTEX v[3],
 		const s16 *clip,
 		const s16 *st,
 		u16 cr);

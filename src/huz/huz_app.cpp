@@ -4,6 +4,7 @@
 //--------------------------------------------------------------------------------------------------
 #include "huz/huz_app.h"
 #include "common/config.h"
+#include "common/logger.h"
 
 #define	APP_NAME	"huz"
 #define	APP_VERSION	"0.0.1"
@@ -28,7 +29,10 @@ huzApp::huzApp()
 	mPlatform = nullptr;
 	mGraphics = nullptr;
 	mVce = nullptr;
-	mRasterizer = nullptr;
+	mVdcSelector = nullptr;
+	mSupRasterizer[0] = nullptr;
+	mSupRasterizer[1] = nullptr;
+	mAurRasterizer = nullptr;
 	mAudioMixer = nullptr;
 	mInitialized = false;
 }
@@ -85,6 +89,9 @@ s32 huzApp::init()
 		return (-1);
 	}
 
+	// タイマー 
+	mTimer = new SDLTimer();
+
 	// プラットフォーム生成 
 	mPlatform = new SDLPlatform();
 	mPlatform->setWindow(mWindow);
@@ -98,28 +105,59 @@ s32 huzApp::init()
 		return (-1);
 	}
 
-	// ビデオカラーエンコーダーを作っておく 
+	// Vce
 	mVce = CreateNtVce(mGraphics);
 	if (!mVce) {
 		return (-1);
 	}
 
 	// ラスタライザ 
-	mRasterizer = CreateAurRasterizer(mGraphics);
+	{
+		// 7up
+		for (s32 i = 0; i < 2; i++) {
+			mSupRasterizer[i] = CreateSupRasterizer(mGraphics);
+			if (!mSupRasterizer[i]) {
+				return (-1);
+			}
+		}
+
+		// Aurora 
+		mAurRasterizer = CreateAurRasterizer(mGraphics);
+		if (!mAurRasterizer) {
+			return (-1);
+		}
+	}
+
+	// Vdcセレクター 
+	{
+		mVdcSelector = CreateNtVdcSelector(mGraphics);
+		if (!mVdcSelector) {
+			return (-1);
+		}
+
+		// アタッチ 
+		mVdcSelector->attachSupA(mSupRasterizer[0]);
+		mVdcSelector->attachSupB(mSupRasterizer[1]);
+		mVdcSelector->attachAurora(mAurRasterizer);
+	}
+
+	// エミュレータ本体を生成  
+	mMachine = new Machine(
+		mVce,
+		mVdcSelector,
+		mSupRasterizer[0],
+		mSupRasterizer[1],
+		mAurRasterizer,
+		nullptr,
+		nullptr,
+		mAudioMixer,
+		mInput);
 
 	// テスト 
 	mGraphics->switchVideoOutSource(AsVideoOutSource(mVce));
 	mAudio->attachSource(mAudioMixer);
 
-	// タイマー 
-	mTimer = new SDLTimer();
-
-	// エミュレータ本体を生成  
-	mMachine = new Machine(
-		mVce,
-		mRasterizer,
-		mAudioMixer,
-		mInput);
+	// OK
 	mInitialized = true;
 	return (0);
 }
@@ -153,9 +191,19 @@ void huzApp::shutdown(s32 mode)
 			delete mAudioMixer;
 			mAudioMixer = nullptr;
 		}
-		if (mRasterizer) {
-			delete mRasterizer;
-			mRasterizer = nullptr;
+		if (mAurRasterizer) {
+			delete mAurRasterizer;
+			mAurRasterizer = nullptr;
+		}
+		for (s32 i = 0; i < 2; i++) {
+			if (mSupRasterizer[i]) {
+				delete mSupRasterizer[i];
+				mSupRasterizer[i] = nullptr;
+			}
+		}
+		if (mVdcSelector) {
+			delete mVdcSelector;
+			mVdcSelector = nullptr;
 		}
 		if (mVce) {
 			delete mVce;

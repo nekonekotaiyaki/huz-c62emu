@@ -10,37 +10,53 @@ namespace c62emu {
 // Machine
 // Desc		: コンストラクタ 
 // Param	: ビデオカラーエンコーダーインターフェース 
+//			: Vdcセレクターインターフェース 
+//			: 7UPA ラスタライザインターフェース 
+//			: 7UPB ラスタライザインターフェース 
+//			: AURORA ラスタライザインターフェース 
+//			: KING ラスタライザインターフェース 
+//			: RAINBOW ラスタライザインターフェース 
 //			: SOUNDBOX インターフェース 
 //			: 入力インターフェース 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 Machine::Machine(
 	IVce *vce,
-	IRasterizer *rasterizer,
+	IVdcSelector *vdcsel,
+	IRasterizer *supa,
+	IRasterizer *supb,
+	IRasterizer *aur,
+	IRasterizer *king,
+	IRasterizer *rain,
 	ISoundBox *sb,
 	IInput *input)
 {
+	// パッド入力 
 	mInput = input;
 
 	// SoundBox
 	mSB = new c6230::Core(sb);
 
 	// ビデオデバイス 
-	mKING = new c6272::Core(nullptr, mSB->adpcm());
-	mAURORA = new c6273::Core(rasterizer);
+	mSUP[0] = new c6270::Core(static_cast<ISupRasterizer*>(supa));
+	mSUP[1] = new c6270::Core(static_cast<ISupRasterizer*>(supb));
+	mAURORA = new c6273::Core(static_cast<IAurRasterizer*>(aur));
+	mKING = new c6272::Core(static_cast<IKingRasterizer*>(king), nullptr, mSB->adpcm());
 
-	// 発振器 
-	mOscillator = new Oscillator();
-	//mOscillator->attach(nullptr, 2);	// 21.475MHz
-	mOscillator->attach(mSB->psg(), 6);	// 7.16MHz
-	mOscillator->attach(mAURORA, 1);	// 42.95MHz
+	// アタッチ 
+	vce->attachVideoDevice(
+		vdcsel,
+		nullptr,
+		nullptr);
 
 	// New鉄観音 
 	mNT = new c6261::Core(
-		mOscillator,
+		nullptr,
+		mSB->psg(),
 		vce,
-		nullptr,	// supA
-		nullptr,	// supB
+		vdcsel,
+		mSUP[0],
+		mSUP[1],
 		mAURORA,
 		mKING);
 }
@@ -52,8 +68,9 @@ Machine::Machine(
 //--------------------------------------------------------------------------------------------------
 Machine::~Machine()
 {
-	delete mOscillator;
 	delete mSB;
+	delete mSUP[0];
+	delete mSUP[1];
 	delete mKING;
 	delete mAURORA;
 	delete mNT;
@@ -66,10 +83,11 @@ Machine::~Machine()
 //--------------------------------------------------------------------------------------------------
 void Machine::reset()
 {
-	mOscillator->reset();
 	mNT->reset();
-	mKING->reset();
+	mSUP[0]->reset();
+	mSUP[1]->reset();
 	mAURORA->reset();
+	mKING->reset();
 	mSB->reset();
 }
 //--------------------------------------------------------------------------------------------------

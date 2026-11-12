@@ -1,23 +1,23 @@
 //--------------------------------------------------------------------------------------------------
-// File		: ivdcselect.h
-// Desc		: VDC SELECTインターフェース 
+// File		: iauroraselect.h
+// Desc		: AURORA選択インターフェース 
 //--------------------------------------------------------------------------------------------------
-#ifndef	__C62EMU_VDC_SELECT_H__
-#define	__C62EMU_VDC_SELECT_H__
+#ifndef	__C62EMU_IAURORASELECT_H__
+#define	__C62EMU_IAURORASELECT_H__
 
 #include "common/types.h"
 #include "ivideodevice.h"
 
 namespace c62emu {
 
-class IVdcSelect {
+class IAuroraSelect {
 public:
-	IVdcSelect() { }
-	virtual ~IVdcSelect() { }
+	IAuroraSelect() { }
+	virtual ~IAuroraSelect() { }
 	virtual bool selected() = 0;
 };
 
 }	// c62emu
 
-#endif	//__C62EMU_IVDC_SELECT_H__
+#endif	//__C62EMU_IAURORASELECT_H__
 

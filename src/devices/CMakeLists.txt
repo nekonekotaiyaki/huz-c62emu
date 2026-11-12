@@ -8,6 +8,10 @@ add_library(c62emu_device STATIC
 	d3d12/videotransfer.cpp
 	d3d12/nt_vce.h
 	d3d12/nt_vce.cpp
+	d3d12/nt_vdcsel.h
+	d3d12/nt_vdcsel.cpp
+	d3d12/sup_rasterizer.h
+	d3d12/sup_rasterizer.cpp
 	d3d12/aur_rasterizer.h
 	d3d12/aur_rasterizer.cpp
 	sdl2/sb_mixer.h

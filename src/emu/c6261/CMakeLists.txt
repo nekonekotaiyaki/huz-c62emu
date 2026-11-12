@@ -4,8 +4,14 @@ add_library(c62emu_c6261 STATIC
 	c6261_reg.h
 	c6261_core.h
 	c6261_core.cpp
-	c6261_vdcsel.h
-	c6261_vdcsel.cpp
+	c6261_vdcbus.h
+	c6261_vdcbus.cpp
+	c6261_supbus.h
+	c6261_supbus.cpp
+	c6261_aurbus.h
+	c6261_aurbus.cpp
+	c6261_vdcbussel.h
+	c6261_vdcbussel.cpp
 )
 
 target_include_directories(c62emu_c6261 PUBLIC

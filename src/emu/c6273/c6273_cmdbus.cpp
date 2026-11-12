@@ -45,7 +45,7 @@ namespace c6273 {
 //			: ラスタライザー 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-CmdBus::CmdBus(Register *r, CmdFifo *cmdFifo, PixelFifo *pixelFifo, IRasterizer *rasterizer)
+CmdBus::CmdBus(Register *r, CmdFifo *cmdFifo, PixelFifo *pixelFifo, IAurRasterizer *rasterizer)
 {
 	// 破棄しちゃダメ 
 	mReg = r;
