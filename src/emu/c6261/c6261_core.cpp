@@ -123,8 +123,8 @@ void Core::reset()
 	mReg->SET_SR_DISP(0);
 
 	// test
-	mReg->setReg(C6261_REG_CR, 0x0301);
-	//mReg->setReg(C6261_REG_CR, 0x0309);
+	//mReg->setReg(C6261_REG_CR, 0x0301);
+	mReg->setReg(C6261_REG_CR, 0x0309);
 	mReg->setReg(C6261_REG_PRI1, 0x0576);
 	mReg->setReg(C6261_REG_PRI2, 0x1234);
 
@@ -136,11 +136,16 @@ void Core::reset()
 	// 70BG:16-31、70SP:32-47
 	mReg->setReg(C6261_REG_CPO1, 0x2010);
 	const u16 gp2_clut[16] = {
-		0xff88, 0xaa7a, 0xed79, 0xed79, 0x7599, 0xf189, 0xf089, 0xed79,
-		0xed79, 0xe659, 0xee89, 0x5299, 0xe949, 0xca89, 0x5199, 0x895c,
+		0x0088, 0x537a, 0x547c, 0x7f7a, 0x7e6c, 0x5599, 0x57b8, 0x4a9a,
+		0x7c99, 0x7eb8, 0x7d9a, 0xab7a, 0xdc59, 0xfa88, 0xa599, 0xdd89,
+	};
+	const u16 sp_clut[16] = {
+		0x6f43, 0x537a, 0x4c5f, 0x8e3c, 0x0088, 0x7f88, 0x1df7, 0xe109,
+		0xd659, 0xc088, 0xb2b0, 0xada2, 0xff88, 0x537a, 0x537a, 0x90f8,
 	};
 	for (s32 i = 0; i < 16; i++) {
 		mPltt->write(16 + i, gp2_clut[i]);
+		mPltt->write(32 + i, sp_clut[i]);
 	}
 }
 //--------------------------------------------------------------------------------------------------

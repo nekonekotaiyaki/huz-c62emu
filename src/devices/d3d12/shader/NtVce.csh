@@ -125,6 +125,7 @@ VCE_INPUT decodeVdc(uint pos, uint pltt_addr, REG r, out bool isSp, out uint spB
 	// SP/BGのチェック 1=SP 
 	if (isSp) {
 		offset = (CPO1 >> 8) & 0xff;
+		index &= 0xff;	// VD8を含めない 
 
 		// sp256フラグをチェックして拡張する  
 		if ((CR & 0x40) && vdb) {

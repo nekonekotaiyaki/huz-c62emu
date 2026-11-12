@@ -127,8 +127,8 @@ void Core::reset()
 	mIsBurst = ((mSB == 0) && (mBB == 0));
 
 	// test
-	//mReg->setReg(C6270_REG_CR, 0xc5);
-	mReg->setReg(C6270_REG_CR, 0x85);
+	mReg->setReg(C6270_REG_CR, 0xc5);
+	//mReg->setReg(C6270_REG_CR, 0x85);
 	mReg->setReg(C6270_REG_RCR, 0x1f);
 	mReg->setReg(C6270_REG_BXR, 0x0);
 	mReg->setReg(C6270_REG_BYR, 0x0);
@@ -137,10 +137,10 @@ void Core::reset()
 	mReg->setReg(C6270_REG_VPR, 0x1102);
 	mReg->setReg(C6270_REG_VDR, 0x00ef);
 	mReg->setReg(C6270_REG_VCR, 0x0002);
-	mReg->setReg(C6270_REG_HSR, 0x0202);
-	mReg->setReg(C6270_REG_HDR, 0x041f);
-	//mReg->setReg(C6270_REG_HSR, 0x0303);
-	//mReg->setReg(C6270_REG_HDR, 0x042a);
+	//mReg->setReg(C6270_REG_HSR, 0x0202);
+	//mReg->setReg(C6270_REG_HDR, 0x041f);
+	mReg->setReg(C6270_REG_HSR, 0x0303);
+	mReg->setReg(C6270_REG_HDR, 0x042a);
 
 	// CGデータを書き込む 
 // TEST: gp2.scg をVRAMに載せる(BG確認用。確認が終わったら消す) 
@@ -157,6 +157,10 @@ void Core::reset()
 	writeDR(data);\
 }
 	{
+		// VRAMを0フィル 
+		for (s32 i = 0; i <= 0xffff; i++) {
+			TEST_WRITE_VRAM(i, 0);
+		}
 
 		// ファイルから 
 		FILE *fp = fopen(TEST_SCG_PATH, "rb");
@@ -189,6 +193,91 @@ void Core::reset()
 			}
 		}
 	}
+	{
+#define	TEST_SSG_PATH		"sp_00.ssg"	// 実行時のカレントからの相対パス 
+#define	TEST_SSG_HEADER		(16)
+#define	TEST_SG_ADDR		(0x8000)	// SG先頭(ワードアドレス) 
+#define	TEST_SG_CODE		(0x200)		// TEST_SG_ADDR / 64。パターン番号の基準 
+#define	TEST_SAT_ADDR		(0x7f00)	// SAT先頭(ワードアドレス)。64個 x 4ワード 
+#define	TEST_CELL(gx, gy)	((((gx) / 2) * 16) + ((gy) * 2) + ((gx) % 2))	// ssgのセル番号。列ペア順 
+#define	TEST_SOLID_CELL		(64)	// 塗りつぶし用。SGの後ろに置く(0x9000) 
+		
+		// SGを載せる。16x16のセル64個 x 64ワード 
+		FILE *fp = fopen(TEST_SSG_PATH, "rb");
+		if (fp) {
+			fseek(fp, TEST_SSG_HEADER, SEEK_SET);
+			for (s32 i = 0; i < 0x1000; i++) {
+				u16 data = 0;
+				fread(&data, 2, 1, fp);
+				TEST_WRITE_VRAM((u16)(TEST_SG_ADDR + i), data);
+			}
+			fclose(fp);
+		}
+		// 塗りつぶしセル。全ビットを1にして、すべてのドットを色15にする 
+		for (s32 i = 0; i < 64; i++) {
+			TEST_WRITE_VRAM((u16)(TEST_SG_ADDR + (TEST_SOLID_CELL * 64) + i), 0xffff);
+		}
+
+		// SAT。xとyは、SATの値（画面の左上が、x=32、y=64）。 
+		// 車のセルは、画像の直し後の位置に合わせる（CGX=1は偶数列から）。ここは、列2、行6 
+		struct TESTSPRITE {
+			u16 x;
+			u16 y;
+			u16 cell;
+			u16 cgx;
+			u16 cgy;
+			u16 xflip;
+			u16 yflip;
+		};
+		static const TESTSPRITE sprites[] = {
+			// x,        y,         cell,           cgx, cgy, xflip, yflip 
+			//{32,         64,        TEST_CELL(0,0), 0,   0,   0,     0},	// 0: 戦闘機。左上の隅（コリジョンの基準） 
+			{32,         64,        TEST_SOLID_CELL, 0,   0,   0,     0},	// 0: 戦闘機。左上の隅（コリジョンの基準） 
+			{28,         64 + 48,   TEST_CELL(0,0), 0,   0,   0,     0},	// 1: 戦闘機。左に4ドットはみ出す（絵の左端が欠ける） 
+			{32 + 48,    60,        TEST_CELL(0,0), 0,   0,   0,     0},	// 2: 戦闘機。上に4ラインはみ出す（絵の上端が欠ける） 
+			{32 + 96,    64 + 16,   TEST_CELL(3,0), 0,   1,   0,     0},	// 3: 剣 16x32 
+			{32 + 120,   64 + 16,   TEST_CELL(3,0), 0,   1,   1,     0},	// 4: 剣 水平反転（左右対称なので見た目は同じ） 
+			{32 + 144,   64 + 16,   TEST_CELL(3,0), 0,   1,   0,     1},	// 5: 剣 垂直反転 
+			{32 + 176,   64,        TEST_CELL(4,0), 0,   3,   0,     0},	// 6: 釣り竿 16x64 
+			{256,        240 + 64 - 16, TEST_CELL(0,0), 1, 0,  0,     0},	// 7: 車 32x16。右下の隅 
+			{32 + 48,    64 + 48,   TEST_CELL(0,0), 0,   0,   1,     0},	// 8: 戦闘機 水平反転 
+			{32 + 192,   64,        TEST_CELL(4,0), 0,   3,   1,     0},	// 9: 釣り竿 水平反転 
+			// 端のクリップ。塗りつぶしセルで、1ドットだけ掛ける 
+			{32 + 252,   64 + 96,   TEST_SOLID_CELL, 0, 0, 0, 0},	// 10: 右端。画面x=252?255 の4列が出る
+			{32 + 256,   64 + 120,  TEST_SOLID_CELL, 0, 0, 0, 0},	// 11: 右の外。何も出ない 
+			{32 + 96,    64 + 236,  TEST_SOLID_CELL, 0, 0, 0, 0},	// 12: 下端。画面y=236?239 の4行が出る
+			{32 + 120,   64 + 240,  TEST_SOLID_CELL, 0, 0, 0, 0},	// 13: 下の外。何も出ない 
+			{32 - 15,    64 + 120,  TEST_SOLID_CELL, 0, 0, 0, 0},	// 14: 左端。画面x=0 に1列だけ出る 
+			{32 - 16,    64 + 144,  TEST_SOLID_CELL, 0, 0, 0, 0},	// 15: 左の外。何も出ない 
+			{32 + 144,   64 - 15,   TEST_SOLID_CELL, 0, 0, 0, 0},	// 16: 上端。画面y=0 に1行だけ出る 
+			{32 + 168,   64 - 16,   TEST_SOLID_CELL, 0, 0, 0, 0},	// 17: 上の外。何も出ない
+			{32 + 100,   64 + 150,  TEST_SOLID_CELL, 0, 0, 0, 0},	// 18: 中央。16x16 の塗りつぶしが丸ごと出る			
+			{32 + 316,   64 + 60,   TEST_SOLID_CELL, 0, 0, 0, 0},	// 19: 7MHzの右端。画面x=319 に1列だけ出る 
+			{32 + 320,   64 + 80,   TEST_SOLID_CELL, 0, 0, 0, 0},	// 20: 7MHzの右の外（VCEの取り込み範囲外）。何も出ない
+			{32 + 340,   64 + 48,   TEST_SOLID_CELL, 0, 0, 0, 0},	// 21: 相手。画面x=340?355。344以降は6270の表示範囲外
+		};
+		const s32 spriteNum = sizeof(sprites) / sizeof(sprites[0]);
+		for (s32 i = 0; i < 64; i++) {
+			u16 word[4] = {0, 0, 0, 0};		// 使わないものは、y=0（画面の外） 
+			if (i < spriteNum) {
+				const TESTSPRITE *sp = &sprites[i];
+				word[0] = sp->y;
+				word[1] = sp->x;
+				word[2] = (u16)((TEST_SG_CODE + sp->cell) << 1);
+				// COLOR=0（パレット32-47）、SPBG=1（スプライト） 
+				word[3] = (u16)((1 << 7) | (sp->cgx << 8) | (sp->xflip << 11) | (sp->cgy << 12) | (sp->yflip << 15));
+			}
+			for (s32 j = 0; j < 4; j++) {
+				TEST_WRITE_VRAM((u16)(TEST_SAT_ADDR + (i * 4) + j), word[j]);
+			}
+		}
+ 
+		// VRAM-SATB転送を起動する。DCRのDSRは立っていないので、1回だけ 
+		writeAR(C6270_REG_DDSSR);
+		writeDR(TEST_SAT_ADDR);
+
+		mReg->setReg(C6270_REG_DCR, 0x10);	// DSR=1。SATBを毎フレーム転送する
+	}		
 }
 //--------------------------------------------------------------------------------------------------
 // onDotClock
@@ -270,6 +359,17 @@ void Core::onVsync()
 	u16 VCR = mReg->getReg(C6270_REG_VCR) & 0xff;
 	s32 activeEnd = V_TOP_LINES(VPR_VDS(VPR)) + V_ACTIVE_LINES(mVdw);
 	mRaster = activeEnd + V_BOTTOM_LINES(VCR) - 1;
+
+	// TEST: SAT0を1ドットずつ動かす 
+	static s32 sx = 0;
+	sx = (sx + 1) % 40;
+	mBus->writeRAM(TEST_SAT_ADDR + 0, 64 + 48);			// y 
+	mBus->writeRAM(TEST_SAT_ADDR + 1, 32 + 320 + sx);	// x。画面x=320?359	static s32 sx = 0;
+	/*
+	sx = (sx + 1) % 50;
+	mBus->writeRAM(TEST_SAT_ADDR + 0, 64 + 48);	// y 
+	mBus->writeRAM(TEST_SAT_ADDR + 1, 60 + sx);	// x	
+	*/
 }
 //--------------------------------------------------------------------------------------------------
 // kickVideo
@@ -440,6 +540,7 @@ void Core::OnRaster(u32 lineDots, u32 cycles)
 	// フレーム終わり 
 	if (mRaster >= frameEnd) {
 
+		/*
 		// 確認用 
 		static s32 last = -1;
 		if (frameEnd != last) {
@@ -447,13 +548,8 @@ void Core::OnRaster(u32 lineDots, u32 cycles)
 				frameEnd, (double)frameEnd * lineDots / cycles);
 			last = frameEnd;
 		}
+		*/
 		mRaster = 0;
-	}
-
-	// 表示が終わった 
-	if (mRaster == activeEnd) {
-		mReg->SET_SR_VD();
-		OnVblank();
 	}
 
 	// 表示区間。最初のラインがRCRの64に当たる  
@@ -466,6 +562,12 @@ void Core::OnRaster(u32 lineDots, u32 cycles)
 		s32 line = mRaster - screenTop;
 		GenerateSpriteLine(ypos, line);
 		GenerateBgLine(ypos, line);
+	}
+
+	// 表示が終わった 
+	if (mRaster == (activeEnd - 1)) {
+		mReg->SET_SR_VD();
+		OnVblank();
 	}
 
 	// ラスター毎にラッチ 
