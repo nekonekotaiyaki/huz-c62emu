@@ -47,7 +47,7 @@ public:
 	virtual void process() override { }
 
 	// ICmdBusDevice
-	virtual void onPacket(u16 data) override;
+	virtual s32 onPacket(u16 data) override;
 
 	// ICmdDispatcher
 	virtual void pushStripV(u16 *cmd, u8 index) override;

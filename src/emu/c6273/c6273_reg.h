@@ -90,7 +90,7 @@
 #define C6273_INT_OVF				(1 << 2)	// Over flow
 #define C6273_INT_FSY				(1 << 1)	// Frame sync
  
- // Misc 
+ // Misc status
 #define C6273_MSTAT_SEL				(1 << 15)	// VDP Select
 #define C6273_MSTAT_GSTD			(1 << 14)	// Ghost Disable
 #define C6273_MSTAT_FGST			(1 << 13)	// Force Ghost

@@ -29,7 +29,22 @@
 #define	C6273_PE_TARGET_RBSEL_Z		(1 << 0)	// Read from Z Buffer
  
 // PE control register (0x3)
+#define	C6273_PE_CR_FLSHC			(1 << 0)	// Flash color
+#define	C6273_PE_CR_FLSHI			(1 << 1)	// Flash intensity
+#define	C6273_PE_CR_RFOG			(1 << 2)	// R-FOG 
+#define	C6273_PE_CR_FOG				(1 << 3)	// Fog mode
+#define	C6273_PE_CR_TLM				(1 << 4)	// Texture light mode
+#define	C6273_PE_CR_TLEN			(1 << 5)	// Texture light enable
+#define	C6273_PE_CR_DZD				(1 << 6)	// Dither disable
+#define	C6273_PE_CR_PES				(1 << 7)	// PE sync
+#define	C6273_PE_CR_OLEN			(1 << 8)	// Overlay enable
 #define	C6273_PE_CR_ZCAT			(1 << 9)	// Z Compare Always True
+#define	C6273_PE_CR_C12M			(1 << 10)	// Color 12bit mode
+#define	C6273_PE_CR_WDM				(1 << 11)	// Wide display mode
+#define	C6273_PE_CR_SDW				(1 << 12)	// Shadow mode
+#define	C6273_PE_CR_RSDW			(1 << 13)	// Reversed shadow
+#define	C6273_PE_CR_FWOZ			(1 << 14)	// Fog without Z
+#define	C6273_PE_CR_SSFT			(1 << 15)	// Shadow bit shift
  
 namespace c62emu {
 namespace c6273 {

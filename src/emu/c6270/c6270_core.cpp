@@ -127,8 +127,9 @@ void Core::reset()
 	mIsBurst = ((mSB == 0) && (mBB == 0));
 
 	// test
-	mReg->setReg(C6270_REG_CR, 0xc5);
+	//mReg->setReg(C6270_REG_CR, 0xc5);
 	//mReg->setReg(C6270_REG_CR, 0x85);
+	mReg->setReg(C6270_REG_CR, 0x05);	// burst
 	mReg->setReg(C6270_REG_RCR, 0x1f);
 	mReg->setReg(C6270_REG_BXR, 0x0);
 	mReg->setReg(C6270_REG_BYR, 0x0);
@@ -137,10 +138,14 @@ void Core::reset()
 	mReg->setReg(C6270_REG_VPR, 0x1102);
 	mReg->setReg(C6270_REG_VDR, 0x00ef);
 	mReg->setReg(C6270_REG_VCR, 0x0002);
-	//mReg->setReg(C6270_REG_HSR, 0x0202);
-	//mReg->setReg(C6270_REG_HDR, 0x041f);
-	mReg->setReg(C6270_REG_HSR, 0x0303);
-	mReg->setReg(C6270_REG_HDR, 0x042a);
+
+	// 5MHz
+	mReg->setReg(C6270_REG_HSR, 0x0202);
+	mReg->setReg(C6270_REG_HDR, 0x041f);
+
+	// 7MHz
+	//mReg->setReg(C6270_REG_HSR, 0x0303);
+	//mReg->setReg(C6270_REG_HDR, 0x042a);
 
 	// CGデータを書き込む 
 // TEST: gp2.scg をVRAMに載せる(BG確認用。確認が終わったら消す) 

@@ -43,9 +43,15 @@ namespace c6273 {
 //			: コマンドFIFO
 //			: ピクセルFIFO 
 //			: ラスタライザー 
+//			: メモリコントローラー 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-CmdBus::CmdBus(Register *r, CmdFifo *cmdFifo, PixelFifo *pixelFifo, IAurRasterizer *rasterizer)
+CmdBus::CmdBus(
+	Register *r,
+	CmdFifo *cmdFifo,
+	PixelFifo *pixelFifo,
+	IAurRasterizer *rasterizer,
+	MemoryController *memCtrl)
 {
 	// 破棄しちゃダメ 
 	mReg = r;
@@ -59,10 +65,12 @@ CmdBus::CmdBus(Register *r, CmdFifo *cmdFifo, PixelFifo *pixelFifo, IAurRasteriz
 	mTE = new TE(this, mCmdProcessor, rasterizer, pixelFifo);
 	mPE = new PE(this, mCmdProcessor, rasterizer, pixelFifo);
 
+	// PEをメモリコントローラーに接続 
+	memCtrl->attachPE(mPE);
+
 	// その他 
 	mCurrentDev = nullptr;
 	mState = State::Idle;
-	mBodyCount = 0;
 	mCycles = 0;
 
 	// コマンドを登録 
@@ -103,7 +111,6 @@ void CmdBus::reset()
 {
 	mCurrentDev = nullptr;
 	mState = State::Idle;
-	mBodyCount = 0;
 	mCycles = 0;
 
 	mCmdProcessor->reset();
@@ -254,6 +261,27 @@ void CmdBus::DispatchWord(u16 word)
 	case State::Idle:
 		HandleHeaderWord(word);
 		break;
+	case State::Body:
+		{
+			s32 status = mCurrentDev->onPacket(word);
+			if (status == C62EMU_CMD_OP_STAT_COMPLETE) {
+				mState = State::Term;
+			}
+		}
+		break;
+	case State::Term:
+		HandleTermination(word);
+		break;
+	case State::Hung:
+		// ハングアップ。手動でリセットが呼ばれるまで抜けられない 
+		break;
+	}
+	
+#if 0
+	switch (mState) {
+	case State::Idle:
+		HandleHeaderWord(word);
+		break;
 
 	case State::Body:
 		if (mCurrentDev) {
@@ -287,6 +315,7 @@ void CmdBus::DispatchWord(u16 word)
 		// ハングアップ。手動でリセットが呼ばれるまで抜けられない 
 		break;
 	}
+#endif
 }
 //--------------------------------------------------------------------------------------------------
 // HandleHeaderWord
@@ -315,16 +344,47 @@ void CmdBus::HandleHeaderWord(u16 word)
 		return;
 	}
 
+	// コマンドの送り先 
 	mCurrentDev = RouteDevice(opcode, option);
 
-	// lengthはtermination wordを含んでいる 
-	mBodyCount = length - 1;
+	// フォーマットエラー 
+   	if (!mCurrentDev || (length == 0)) {
+		mReg->SET_IRQ(C6273_INT_CSE);
+		mCurrentDev = nullptr;
+		mState = State::Idle;
+		return;
+	}
 
-   	// ヘッダをキック 
-   	if (mCurrentDev) {
-   		mCurrentDev->onPacket(word);
-   	}
-	mState = (mBodyCount > 0) ? State::Body : State::Term;	
+	s32 status = mCurrentDev->onPacket(word);
+	mState = (status == C62EMU_CMD_OP_STAT_COMPLETE) ? State::Term : State::Body;	
+}
+//--------------------------------------------------------------------------------------------------
+// HandleTermination
+// Desc		: コマンドターミネーション処理 
+// Param	: コマンド 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void CmdBus::HandleTermination(u16 word)
+{
+	if (word == CMD_TERMINATION_WORD) {
+		mCurrentDev = nullptr;
+		mState = State::Idle;
+		return;
+	}
+
+	if (mReg->getReg(C6273_REG_MSTAT) & C6273_MSTAT_NTRM) {
+
+		// NTRM=1のとき、termination wordを省略可能。
+		// 省略時はヘッダになっているはず。 
+		mCurrentDev = nullptr;
+		HandleHeaderWord(word);
+	}
+	else {
+		// NTRM=0のとき、ターミネーションワードがないのでフォーマットエラー 
+		mReg->SET_IRQ(C6273_INT_CSE);
+		mCurrentDev = nullptr;
+		mState = State::Idle;
+	}
 }
 
 

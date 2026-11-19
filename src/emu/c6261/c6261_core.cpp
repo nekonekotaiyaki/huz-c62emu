@@ -123,8 +123,8 @@ void Core::reset()
 	mReg->SET_SR_DISP(0);
 
 	// test
-	//mReg->setReg(C6261_REG_CR, 0x0301);
-	mReg->setReg(C6261_REG_CR, 0x0309);
+	mReg->setReg(C6261_REG_CR, 0x0301);		// 5MHz
+	//mReg->setReg(C6261_REG_CR, 0x0309);	// 7MHz
 	mReg->setReg(C6261_REG_PRI1, 0x0576);
 	mReg->setReg(C6261_REG_PRI2, 0x1234);
 
@@ -133,6 +133,7 @@ void Core::reset()
 		mPltt->write(i, ((i*0x11)<<8)|0x88);
 	}
 
+#if 0
 	// 70BG:16-31、70SP:32-47
 	mReg->setReg(C6261_REG_CPO1, 0x2010);
 	const u16 gp2_clut[16] = {
@@ -147,6 +148,13 @@ void Core::reset()
 		mPltt->write(16 + i, gp2_clut[i]);
 		mPltt->write(32 + i, sp_clut[i]);
 	}
+#else
+	// 73
+	mReg->setReg(C6261_REG_CPO1, 0x8000);
+	mPltt->write(0x101, 0xff88);
+	mPltt->write(0x102, 0x0088);
+
+#endif
 }
 //--------------------------------------------------------------------------------------------------
 // process

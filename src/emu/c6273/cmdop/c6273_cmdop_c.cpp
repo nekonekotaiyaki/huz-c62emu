@@ -36,15 +36,18 @@ CmdOpC::~CmdOpC()
 s32 CmdOpC::exec(u16 word)
 {
 	u32 length = (mHeader & 0xff) - 1;
-	if (mWordCounter < length) {
-		mWordBuffer[mWordCounter] = word;
-		mWordCounter++;
-		return (C62EMU_CMD_OP_STAT_CONTINUE);
+
+	// キャッシュ 
+	mWordBuffer[mWordCounter++] = word;
+
+	// 終了チェック 
+	if (mWordCounter >= length) {
+		if (mTE) {
+			mTE->readRegAddr(mWordBuffer[0]);
+		}
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
 	}
-	if (mTE) {
-		mTE->readRegAddr(mWordBuffer[0]);
-	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C62EMU_CMD_OP_STAT_CONTINUE);
 }
 
 }	// c6273

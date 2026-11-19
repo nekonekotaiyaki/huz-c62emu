@@ -14,6 +14,7 @@
 #include "c6273_cmdfifo.h"
 #include "c6273_cmdbus.h"
 #include "c6273_pixelfifo.h"
+#include "c6273_memctrl.h"
 
 namespace c62emu {
 namespace c6273 {
@@ -32,9 +33,9 @@ public:
 
 	// IVideoDevice
 	virtual void onDotClock(u32 cycles) override;
-	virtual void onHsync() override { }
-	virtual void onVsync() override { }
-	virtual void kickVideo() override { }
+	virtual void onHsync() override;
+	virtual void onVsync() override;
+	virtual void kickVideo() override;
 
 	// IVdcSelect
 	virtual bool selected() override {
@@ -45,13 +46,32 @@ public:
 	void writeReg(u8 no, u16 data);
 	u16 readReg(u8 no);
 
-
 private:
-	Register		*mReg;
-	CmdFifo			*mCmdFifo;
-	PixelFifo		*mPixelFifo;
-	CmdBus			*mCmdBus;
-	IAurRasterizer	*mRasterizer;
+	void UpdateVblank();
+	void OnVblankStart();
+	void OnFrameSync();
+	u32 BlankStart();
+
+	Register			*mReg;
+	CmdFifo				*mCmdFifo;
+	PixelFifo			*mPixelFifo;
+	CmdBus				*mCmdBus;
+	IAurRasterizer		*mRasterizer;
+	MemoryController	*mMemCtrl;
+
+	// ビデオタイミング 
+	u32		mDot;		// 水平カウンタ。HSYNC立ち下がりからのドット数 
+	s32		mRaster;	// 垂直カウンタ。VSYNC立ち下がりからのHSYNC数（ラスター）
+	u16		mHtim;		// HSYNCでラッチしたHTIM 
+	u16		mVtim;		// VSYNCでラッチしたVTIM 
+	u32		mVblRemain;	// Frame syncまでの残りVBlank数 
+
+#ifdef C62EMU_DEBUG
+	void SendCommand(const u16 *words, u32 count);
+	void TestInit();
+	void TestDraw();
+#endif
+	
 };
 
 }	// c6273

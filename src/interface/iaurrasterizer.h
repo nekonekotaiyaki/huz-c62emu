@@ -23,6 +23,13 @@ public:
 	IAurRasterizer() { }
 	virtual ~IAurRasterizer() { }
 	virtual u32 drawTriangle(const VERTEX v[3], const s16 *clip, const s16 *st, u16 cr) = 0;
+	virtual void latchFrame(
+		u16 dpctl,
+		u16 peControl,
+		u16 icMask,
+		u16 clearZ,
+		u16 clearColor,
+		s32 shiftY) = 0;
 };
 
 }	// c62emu

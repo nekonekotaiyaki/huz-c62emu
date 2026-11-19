@@ -12,6 +12,8 @@
 #include "interface/irasterizer.h"
 #include "interface/ipixeltiming.h"
 #include "interface/iclockreceiver.h"
+#include "interface/iaurrasterizer.h"
+#include "interface/ipebus.h"
 #include "c6273_cmdproc.h"
 #include "c6273_pixelfifo.h"
 #include "c6273_PE_reg.h"
@@ -24,17 +26,20 @@ class PE :
 	public ICmdBusDevice,
 	public ICmdDispatcher,
 	public IPixelTiming,
-	public IClockReceiver {
+	public IClockReceiver,
+	public IPEBus {
 public:
-	PE(ICmdBus *bus, CmdProcessor *cmdProcessor, IRasterizer *r, PixelFifo *pixelFifo);
+	PE(ICmdBus *bus, CmdProcessor *cmdProcessor, IAurRasterizer *r, PixelFifo *pixelFifo);
 	virtual ~PE();
+
+	void onFrameSync(u16 dpctl);
 
 	// IDevice
 	virtual void reset() override;
-	virtual void process() override { }
+	virtual void process() override;
 
 	// ICmdBusDevice
-	virtual void onPacket(u16 data) override;
+	virtual s32 onPacket(u16 data) override;
 
 	// ICmdDispatcher
 	virtual void putImage(u8 kind, u16 *data, u16 size) override;
@@ -52,6 +57,13 @@ public:
 	virtual void onReceiveClock(u32 cycles) override {
 		mCycles += cycles;
 	}
+
+	// IPEBus
+	virtual u16 clearZ() override;
+	virtual u16 clearColor() override;
+	virtual u16 control() override;
+	virtual u16 icMask() override;
+	virtual void consumeClocks(u32 clocks) override;
 
 	// TE only
 	virtual void pushStripV(u16 *cmd, u8 index) override { }
@@ -79,7 +91,7 @@ public:
 
 private:
 	ICmdBus			*mBus;
-	IRasterizer		*mRasterizer;
+	IAurRasterizer	*mRasterizer;
 	CmdProcessor	*mCmdProcessor;
 	PixelFifo		*mPixelFifo;
 	PERegister		*mReg;

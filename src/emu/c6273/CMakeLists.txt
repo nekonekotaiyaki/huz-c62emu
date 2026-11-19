@@ -26,6 +26,8 @@ add_library(c62emu_c6273 STATIC
 	c6273_PE_reg.h
 	c6273_PE.h
 	c6273_PE.cpp
+	c6273_memctrl.h
+	c6273_memctrl.cpp
 )
 
 target_include_directories(c62emu_c6273 PUBLIC
