@@ -10,9 +10,10 @@
 //   描画は、物理1ピクセルを1スレッドとし、論理座標へ逆変換して判定する。
 //
 // TODO: 描画の色は頂点0の12bitをそのまま塗る（フラット）。
-//       頂点ごとのIの補間は、法線付きプリミティブ（VG/VF）の実装時に入れる。
-// TODO: Z比較・Z書き込み（Z bufferを足す。クリアはPE_PROCESS_CLEARのclearZで、色と一緒に行う）、
-//       PE mask register、面積0（RJM=1）の線・点描画
+//       マニュアルでは、C成分はプリミティブの最後の頂点の色コードを全体に使い、
+//       I（明度）は頂点のIを補間する（I-Cカラーモード時）。頂点の選び方とIの補間は、
+//       法線付きプリミティブ（VG/VF）の実装時に直す。
+// TODO: 面積0（RJM=1）の線・点描画
 //
 // Dispatch(1,256,1) numthreads(256,1,1)
 
@@ -35,14 +36,18 @@ struct TRIANGLE {
 	uint	pixels;
 };
 
-// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。92バイト）
-//   kind=0 三角形。maskはPE mask register 
-//   kind=1 クリア。maskはPE clear mask register、clearColorはPE clear color value register（16bit）
-//   targetは描き込み先のバッファ（0/1）
+// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。100バイト）
+//   kind=0 三角形。maskはPE mask register、peTargetはPE target register、
+//          peControlはPE control register（積んだ時点の値）
+//   kind=1 クリア。maskはPE clear mask register、clearColorはPE clear color value register（16bit）、
+//          clearZはPE clear Z value register
+//   bufferは描き込み先のバッファ（0/1）
 struct PE_PROCESS {
 	uint		kind;
-	uint		target;
+	uint		buffer;
 	uint		mask;
+	uint		peTarget;
+	uint		peControl;
 	uint		clearColor;
 	uint		clearZ;
 	TRIANGLE	tri;
@@ -51,9 +56,17 @@ struct PE_PROCESS {
 #define	PE_PROCESS_TRIANGLE	(0)
 #define	PE_PROCESS_CLEAR	(1)
 
+// PE target registerのWBEN（Write Buffer Enable）
+#define	PE_TARGET_WBEN_D	(1 << 1)	// WBEN[0]。Display bufferへの書き込み許可
+#define	PE_TARGET_WBEN_Z	(1 << 2)	// WBEN[1]。Z bufferへの書き込み許可
+
+// PE control registerのZCAT
+#define	PE_CONTROL_ZCAT		(1 << 9)	// Z比較を常に真にする
+
 StructuredBuffer<PE_PROCESS>	Processes : register(t0);
 RWBuffer<uint> Buff0	: register(u0);	// Frame Buffer 0。256x256
 RWBuffer<uint> Buff1	: register(u1);	// Frame Buffer 1。256x256
+RWBuffer<uint> ZBuff	: register(u2);	// Z Buffer。256x256、16bit（単一バッファ。0x0000が最遠）
 
 cbuffer Control : register(b0) {
 	uint	First;		// 適用する処理の先頭 
@@ -97,16 +110,19 @@ void main(
 	uint color[2];
 	color[0] = Buff0[pos];
 	color[1] = Buff1[pos];
+	uint zbuf = ZBuff[pos];
 
 	for (uint i = First; i < First + Count; i++) {
 		PE_PROCESS e = Processes[i];
-		uint t = e.target & 1;
+		uint t = e.buffer & 1;
 
 		uint mask = e.mask & 0xffff;
 		if (e.kind == PE_PROCESS_CLEAR) {
 
-			// マスクが1のビットだけクリアされる。0のビットは前の値が残る 
+			// マスクが1のビットだけクリアされる。0のビットは前の値が残る。
+			// clear maskはDisplay bufferだけに効く。Z bufferは全ビットがclearZになる 
 			color[t] = (color[t] & ~mask) | (e.clearColor & mask);
+			zbuf = e.clearZ & 0xffff;
 		}
 		else if (valid) {
 			TRIANGLE tri = e.tri;
@@ -117,14 +133,38 @@ void main(
 			bool inBox = all(p >= int2(tri.minX, tri.minY)) && all(p <= int2(tri.maxX, tri.maxY));
 			if ((tri.area != 0) && inside && inBox) {
 
-				// 3D描画のピクセルは、下位12bitが色、上位4bitは常に1111。
-				// Display bufferへの書き込みは、PE mask registerでビットごとにマスクされる 
-				uint pixel = 0xf000 | (tri.p[0].c & 0xfff);
-				color[t] = (color[t] & ~mask) | (pixel & mask);
+				// 画素のZ。頂点のZ（デバイス座標。TEでクリップ済みで0〜65535）を、辺の関数から求めた重みで
+				// 線形補間し、小数部は切り捨てる。
+				// 頂点0を基準にした差で計算するので、Zが同じ頂点の三角形はそのZになる。
+				// CAUTION: 画素ごとのZの補間方法は、マニュアルに記述がない 
+				float sum = (float)(e0 + e1 + e2);
+				float dz1 = (float)(tri.p[1].z - tri.p[0].z);
+				float dz2 = (float)(tri.p[2].z - tri.p[0].z);
+				uint zs = (uint)((float)tri.p[0].z + ((float)e2 * dz1 + (float)e0 * dz2) / sum);
+
+				// Z比較（1.6.1）。Zd <= Zs ならZsの画素が手前で、等しいときも通る（後から描いたほうが残る）。
+				// ZCAT=1のときは比較せず、常に通す。
+				// CAUTION: ZCAT=0でWBEN[1]（Z buffer書き込み許可）=0の組み合わせは、Z bufferへの
+				//			アクセスが禁止され、描画動作が不定になる（3.6.9.2）。ここでは、Z bufferの値を
+				//			そのまま使って比較する 
+				bool zPass = ((e.peControl & PE_CONTROL_ZCAT) != 0) || (zbuf <= zs);
+				if (zPass) {
+					if ((e.peTarget & PE_TARGET_WBEN_D) != 0) {
+
+						// 3D描画のピクセルは、下位12bitが色、上位4bitは常に1111。
+						// Display bufferへの書き込みは、PE mask registerでビットごとにマスクされる 
+						uint pixel = 0xf000 | (tri.p[0].c & 0xfff);
+						color[t] = (color[t] & ~mask) | (pixel & mask);
+					}
+					if ((e.peTarget & PE_TARGET_WBEN_Z) != 0) {
+						zbuf = zs;
+					}
+				}
 			}
 		}
 	}
 	Buff0[pos] = color[0];
 	Buff1[pos] = color[1];
+	ZBuff[pos] = zbuf;
 }
 

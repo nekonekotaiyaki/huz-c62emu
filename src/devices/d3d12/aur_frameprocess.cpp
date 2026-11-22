@@ -26,7 +26,6 @@ AurFrameProcess::AurFrameProcess(GraphicsContext *gfxContext)
 	mProcessBuff = nullptr;
 	mCtl = nullptr;
 	mFrameBack = 0;
-	mWriteMask = 0xffff;	// リセット値。全ビット書き込み許可 
 }
 //--------------------------------------------------------------------------------------------------
 // ~AurFrameProcess
@@ -100,10 +99,13 @@ s32 AurFrameProcess::shutdown()
 // pushTriangle
 // Desc		: 三角形の処理を積む。描き込み先は、いまのbackになる 
 // Param	: セットアップ済みの三角形 
+//			: PE mask register（Display bufferへの書き込みマスク）
+//			: PE target register（WBEN：Display / Z bufferの書き込み許可）
+//			: PE control register（ZCAT：Z比較を常に真にする）
 // Return	: 真=積んだ 
 //			: 偽=キューが満杯で捨てた 
 //--------------------------------------------------------------------------------------------------
-bool AurFrameProcess::pushTriangle(const TRIANGLE *tri)
+bool AurFrameProcess::pushTriangle(const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl)
 {
 	// クリアのために、少し空けておく 
 	if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
@@ -112,8 +114,10 @@ bool AurFrameProcess::pushTriangle(const TRIANGLE *tri)
 
 	PE_PROCESS process = {};
 	process.kind = PE_PROCESS_TRIANGLE;
-	process.target = mFrameBack;
-	process.mask = mWriteMask;
+	process.buffer = mFrameBack;
+	process.mask = peMask;
+	process.peTarget = peTarget;
+	process.peControl = peControl;
 	process.tri = *tri;
 	mQueue.push_back(process);
 	return (true);
@@ -150,7 +154,7 @@ void AurFrameProcess::swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u
 
 	// クリアは、切り替えたあとのbackへ。処理として積み、いままでの三角形のあとに適用する。
 	// clear maskが1のビットだけが、clear colorで塗りつぶされる。0のビットは前の値が残る（3.6.9.11）。
-	// Display bufferだけにマスクが効く 
+	// Display bufferだけにマスクが効く。Z bufferは、clearZで全ビットがクリアされる 
 	if (mQueue.size() < AUR_QUEUE_MAX) {
 		PE_PROCESS process = {
 			PE_PROCESS_CLEAR,
@@ -164,9 +168,6 @@ void AurFrameProcess::swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u
 	else {
 		C62EMU_LOG_WARN("devices", "AurFrameProcess::swap(): PE process queue is full. Clear was dropped.");
 	}
-
-	// TODO: Z bufferはまだシェーダーで使っていない。使うときは、PE_PROCESS_CLEARの
-	//		clearZで、色と一緒にシェーダーでクリアする 
 }
 //--------------------------------------------------------------------------------------------------
 // upload
@@ -319,6 +320,7 @@ void AurFrameProcess::Processor::BuildTables(RootSignature *rootSig)
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, 1, 0);	// t0 PE_PROCESSのキュー 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1, 0);	// u0 Frame Buffer 0
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0);	// u1 Frame Buffer 1
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 1, 0);	// u2 Z Buffer 
 }
 //--------------------------------------------------------------------------------------------------
 // BindResources
@@ -332,6 +334,7 @@ void AurFrameProcess::Processor::BindResources(ID3D12GraphicsCommandList *list)
 	list->SetComputeRootDescriptorTable(1, mOwner->processBuff()->handleGpu());
 	list->SetComputeRootDescriptorTable(2, mOwner->buff(0)->handleGpu());
 	list->SetComputeRootDescriptorTable(3, mOwner->buff(1)->handleGpu());
+	list->SetComputeRootDescriptorTable(4, mOwner->zbuff()->handleGpu());
 }
 //--------------------------------------------------------------------------------------------------
 // BarrierResources
@@ -343,6 +346,7 @@ void AurFrameProcess::Processor::BarrierResources(CommandContext *cmd)
 {
 	cmd->resourceBarrier(mOwner->buff(0)->get()->resource());
 	cmd->resourceBarrier(mOwner->buff(1)->get()->resource());
+	cmd->resourceBarrier(mOwner->zbuff()->get()->resource());
 }
 
 }	// c62emu

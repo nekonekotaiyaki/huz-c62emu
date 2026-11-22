@@ -18,6 +18,8 @@ public:
 	virtual u16 clearColor() = 0;
 	virtual u16 clearMask() = 0;
 	virtual u16 control() = 0;
+	virtual u16 mask() = 0;
+	virtual u16 target() = 0;
 	virtual void consumeClocks(u32 clocks) = 0;
 };
 

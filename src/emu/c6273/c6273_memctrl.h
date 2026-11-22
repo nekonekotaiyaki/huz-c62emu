@@ -28,13 +28,13 @@ public:
 	virtual void reset() override;
 	virtual void process() override { }
 
-	// IPEBusReceiver
-	virtual void onFrameControl(u16 value) override;
-	virtual void onWriteMask(u16 value) override;
-
 	inline void attachPE(IPEBus *pe) {
 		mPE = pe;
+		mRasterizer->attachPE(pe);
 	}
+
+	// IPEBusReceiver
+	virtual void onFrameControl(u16 value) override;
 
 private:
 	void Swap(u16 dpctl, s32 shiftY, u16 frameControl);

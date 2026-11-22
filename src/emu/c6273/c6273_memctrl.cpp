@@ -57,7 +57,6 @@ bool MemoryController::isWideMode()
 void MemoryController::reset()
 {
 	mFrameControl = C6273_PE_FC_RESET;
-	mRasterizer->setWriteMask(0xffff);
 }
 //--------------------------------------------------------------------------------------------------
 // onFrameSync
@@ -115,20 +114,6 @@ void MemoryController::onFrameControl(u16 value)
 	// SWPが1なら、切替え要求。実行するまで保持する。
 	// CAUTION: 実機はMCがビジーのときFrame control registerの書き込みを待たせる（Appendix A）が、未実装 
 	mFrameControl = value;
-}
-//--------------------------------------------------------------------------------------------------
-// onWriteMask
-// Desc		: PE mask registerが書かれた
-// Param	: 書かれた値 
-// Return	: なし
-//--------------------------------------------------------------------------------------------------
-void MemoryController::onWriteMask(u16 value)
-{
-	// Display bufferへの書き込みは、このマスクでビットごとに制限される（3.6.9.3）。
-	// 実機は、Pixel FIFOがPEの前段なので、FIFOに残っている画素（直前の三角形の最後の部分、
-	// 最大でFIFOの深さ分）にも、変更後のマスクが効く。
-	// ここでは三角形単位で描くので、積んだ時点のマスクを使う（変更後に積まれた三角形から効く）。
-	mRasterizer->setWriteMask(value);
 }
 //--------------------------------------------------------------------------------------------------
 // private

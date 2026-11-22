@@ -57,10 +57,12 @@ public:
 	// シェーダーのPE_PROCESSと同じ並び。88バイト
 	struct PE_PROCESS {
 		u32	kind;			// PE_PROCESS_TRIANGLE / PE_PROCESS_CLEAR 
-		u32	target;			// 描き込み先のバッファ（積んだ時点のback）
+		u32	buffer;			// 描き込み先のバッファ（積んだ時点のback）
 		u32	mask;			// TRIANGLEはPE mask register、CLEARはPE clear mask register（16bit）
+		u32	peTarget;		// TRIANGLEのとき。PE target register（積んだ時点の値）
+		u32	peControl;		// TRIANGLEのとき。PE control register（積んだ時点の値）
 		u32	clearColor;		// CLEARのとき。PE clear color value register（16bit）
-		u32	clearZ;			// CLEARのとき。 PE clear z value register（16bit）
+		u32	clearZ;			// CLEARのとき。PE clear Z value register（16bit）
 		TRIANGLE	tri;	// TRIANGLEのとき 
 	};
 
@@ -70,12 +72,8 @@ public:
 	s32 init(ID3D12Device *dev);
 	s32 shutdown();
 
-	bool pushTriangle(const TRIANGLE *tri);
+	bool pushTriangle(const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl);
 	void swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ);
-	// PE mask register。以降に積む三角形に効く 
-	inline void setWriteMask(u16 mask) {
-		mWriteMask = mask;
-	}
 	s32 upload();
 	s32 draw(u32 first, u32 count, bool wide);
 
@@ -135,7 +133,6 @@ private:
 	ComputeBuffer	*mProcessBuff;	
 	ConstantBuffer	*mCtl;
 	u32	mFrameBack;					// 描き込み先のバッファ。frontはその反対 
-	u16	mWriteMask;					// PE mask register 
 	std::vector<PE_PROCESS>	mQueue;
 };
 }	// c62emu

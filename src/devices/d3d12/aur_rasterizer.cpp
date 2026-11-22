@@ -79,6 +79,7 @@ AurRasterizer::AurRasterizer(GraphicsContext *gfxContext)
 	mGfxContext = gfxContext;	// 破棄してはならない 
 	mCompute = nullptr;
 	mFrame = nullptr;
+	mPE = nullptr;
 	mDBuff[0] = nullptr;
 	mDBuff[1] = nullptr;
 	mCtl = nullptr;
@@ -280,12 +281,27 @@ u32 AurRasterizer::drawTriangle(
 	}
 
 	// PE_PROCESSとして積む。描き込み先は、積んだ時点のback。
+	// PE mask / target / control registerも、積んだ時点の値を使う。
+	// 実機は、Pixel FIFOがPEの前段なので、FIFOに残っている画素（直前の三角形の最後の部分、
+	// 最大でFIFOの深さ分）にも、レジスタ変更後の値が効く。
+	// ここでは三角形単位で描くので、変更後に積まれた三角形から効く。
 	// キューが満杯なら捨てる（ビデオ転送されないまま溜まった場合）。
 	// 画素数の見積もりはTEの時間計算に使われるので、そのまま返す 
-	if (!mFrame->pushTriangle(&tri)) {
+	if (!mFrame->pushTriangle(&tri, mPE->mask(), mPE->target(), mPE->control())) {
 		mDropped++;
 	}
 	return (tri.pixels);
+}
+//--------------------------------------------------------------------------------------------------
+// attachPE
+// Desc		: PEを参照できるようにする。メモリコントローラがPEを参照する（Appendix A.3）
+// Param	: PE 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::attachPE(IPEBus *pe)
+{
+	// 破棄してはならない 
+	mPE = pe;
 }
 //--------------------------------------------------------------------------------------------------
 // swap
@@ -295,6 +311,7 @@ u32 AurRasterizer::drawTriangle(
 //			: PE I-C mask register
 //			: PE clear z value register
 //			: PE clear color value register
+//			: PE clear mask register
 //			: PE frame control register
 //			: 垂直のずらし（EVB - VCE表示開始ラスター）
 // Return	: なし 
@@ -321,8 +338,11 @@ void AurRasterizer::swap(
 
 	// Hidden clear（BCM=0、HCE=1）は、PVLD（ピクセルバリッドフラグ面）で、クリア動作の時間を0にする。
 	// ここでは、PVLDは再現せず、BCM=01と同じクリアを積む（見える結果は同じ）。時間は引かない（MC）。
-	// CAUTION: PVLDの有効判定（2bitのどちらか/両方）と、Video outが読むときのフラグの戻し方は、
-	//			マニュアルに記述がない。内容はハードウェアが制御する（1.4.2.4）。
+	// CAUTION: PVLDの2bitが何に対応するか（表示面とZ面のbitか、2bitで1つの状態か）、有効判定
+	//			（どちらか/両方）、Video outが読むときのフラグの戻し方は、マニュアルに記述がない。
+	//			内容はハードウェアが制御する（1.4.2.4）。
+	//			描画がPVLDを立てるかは、PE maskに従うものとする（マスクに忠実。矛盾した設定は
+	//			実機と同じく壊れる）。
 	// CAUTION: 実機は、クリアをVideo outのピクセル読み出し時に行うはずだが、ここではスワップ時に行う。
 	//			clear color/maskの値も、読み出し時ではなくスワップ時のものを使う。
 	// CAUTION: 実機は、256x240モード、BSL=2、SWV=1でのみ正しく動作する（Appendix B）。
@@ -330,16 +350,6 @@ void AurRasterizer::swap(
 	bool hidden = ((dpctl & AUR_DPCTL_HCE) != 0) && (bcm == AUR_DPCTL_BCM0);
 	bool clear = (bcm == AUR_DPCTL_BCM1) || hidden;
 	mFrame->swap(bsl, clear, clearColor, clearMask, clearZ);
-}
-//--------------------------------------------------------------------------------------------------
-// setWriteMask
-// Desc		: PE mask register。Display bufferへの書き込みマスク 
-// Param	: マスク 
-// Return	: なし 
-//--------------------------------------------------------------------------------------------------
-void AurRasterizer::setWriteMask(u16 mask)
-{
-	mFrame->setWriteMask(mask);
 }
 //--------------------------------------------------------------------------------------------------
 // latchRaster

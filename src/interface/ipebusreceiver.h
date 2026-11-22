@@ -1,6 +1,6 @@
 //--------------------------------------------------------------------------------------------------
 // File		: ipebusreceiver.h
-// Desc		: AURORA PEバスレシーバー  
+// Desc		: PE側の導線。PEがメモリコントローラに頼む口
 //--------------------------------------------------------------------------------------------------
 #ifndef	__C62EMU_IPEBUS_RECEIVER_H__
 #define	__C62EMU_IPEBUS_RECEIVER_H__
@@ -13,8 +13,7 @@ class IPEBusReceiver {
 public:
 	IPEBusReceiver() { }
 	virtual ~IPEBusReceiver() { }
-	virtual void onFrameControl(u16 value) = 0;
-	virtual void onWriteMask(u16 value) = 0;
+	virtual void onFrameControl(u16 value) = 0;	// PE frame control registerが書かれた
 };
 
 }	// c62emu

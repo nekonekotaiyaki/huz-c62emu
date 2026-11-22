@@ -44,7 +44,7 @@ public:
 		u16 clearMask,
 		u16 frameControl,
 		s32 shiftY) override;
-	virtual void setWriteMask(u16 mask) override;
+	virtual void attachPE(IPEBus *pe) override;
 	virtual void latchRaster(s32 line) override;
 
 	s32 readBack(u32 *out);
@@ -125,6 +125,7 @@ private:
 	GraphicsContext	*mGfxContext;
 	Rasterizer		*mCompute;
 	AurFrameProcess	*mFrame;
+	IPEBus			*mPE;
 	ComputeBuffer	*mDBuff[2];	
 	ConstantBuffer	*mCtl;
 	u32	mBack;

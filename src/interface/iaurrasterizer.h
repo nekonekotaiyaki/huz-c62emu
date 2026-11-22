@@ -7,6 +7,7 @@
 
 #include "common/types.h"
 #include "irasterizer.h"
+#include "ipebus.h"
 
 namespace c62emu {
 
@@ -32,7 +33,10 @@ public:
 		u16 clearMask,
 		u16 frameControl,
 		s32 shiftY) = 0;
-	virtual void setWriteMask(u16 mask) = 0;
+
+	// メモリコントローラがPEを参照する口。三角形を積む時点で、PE mask / target / control registerを読む 
+	virtual void attachPE(IPEBus *pe) = 0;
+
 	virtual void latchRaster(s32 line) = 0;
 };
 
