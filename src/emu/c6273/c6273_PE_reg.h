@@ -45,7 +45,19 @@
 #define	C6273_PE_CR_RSDW			(1 << 13)	// Reversed shadow
 #define	C6273_PE_CR_FWOZ			(1 << 14)	// Fog without Z
 #define	C6273_PE_CR_SSFT			(1 << 15)	// Shadow bit shift
- 
+
+// PE frame control register (0x5)
+#define	C6273_PE_FC_SWP				(1 << 0)	// Swap。1を書くとバッファ切替えを行う
+#define	C6273_PE_FC_BSL_MASK		(3 << 1)	// Buffer select
+#define	C6273_PE_FC_BSL_SHIFT		(1)
+#define	C6273_PE_FC_BSL_BUFFER0		(0 << 1)	// Buffer 0をfrontにする
+#define	C6273_PE_FC_BSL_BUFFER1		(1 << 1)	// Buffer 1をfrontにする
+#define	C6273_PE_FC_BSL_SWAP		(2 << 1)	// frontとbackを入れ替える（通常の使用）
+#define	C6273_PE_FC_BSL_NONE		(3 << 1)	// 切替えをしない
+#define	C6273_PE_FC_SWV				(1 << 3)	// Swap with Vblank。0=次のHblankで切替え
+#define	C6273_PE_FC_RESET			(0x000c)	// 電源投入時、ハードリセット時（SWV=1, BSL=10, SWP=0）
+
+
 namespace c62emu {
 namespace c6273 {
 

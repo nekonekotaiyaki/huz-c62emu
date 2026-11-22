@@ -1,12 +1,10 @@
 //--------------------------------------------------------------------------------------------------
 // File		: aur_rasterizer.cpp
-// Desc		: Aurora シェーダーグルー 
+// Desc		: Aurora シェーダーグルー（IAurRasterizerの窓口とビデオ出力）
 //--------------------------------------------------------------------------------------------------
 #include "aur_rasterizer.h"
 #include "common/logger.h"
 #include "devices/d3d12/shader/devices_shader_generated.h"
-#include <vector>
-#include <algorithm>
 #include <stdio.h>
 
 // 正規スクリーン座標(xs, ys, zs)は 1.0.15（32768 = 1.0）。
@@ -29,7 +27,15 @@
 #define AUR_DPCTL_BCM2		(2 << 9)	// Buffer Clear Mode
 #define AUR_DPCTL_BCM1		(1 << 9)	// Buffer Clear Mode
 #define AUR_DPCTL_BCM0		(0 << 9)	// Buffer Clear Mode
+#define AUR_DPCTL_HCE		(1 << 7)	// Hidden Clear Enable
  
+// PE frame control registerのBSL（Buffer select）。値はaur_frameprocess.hのAUR_FC_BSL_*
+#define	AUR_FC_BSL_SHIFT	(1)
+#define	AUR_FC_BSL_MASK		(3 << 1)
+
+// PE control registerのWDM（Wide display mode）。320x200 
+#define	AUR_PE_CR_WDM	(1 << 11)
+
 // TE control registerのBCE（Backface Cull Enable）
 #define	AUR_CR_BCE	(1 << 2)
  
@@ -72,15 +78,24 @@ AurRasterizer::AurRasterizer(GraphicsContext *gfxContext)
 {
 	mGfxContext = gfxContext;	// 破棄してはならない 
 	mCompute = nullptr;
-	mFrameBuff[0] = nullptr;
-	mFrameBuff[1] = nullptr;
+	mFrame = nullptr;
 	mDBuff[0] = nullptr;
 	mDBuff[1] = nullptr;
-	mZBuff = nullptr;
-	mTriBuff = nullptr;
 	mCtl = nullptr;
 	mBack = 0;
-	mFrameBack = 0;
+	mDropped = 0;
+
+	// リセット直後のPEレジスタ。swap()が呼ばれるまでの出力に使う 
+	mFrameReg.dpctl = 0;
+	mFrameReg.peControl = 0x0200;
+	mFrameReg.icMask = 0x0e3f;
+	mFrameReg.shiftY = 0;
+
+	// frontはBuffer 1（AurFrameProcessのリセット直後のbackはBuffer 0）
+	for (s32 i = 0; i < AUR_VCE_VERTICAL_RESO; i++) {
+		mRaster[i].front = 1;
+		mRaster[i].pos = 0;
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // ~AurRasterizer
@@ -102,6 +117,13 @@ AurRasterizer::~AurRasterizer()
 s32 AurRasterizer::init(ID3D12Device *dev)
 {
 	s32 result = InitBuffers(dev);
+	if (result < 0) {
+		return (-1);
+	}
+
+	// バッファへの描画 
+	mFrame = new AurFrameProcess(mGfxContext);
+	result = mFrame->init(dev);
 	if (result < 0) {
 		return (-1);
 	}
@@ -131,33 +153,25 @@ s32 AurRasterizer::shutdown()
 		delete mCompute;
 		mCompute = nullptr;
 	}
+	if (mFrame) {
+		delete mFrame;
+		mFrame = nullptr;
+	}
 	if (mCtl) {
 		delete mCtl;
 		mCtl = nullptr;
-	}
-	if (mTriBuff) {
-		delete mTriBuff;
-		mTriBuff = nullptr;
-	}
-	if (mZBuff) {
-		delete mZBuff;
-		mZBuff = nullptr;
 	}
 	for (s32 i = 0; i < 2; i++) {
 		if (mDBuff[i]) {
 			delete mDBuff[i];
 			mDBuff[i] = nullptr;
 		}
-		if (mFrameBuff[i]) {
-			delete mFrameBuff[i];
-			mFrameBuff[i] = nullptr;
-		}
 	}
 	return (0);
 }
 //--------------------------------------------------------------------------------------------------
 // dispatch
-// Desc		: 描画 
+// Desc		: ビデオ出力 
 // Param	: なし 
 // Return	:  0=成功 
 //			: -1=失敗 
@@ -165,69 +179,73 @@ s32 AurRasterizer::shutdown()
 s32 AurRasterizer::dispatch()
 {
 	// kickVideo()から呼ばれる。実機でフレーム中に済んでいたことを、ここでまとめて行う。
-	// 溜めた三角形（実機では描画済み）と、フレームシンクでラッチしたレジスタ（FRAME）を使い、
-	// 1回のDispatchで、FrameのfrontをpixelBufへ出力し、同時にbackへ三角形を描く。
-	// そのあと、FRAMEに従って、スワップとクリアを反映する。
-	// フレームシンクのないフレームは、三角形0でfrontの出力だけを行う 
-	
-
-	const FRAME *frame = &mFrameReg;
-
-	// kickVideoはフレームシンクの直後。溜まっているのは、終わったフレームの三角形
-	u32 count = frame->swap ? (u32)mQueue.size() : 0;
-	if (count >= AUR_QUEUE_MAX) {
-		C62EMU_LOG_WARN("devices", "AurRasterizer::dispatch(): triangle queue is full. Triangles were dropped.");
+	// 実機の流れ：描画（PE）は積まれた順に進み、表示（ビデオ出力）はラスターごとに、
+	// そのラスターの時点のfrontを読む。両者は独立している。
+	// ここでは、frontが切り替わるラスターで区間を分け、区間ごとに
+	//   1. その区間の先頭ラスターの時点までのPE_PROCESSを、バッファへ適用する（描画）
+	//   2. その区間のラスターを、frontから転送する（ビデオ出力）
+	// を順に行う。区間の中ではfrontは変わらず、PE_PROCESSはbackにしか書かないため、競合しない。
+	// 最後に、残りのPE_PROCESSを適用して、キューを空にする。
+	// 描画の進み具合は、PE_PROCESSを積んだ位置（latchRaster()でラッチしたpos）で近似している 
+	if (mDropped > 0) {
+		C62EMU_LOG_WARN("devices", "AurRasterizer::dispatch(): PE process queue is full. Triangles were dropped.");
+		mDropped = 0;
 	}
 
-	CONTROL ctl = {
-		count,
-		frame->dpctl,
-		frame->peControl,
-		frame->icMask,
-		frame->clearZ,
-		frame->clearColor,
-		frame->shiftY,
-		0
-	};
-	Transfer *transfer = mGfxContext->transfer();
-	s32 result = mCtl->write(transfer, &ctl, sizeof(ctl));
-	if ((result == 0) && (count > 0)) {
-		result = mTriBuff->write(transfer, mQueue.data(), count * sizeof(TRIANGLE));
-	}
-	if (result < 0) {
-		C62EMU_LOG_ERROR("devices", "AurRasterizer::dispatch(): failed to transfer.");
-		return (-1);
-	}
-	result = mCompute->dispatchSync();
+	// フレーム描画用パラメータ転送 
+	s32 result = mFrame->upload();
 	if (result < 0) {
 		return (-1);
 	}
-	mQueue.erase(mQueue.begin(), mQueue.begin() + count);
 
-	// 描画面を適用 
-	swapDBuff();
+	// フレーム描画 
+	const u32 total = mFrame->queued();
+	const bool wide = (mFrameReg.peControl & AUR_PE_CR_WDM) != 0;
+	u32 done = 0;
+	u32 y = 0;
+	while (y < AUR_VCE_VERTICAL_RESO) {
+		u32 front = mRaster[y].front;
+		u32 end = y + 1;
+		while ((end < AUR_VCE_VERTICAL_RESO) && (mRaster[end].front == front)) {
+			end++;
+		}
 
-	// 描画先フレームバッファを入れ替える 
-	if (frame->swap) {
-		mFrameBack ^= 1;
+		// 区間の先頭ラスターの時点までを描く 
+		u32 pos = (mRaster[y].pos < total) ? mRaster[y].pos : total;
+		if (pos > done) {
+			result = mFrame->draw(done, pos - done, wide);
+			if (result < 0) {
+				return (-1);
+			}
+			done = pos;
+		}
+
+		// 区間のビデオ出力 
+		result = TransferLines(front, y, end);
+		if (result < 0) {
+			return (-1);
+		}
+		y = end;
 	}
 
-	// クリア。入れ替えたあとのbackを塗りつぶす。ディスプレイバッファの色は12bit 
-	// BCM=01は、clear Z valueとclear color valueで塗りつぶす 
-	bool clear = ((frame->dpctl & AUR_DPCTL_BCM_MASK) == AUR_DPCTL_BCM1);
-	if (frame->swap && clear) {
-		const u32 size = AUR_BUFF_W * AUR_BUFF_H;
-		std::vector<u32> buff(size, (u32)(frame->clearColor & 0xfff));
-		result = fbuffBack()->write(transfer, buff.data(), sizeof(u32) * size);
-		if (result == 0) {
-			std::fill(buff.begin(), buff.end(), (u32)frame->clearZ);
-			result = mZBuff->write(transfer, buff.data(), sizeof(u32) * size);
+	// 残りを描く 
+	if (total > done) {
+		result = mFrame->draw(done, total - done, wide);
+		if (result < 0) {
+			return (-1);
 		}
 	}
+	mFrame->clearQueue();
 
-	mFrameReg.swap = false;	// スワップ要求は処理した
+	// 出力面を適用 
+	swapDBuff();
 
-	return (result);
+	// 次の画面のラスターは、いまのfrontで始まる。latchRaster()で上書きされる 
+	for (s32 i = 0; i < AUR_VCE_VERTICAL_RESO; i++) {
+		mRaster[i].front = mFrame->front();
+		mRaster[i].pos = 0;
+	}
+	return (0);
 }
 //--------------------------------------------------------------------------------------------------
 // readBack
@@ -256,46 +274,86 @@ s32 AurRasterizer::readBack(u32 *out)
 u32 AurRasterizer::drawTriangle(
 	const IAurRasterizer::VERTEX v[3], const s16 *clip, const s16 *st, u16 cr)
 {
-	//printf("drawTriangle enter\n");
 	TRIANGLE tri;
 	if (!SetupTriangle(&tri, v, clip, st, cr)) {
-		//printf("drawTriangle setup false\n");
 		return (0);
 	}
-	// キューが満杯なら捨てる（フレームがスワップされないまま溜まった場合）。
+
+	// PE_PROCESSとして積む。描き込み先は、積んだ時点のback。
+	// キューが満杯なら捨てる（ビデオ転送されないまま溜まった場合）。
 	// 画素数の見積もりはTEの時間計算に使われるので、そのまま返す 
-	if (mQueue.size() < AUR_QUEUE_MAX) {
-		mQueue.push_back(tri);
+	if (!mFrame->pushTriangle(&tri)) {
+		mDropped++;
 	}
-	//printf("drawTriangle:%d\n", tri.pixels);
 	return (tri.pixels);
 }
 //--------------------------------------------------------------------------------------------------
-// latchFrame
-// Desc		: フレームシンクでのレジスタのラッチ。スワップ要求を立てる 
+// swap
+// Desc		: バッファの切替えとクリア（メモリコントローラの仕事）。レジスタをラッチする 
 // Param	: Display control register
 //			: PE control register
 //			: PE I-C mask register
 //			: PE clear z value register
 //			: PE clear color value register
+//			: PE frame control register
 //			: 垂直のずらし（EVB - VCE表示開始ラスター）
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void AurRasterizer::latchFrame(
+void AurRasterizer::swap(
 	u16 dpctl,
 	u16 peControl,
 	u16 icMask,
 	u16 clearZ,
 	u16 clearColor,
+	u16 clearMask,
+	u16 frameControl,
 	s32 shiftY)
 {
-	mFrameReg.swap = true;
+	// ビデオ出力に使うレジスタ 
 	mFrameReg.dpctl = dpctl;
 	mFrameReg.peControl = peControl;
 	mFrameReg.icMask = icMask;
-	mFrameReg.clearZ = clearZ;
-	mFrameReg.clearColor = clearColor;
 	mFrameReg.shiftY = shiftY;
+
+	// BSLでfrontにするバッファを選び、BCM=01ならクリアする。PE_PROCESSの順序で適用される 
+	u32 bsl = (frameControl & AUR_FC_BSL_MASK) >> AUR_FC_BSL_SHIFT;
+	u32 bcm = dpctl & AUR_DPCTL_BCM_MASK;
+
+	// Hidden clear（BCM=0、HCE=1）は、PVLD（ピクセルバリッドフラグ面）で、クリア動作の時間を0にする。
+	// ここでは、PVLDは再現せず、BCM=01と同じクリアを積む（見える結果は同じ）。時間は引かない（MC）。
+	// CAUTION: PVLDの有効判定（2bitのどちらか/両方）と、Video outが読むときのフラグの戻し方は、
+	//			マニュアルに記述がない。内容はハードウェアが制御する（1.4.2.4）。
+	// CAUTION: 実機は、クリアをVideo outのピクセル読み出し時に行うはずだが、ここではスワップ時に行う。
+	//			clear color/maskの値も、読み出し時ではなくスワップ時のものを使う。
+	// CAUTION: 実機は、256x240モード、BSL=2、SWV=1でのみ正しく動作する（Appendix B）。
+	//			WDM=1などの条件を外れたときの動作は不明。ここでは条件を見ずに同じクリアを行う。
+	bool hidden = ((dpctl & AUR_DPCTL_HCE) != 0) && (bcm == AUR_DPCTL_BCM0);
+	bool clear = (bcm == AUR_DPCTL_BCM1) || hidden;
+	mFrame->swap(bsl, clear, clearColor, clearMask, clearZ);
+}
+//--------------------------------------------------------------------------------------------------
+// setWriteMask
+// Desc		: PE mask register。Display bufferへの書き込みマスク 
+// Param	: マスク 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::setWriteMask(u16 mask)
+{
+	mFrame->setWriteMask(mask);
+}
+//--------------------------------------------------------------------------------------------------
+// latchRaster
+// Desc		: ラスターごとのラッチ。そのラスターで読むfrontと、描画の進み具合を記録する 
+// Param	: ラスター（VCEの表示開始ラスターが0）
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::latchRaster(s32 line)
+{
+	if ((line < 0) || (line >= AUR_VCE_VERTICAL_RESO)) {
+		return;
+	}
+	mRaster[line].front = mFrame->front();
+	mRaster[line].pos = mFrame->queued();
 }
 //--------------------------------------------------------------------------------------------------
 // private
@@ -311,20 +369,12 @@ s32 AurRasterizer::InitBuffers(ID3D12Device *dev)
 	DescriptorContext *d = mGfxContext->descriptorContext();
 	const u32 count = AUR_BUFF_W * AUR_BUFF_H;
 
-	ComputeBuffer **targets[] = {
-		&mDBuff[0],
-		&mDBuff[1],
-		&mFrameBuff[0],
-		&mFrameBuff[1],
-		&mZBuff
-	};
-	s32 result = -1;
-	for (s32 i = 0; i < 5; i++) {
+	for (s32 i = 0; i < 2; i++) {
 		ComputeBuffer *buff = new ComputeBuffer(d);
-		*targets[i] = buff;
+		mDBuff[i] = buff;
 		
 		// 初期化 
-		result = buff->init(
+		s32 result = buff->init(
 			dev,
 			DXGI_FORMAT_R32_UINT,
 			ComputeBuffer::VIEW_TYPE_TYPED_UAV,
@@ -332,7 +382,7 @@ s32 AurRasterizer::InitBuffers(ID3D12Device *dev)
 			sizeof(u32),
 			D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 		if (result < 0) {
-			break;
+			return (-1);
 		}
 
 		// クリア 
@@ -340,40 +390,44 @@ s32 AurRasterizer::InitBuffers(ID3D12Device *dev)
 		result = buff->write(
 			mGfxContext->transfer(), zeros.data(), sizeof(u32) * count);
 		if (result < 0) {
-			break;
+			return (-1);
 		}
-	}
-
-	// エラーだった場合破棄 
-	if (result < 0) {
-		for (s32 i = 0; i < 3; i++) {
-			delete *targets[i];
-			*targets[i] = nullptr;
-		}
-		return (-1);
-	}
-	// 三角形のキュー 
-	// CAUTION: StructuredBufferのリソースステートは、このクラスで初めて使うため
-	//			NON_PIXEL_SHADER_RESOURCEにしているが、write()での遷移は未確認 
-	mTriBuff = new ComputeBuffer(d);
-	result = mTriBuff->init(
-		dev,
-		DXGI_FORMAT_UNKNOWN,
-		ComputeBuffer::VIEW_TYPE_STRUCTURED_SRV,
-		AUR_QUEUE_MAX,
-		sizeof(TRIANGLE),
-		D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-	if (result < 0) {
-		return (-1);
 	}
 
 	// 定数バッファ。CBVは256バイト単位 
 	mCtl = new ConstantBuffer(d);
-	result = mCtl->init(dev, 256);
+	s32 result = mCtl->init(dev, 256);
 	if (result < 0) {
 		return (-1);
 	}
 	return (0);
+}
+//--------------------------------------------------------------------------------------------------
+// TransferLines
+// Desc		: 区間のラスターを、frontからVCEへ転送する 
+// Param	: front 
+//			: 先頭のラスター 
+//			: 終わりのラスター（含まない）
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
+s32 AurRasterizer::TransferLines(u32 front, u32 first, u32 end)
+{
+	CONTROL ctl = {
+		front,
+		first,
+		end,
+		mFrameReg.peControl,
+		mFrameReg.icMask,
+		mFrameReg.shiftY,
+		{0, 0}
+	};
+	s32 result = mCtl->write(mGfxContext->transfer(), &ctl, sizeof(ctl));
+	if (result < 0) {
+		C62EMU_LOG_ERROR("devices", "AurRasterizer::TransferLines(): failed to transfer.");
+		return (-1);
+	}
+	return (mCompute->dispatchSync());
 }
 //--------------------------------------------------------------------------------------------------
 // SetupTriangle
@@ -544,7 +598,7 @@ bool AurRasterizer::SetupTriangle(
 }
 
 //--------------------------------------------------------------------------------------------------
-// ラスタライザ本体 
+// ラスタライザ本体（ビデオ出力）
 //--------------------------------------------------------------------------------------------------
 // Rasterizer
 // Desc		: コンストラクタ 
@@ -580,9 +634,8 @@ AurRasterizer::Rasterizer::~Rasterizer()
 void AurRasterizer::Rasterizer::BuildTables(RootSignature *rootSig)
 {
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0, 1, 0);	// b0 Control 
-	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, 1, 0);	// t0 三角形のキュー 
-	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1, 0);	// u0 FrameBuff（front）
-	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0);	// u1 FrameBuff（back）
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1, 0);	// u0 FrameBuff 0
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0);	// u1 FrameBuff 1
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 1, 0);	// u2 DBuf（書き込み側）
 }
 //--------------------------------------------------------------------------------------------------
@@ -594,10 +647,9 @@ void AurRasterizer::Rasterizer::BuildTables(RootSignature *rootSig)
 void AurRasterizer::Rasterizer::BindResources(ID3D12GraphicsCommandList *list)
 {
 	list->SetComputeRootDescriptorTable(0, mOwner->control()->handleGpu());
-	list->SetComputeRootDescriptorTable(1, mOwner->triBuff()->handleGpu());
-	list->SetComputeRootDescriptorTable(2, mOwner->fbuffFront()->handleGpu());
-	list->SetComputeRootDescriptorTable(3, mOwner->fbuffBack()->handleGpu());
-	list->SetComputeRootDescriptorTable(4, mOwner->dbuffBack()->handleGpu());
+	list->SetComputeRootDescriptorTable(1, mOwner->framebuff0()->handleGpu());
+	list->SetComputeRootDescriptorTable(2, mOwner->framebuff1()->handleGpu());
+	list->SetComputeRootDescriptorTable(3, mOwner->dbuffBack()->handleGpu());
 }
 //--------------------------------------------------------------------------------------------------
 // BarrierResources
@@ -607,7 +659,6 @@ void AurRasterizer::Rasterizer::BindResources(ID3D12GraphicsCommandList *list)
 //--------------------------------------------------------------------------------------------------
 void AurRasterizer::Rasterizer::BarrierResources(CommandContext *cmd)
 {
-	cmd->resourceBarrier(mOwner->fbuffBack()->get()->resource());
 	cmd->resourceBarrier(mOwner->dbuffBack()->get()->resource());
 }
 

@@ -1,10 +1,10 @@
 // コンピュートシェーダー 
-// Aurora ラスタライザー 
+// Aurora ラスタライザー（ビデオ出力） 
 //
-// フレームシンク（swap）のたびに1回だけ動く。1回のDispatchで次の2つを同時に行う。
-//   1. 描画: キューの三角形を、Frameのbackへ描く（PEのバッファ書き込み）
-//   2. ビデオ出力: Frameのfrontを、VdcSelへ渡す256x240（pixelBuf）へ書く
-// frontとbackは別のバッファなので、同じDispatchの中で読み書きが衝突しない。
+// Frameのfrontを、VdcSelへ渡す256x240（Output）へ転送する。
+// 1回のDispatchで、RowFirst以上RowEnd未満のラスターだけを出力する。
+// frontの切り替わり（Hblankスワップ）のたびに、ラスターの区間ごとに呼ばれる。
+// バッファへの描画は AurFrameProcess.csh が行う。
 //
 // ビデオ出力の内容
 //   ・垂直のずらし（VTIMのEVB - VCEの表示開始ラスター）
@@ -14,47 +14,23 @@
 //
 // 320x200モードのFrameの物理アドレス（マニュアル）
 //   x>255: x'=(x-256)+(y%4)*64, y'=y/4+200
-//   描画は、物理1ピクセルを1スレッドとし、論理座標へ逆変換して判定する。
 //
-// CAUTION: 描画の色は頂点0の12bitをそのまま塗る（フラット）。
-//          頂点ごとのIの補間は、法線付きプリミティブ（VG/VF）の実装時に入れる。
 // CAUTION: 12bitモード（IC mask=全ビット1）で、HuC6261へ何が出るかは不明。下位9bitにする。
-// CAUTION: I-Cモードの出力下位4bitが全部0のとき、HuC6261で透明になる（マニュアル）。
-//          ここでは処理しない。
-// TODO: Z比較・Z書き込み、PE mask register、面積0（RJM=1）の線・点描画
+// TODO: I-Cモードの出力下位4bitが全部0のとき、HuC6261で透明になる（マニュアル）。未実装
+// TODO: Overlay LUT（ブロック図でVideooutの中にある。オーバーレイ面2bitをLUTで12bitに拡張）
+//
 // Dispatch(1,256,1) numthreads(256,1,1)
 
-// 頂点データ（C++のAurRasterizer::TRIANGLE::POINTと同じ並び。cは下位16bit）
-struct POINT {
-	int	dx;	
-	int	dy;
-	int z;
-	uint c;
-};
-
-// 三角形 （C++のAurRasterizer::TRIANGLEと同じ並び。72バイト）
-struct TRIANGLE {
-	POINT	p[3];
-	int		minX;
-	int		minY;
-	int		maxX;
-	int		maxY;
-	uint	area;
-	uint	pixels;
-};
-
-StructuredBuffer<TRIANGLE>	Tris : register(t0);
-RWBuffer<uint> Front	: register(u0);	// Frame（表示中）。読むだけ。256x256
-RWBuffer<uint> Back		: register(u1);	// Frame（描画先）。256x256
+RWBuffer<uint> Buff0	: register(u0);	// FrameBuff0 読むだけ。256x256
+RWBuffer<uint> Buff1	: register(u1);	// FrameBuff1 読むだけ。256x256
 RWBuffer<uint> Output	: register(u2);	// VdcSelへ渡す。256x240
 
 cbuffer Control : register(b0) {
-	uint	TriCount;	// 三角形の数 
-	uint	DpCtl;		// Display control register
+	uint	Front;		// frontのバッファ（0/1）
+	uint	RowFirst;	// 出力するラスターの先頭 
+	uint	RowEnd;		// 出力するラスターの終わり（含まない）
 	uint	PeControl;	// PE control register
 	uint	IcMask;		// PE I-C mask register
-	uint	ClearZ;		// PE clear z value register
-	uint	ClearColor;	// PE clear color value register
 	int		ShiftY;		// EVB - VCE表示開始ラスター。正で下へ	
 };
 
@@ -77,13 +53,6 @@ cbuffer Control : register(b0) {
 #define	PE_CR_SSFT			(1 << 15)	// Shadow bit shift
  
 
-
-// 辺の関数。点(x,y)が辺a->bのどちら側か 
-int Edge(int2 a, int2 b, int2 p)
-{
-	return ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
-}
-
 // エントリ 
 [numthreads(256, 1, 1)]
 void main(
@@ -92,56 +61,29 @@ void main(
 {
 	uint x = GTid.x;
 	uint y = GId.y;
+	if ((y < RowFirst) || (y >= RowEnd) || (y >= 240)) {
+		return;
+	}
+
 	bool Wide = (PeControl & PE_CR_WDM) != 0;
 	bool IndexMode = (PeControl & PE_CR_C12M) != 0;
 	uint pos = y * 256 + x;
 
-	// フロントバッファをビデオ出力
-	if (y < 240) {
-		int sy = (int)y - ShiftY;
-		uint sx = (x * (Wide ? 320 : 256)) >> 8;
-		uint o = 0;
+	int sy = (int)y - ShiftY;
+	uint sx = (x * (Wide ? 320 : 256)) >> 8;
+	uint o = 0;
 
-		if ((sy >= 0) && (sy < (Wide ? 200 : 240))) {
+	if ((sy >= 0) && (sy < (Wide ? 200 : 240))) {
 
-			// アドレス計算 
-			uint at = (sx > 255) ? ((sy / 4 + 200) * 256 + (sx - 256) + (sy % 4) * 64) : (sy * 256 + sx);
+		// アドレス計算 
+		uint at = (sx > 255) ? ((sy / 4 + 200) * 256 + (sx - 256) + (sy % 4) * 64) : (sy * 256 + sx);
 
-			uint c = Front[at] & 0xfff;
-			uint hole = ~IcMask & 0xfff;				// ic maskの0のビット（IとCの間）
-			uint low = (1u << firstbitlow(hole)) - 1;	// Cのビット
-			bool ic = (IndexMode == 0) && (hole != 0);
-			o = ic ? ((c & low) | ((c >> 3) & ~low & 0x1ff)) : (c & 0x1ff);
-		}
-		Output[pos] = o;
+		uint c = ((Front == 0) ? Buff0[at] : Buff1[at]) & 0xfff;
+		uint hole = ~IcMask & 0xfff;				// ic maskの0のビット（IとCの間）
+		uint low = (1u << firstbitlow(hole)) - 1;	// Cのビット
+		bool ic = (IndexMode == 0) && (hole != 0);
+		o = ic ? ((c & low) | ((c >> 3) & ~low & 0x1ff)) : (c & 0x1ff);
 	}
-
-	// 描画。物理座標から論理座標へ戻す
-	int2 p = int2(x, y);
-	if (Wide) {
-		if (y >= 250) {
-			return;
-		}
-		if (y >= 200) {
-			p = int2(256 + (x & 63), (y - 200) * 4 + (x >> 6));
-		}
-	}
-	else if (y >= 240) {
-		return;
-	}
-
-	uint color = Back[pos];
-	for (uint i = 0; i < TriCount; i++) {
-		TRIANGLE t = Tris[i];
-		int e0 = Edge(int2(t.p[0].dx, t.p[0].dy), int2(t.p[1].dx, t.p[1].dy), p);
-		int e1 = Edge(int2(t.p[1].dx, t.p[1].dy), int2(t.p[2].dx, t.p[2].dy), p);
-		int e2 = Edge(int2(t.p[2].dx, t.p[2].dy), int2(t.p[0].dx, t.p[0].dy), p);
-		bool inside = ((e0 >= 0) && (e1 >= 0) && (e2 >= 0)) || ((e0 <= 0) && (e1 <= 0) && (e2 <= 0));
-		bool inBox = all(p >= int2(t.minX, t.minY)) && all(p <= int2(t.maxX, t.maxY));
-		if ((t.area != 0) && inside && inBox) {
-			color = t.p[0].c & 0xfff;
-		}
-	}
-	Back[pos] = color;
+	Output[pos] = o;
 }
 

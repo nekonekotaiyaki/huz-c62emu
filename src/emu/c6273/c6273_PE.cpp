@@ -26,6 +26,7 @@ PE::PE(ICmdBus *bus, CmdProcessor *cmdProcessor, IAurRasterizer *r, PixelFifo *p
 	mCmdProcessor = cmdProcessor;
 	mRasterizer = r;
 	mPixelFifo = pixelFifo;
+	mReceiver = nullptr;
 
 	// その他 
 	mReg = new PERegister();
@@ -62,6 +63,11 @@ void PE::reset()
 	mReg->setReg(C6273_PE_REG_CWT_X_OFFSET, 0x0000);
 	mReg->setReg(C6273_PE_REG_CWT_Y_OFFSET, 0x0000);
 	mCycles = 0;
+
+	// PE maskのリセット値を、バッファを持つメモリコントローラに知らせる
+	if (mReceiver) {
+		mReceiver->onWriteMask(0xffff);
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // process
@@ -142,6 +148,16 @@ u16 PE::clearZ()
 u16 PE::clearColor()
 {
 	return (mReg->getReg(C6273_PE_REG_CLEAR_COLOR));
+}
+//--------------------------------------------------------------------------------------------------
+// clearMask
+// Desc		: PE clear color mask registerを返す 
+// Param	: なし 
+// Return	: レジスタの値 
+//--------------------------------------------------------------------------------------------------
+u16 PE::clearMask()
+{
+	return (mReg->getReg(C6273_PE_REG_CLEAR_MASK));
 }
 //--------------------------------------------------------------------------------------------------
 // control
@@ -231,6 +247,24 @@ void PE::readReg(u8 option)
 void PE::writeReg(u8 option, u16 *data)
 {
 	mReg->setReg(option, data[0]);
+
+	// メモリコントローラーに反映するもの 
+	if (mReceiver) {
+		switch (option) {
+
+		// frame control registerは、バッファを持つメモリコントローラに知らせる。
+		// CAUTION: SWPを読み出したときに0へ戻るかは、マニュアルに記述がない。
+		//			ここでは書かれた値をそのまま保持する 
+		case C6273_PE_REG_FRAME_CONTROL:
+			mReceiver->onFrameControl(data[0]);
+			break;
+
+		// PE maskは、以降に描く三角形の書き込みマスクになる。バッファを持つメモリコントローラに知らせる
+		case C6273_PE_REG_MASK:
+			mReceiver->onWriteMask(data[0]);
+			break;
+		}
+	}
 }
 
 }	// c6273

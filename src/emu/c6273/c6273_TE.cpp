@@ -109,7 +109,7 @@ void TE::pushStripV(u16 *cmd, u8 index)
 	// 頂点をキャッシュする 
 	mStrip[0] = mStrip[1];
 	mStrip[1] = curr;
-	printf("pushStripV\n");
+	//printf("pushStripV\n");
 }
 void TE::pushStripVG(u16 *cmd, u8 index)
 {
@@ -148,8 +148,8 @@ void TE::pushTriangleV(u16 *cmd)
 	for (s32 i = 0; i < 3; i++) {
 		const u16 *p = &cmd[i * 4];
 		TransformV(&v[i], p);
-		printf("[%d]:%x,%x,%x,%x <= %x,%x,%x\n",
-			i, v[i].x, v[i].y, v[i].z, v[i].rw, p[0], p[1], p[2]);
+		//printf("[%d]:%x,%x,%x,%x <= %x,%x,%x\n",
+		//	i, v[i].x, v[i].y, v[i].z, v[i].rw, p[0], p[1], p[2]);
 	}
 
 	// ラスタライザに投げる 
@@ -188,18 +188,6 @@ void TE::pushTriangleDF(u16 *cmd)
 //--------------------------------------------------------------------------------------------------
 void TE::writeReg(u8 option, u16 *data)
 {
-	/*
-	if (option == 0) {
-		for (int i = 0; i < 4; i++) {
-			printf("%x,%x,%x,%x\n", 
-				data[i * 4 + 0],
-				data[i * 4 + 1],
-				data[i * 4 + 2],
-				data[i * 4 + 3]);
-		}
-	}
-	*/
-
 	switch (option) {
 	case 0x0: mReg->writeObjectMtx((s16*)data); break;
 	case 0x1: mReg->writeNormalMtx((s16*)data); break;

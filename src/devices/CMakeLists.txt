@@ -14,6 +14,8 @@ add_library(c62emu_device STATIC
 	d3d12/sup_rasterizer.cpp
 	d3d12/aur_rasterizer.h
 	d3d12/aur_rasterizer.cpp
+	d3d12/aur_frameprocess.h
+	d3d12/aur_frameprocess.cpp
 	sdl2/sb_mixer.h
 	sdl2/sb_mixer.cpp
 	sdl2/sb_input.h

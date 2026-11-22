@@ -139,6 +139,7 @@ void Core::onDotClock(u32 cycles)
 	mDot += cycles;
 	if ((prev < blankStart) && (mDot >= blankStart)) {
 		mReg->SET_IRQ(C6273_INT_HBL);
+		OnHblank();
 	}
 }
 //--------------------------------------------------------------------------------------------------
@@ -170,6 +171,16 @@ void Core::onHsync()
 	// 垂直 
 	mRaster++;
 	UpdateVblank();
+
+	// 次のラスターで読むfrontなどをラッチする 
+	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE);
+
+#if C62EMU_DEBUG
+	if (mRaster == (s32)C62EMU_VIDEO_TOP_LINE + 120) {
+		const u16 swap[] = {0x9502, 0x0005};	// SWP=1, BSL=10(swap), SWV=0（Hblank）
+		SendCommand(swap, 2);
+	}
+#endif
 }
 //--------------------------------------------------------------------------------------------------
 // onVsync
@@ -188,6 +199,9 @@ void Core::onVsync()
 	mReg->setReg(C6273_REG_MSTAT, (u16)(MSTAT | C6273_MSTAT_VSY));
 	mReg->SET_IRQ(C6273_INT_VSY);
 	UpdateVblank();
+
+	// ラスター0で読むfrontなどをラッチする 
+	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE);
 
 #if C62EMU_DEBUG
 	TestDraw();
@@ -289,15 +303,34 @@ void Core::OnVblankStart()
 	// 垂直ブランク割り込み 
 	mReg->SET_IRQ(C6273_INT_VBL);
 
+	u16 DPCTL = mReg->getReg(C6273_REG_DPCTL);
+
 	// FSC回のVBlank開始毎に Frame sync 。FSC=0は64回 
 	// CAUTION: FSCは書かれた値をそのまま使う（スワップでラッチされるかはマニュアルで不明） 
 	if (mVblRemain == 0) {
-		u32 fsc = mReg->getReg(C6273_REG_DPCTL) & C6273_DPCTL_FSC_MASK;
+		u32 fsc = DPCTL & C6273_DPCTL_FSC_MASK;
 		mVblRemain = (fsc == 0) ? FSC_ZERO_COUNT : fsc;
 	}
 	if (--mVblRemain == 0) {
 		OnFrameSync();
 	}	
+
+	// 手動スワップ（frame control registerのSWP、SWV=1）はVBlankの開始で実行する。
+	// 垂直のずらしは、Frame syncと同じ 
+	mMemCtrl->onVblankStart(DPCTL, (s32)TIM_EBLANK(mVtim) - C62EMU_VIDEO_TOP_LINE);
+}
+//--------------------------------------------------------------------------------------------------
+// OnHblank
+// Desc		: 水平ブランクの開始 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Core::OnHblank()
+{
+	// 手動スワップ（SWV=0）は、メモリコントローラが次のHblankで実行する 
+	mMemCtrl->onHblank(
+		mReg->getReg(C6273_REG_DPCTL),
+		(s32)TIM_EBLANK(mVtim) - C62EMU_VIDEO_TOP_LINE);
 }
 //--------------------------------------------------------------------------------------------------
 // OnFrameSync
@@ -345,7 +378,8 @@ void Core::SendCommand(const u16 *words, u32 count)
 void Core::TestInit()
 {
 	// 表示制御。自動スワップ、BCM=01、FSC=1 
-	mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_BCM1 | C6273_DPCTL_ASWP | 1);
+	//mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_BCM1 | C6273_DPCTL_ASWP | 1);
+	mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_BCM1 | 1);
 
 	// タイミングのラッチをやり直す 
 	mHtim = mReg->getReg(C6273_REG_HTIM);
@@ -376,7 +410,26 @@ void Core::TestInit()
 }
 void Core::TestDraw()
 {
+	// TEフレームコントロール 
+	//const u16 frameControl[] = {0x9502, 0x000d};
+	//const u16 frameControl[] = {0x9502, 0x0009};
+	//const u16 frameControl[] = {0x9502, 0x000b};
+	//const u16 frameControl[] = {0x9502, 0x000f};
+	//SendCommand(frameControl, 2);
+
 	// Triangle list。[c,x,y,z] x3。色は12bitの白（I=8, C=1）
+#if 1
+	static u32 sFlip = 0;
+	sFlip ^= 1;
+	s16 a = sFlip ? 16384 : -16384;
+	const u16 tri[] = {
+		0x200d,
+		0x0801, 0,            (u16)a,  0,
+		0x0801, (u16)-16384, (u16)-a, 0,
+		0x0801, 16384,       (u16)-a, 0,
+	};
+	SendCommand(tri, 13);
+#else
 	const u16 tri[] = {
 		0x200d,
 		0x0801, 0,       16384,  0,
@@ -384,6 +437,7 @@ void Core::TestDraw()
 		0x0801, 16384,   (u16)-16384, 0,
 	};
 	SendCommand(tri, 13);
+#endif
 }
 #endif
 

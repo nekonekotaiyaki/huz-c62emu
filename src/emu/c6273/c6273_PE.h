@@ -14,6 +14,7 @@
 #include "interface/iclockreceiver.h"
 #include "interface/iaurrasterizer.h"
 #include "interface/ipebus.h"
+#include "interface/ipebusreceiver.h"
 #include "c6273_cmdproc.h"
 #include "c6273_pixelfifo.h"
 #include "c6273_PE_reg.h"
@@ -61,6 +62,7 @@ public:
 	// IPEBus
 	virtual u16 clearZ() override;
 	virtual u16 clearColor() override;
+	virtual u16 clearMask() override;
 	virtual u16 control() override;
 	virtual u16 icMask() override;
 	virtual void consumeClocks(u32 clocks) override;
@@ -89,11 +91,16 @@ public:
 	virtual void vertextest(s16 *vertices, u16 num) override { }
 	virtual void syncTE() override { }
 
+	inline void attachReceiver(IPEBusReceiver *r) {
+		mReceiver = r;
+	}
+
 private:
 	ICmdBus			*mBus;
 	IAurRasterizer	*mRasterizer;
 	CmdProcessor	*mCmdProcessor;
 	PixelFifo		*mPixelFifo;
+	IPEBusReceiver	*mReceiver;
 	PERegister		*mReg;
 	u32	mCycles;
 };

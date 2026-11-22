@@ -49,6 +49,7 @@ public:
 private:
 	void UpdateVblank();
 	void OnVblankStart();
+	void OnHblank();
 	void OnFrameSync();
 	u32 BlankStart();
 
