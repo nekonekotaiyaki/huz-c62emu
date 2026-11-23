@@ -90,21 +90,24 @@ s32 CmdOpA::exec(u16 word)
 s32 CmdOpA::Fillbuffer(u16 word)
 {
 	u32 length = (mHeader & 0xff) - 1;
-	if (mWordCounter < length) {
-		mWordBuffer[mWordCounter] = word;
-		mWordCounter++;
-		return (C62EMU_CMD_OP_STAT_CONTINUE);
+
+	// キャッシュ 
+	mWordBuffer[mWordCounter++] = word;
+
+	// 終了チェック 
+	if (mWordCounter >= length) {
+		if (mPE) {
+			u16 left = mWordBuffer[0];
+			u16 top = mWordBuffer[1];
+			u16 right = mWordBuffer[2];
+			u16 bottom = mWordBuffer[3];
+			u16 d = mWordBuffer[4];
+			u16 z = mWordBuffer[5];
+			mPE->fillbuffer(left, top, right, bottom, d, z);
+		}
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
 	}
-	if (mPE) {
-		u16 left = mWordBuffer[0];
-		u16 top = mWordBuffer[1];
-		u16 right = mWordBuffer[2];
-		u16 bottom = mWordBuffer[3];
-		u16 d = mWordBuffer[4];
-		u16 z = mWordBuffer[5];
-		mPE->fillbuffer(left, top, right, bottom, d, z);
-	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C62EMU_CMD_OP_STAT_CONTINUE);
 }
 //--------------------------------------------------------------------------------------------------
 // Vertextest
@@ -115,15 +118,18 @@ s32 CmdOpA::Fillbuffer(u16 word)
 s32 CmdOpA::Vertextest(u16 word)
 {
 	u32 length = (mHeader & 0xff) - 1;
-	if (mWordCounter < length) {
-		mWordBuffer[mWordCounter] = word;
-		mWordCounter++;
-		return (C62EMU_CMD_OP_STAT_CONTINUE);
+
+	// キャッシュ 
+	mWordBuffer[mWordCounter++] = word;
+
+	// 終了チェック 
+	if (mWordCounter >= length) {
+		if (mTE) {
+			mTE->vertextest((s16*)mWordBuffer, length);
+		}
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
 	}
-	if (mTE) {
-		mTE->vertextest((s16*)mWordBuffer, length);
-	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C62EMU_CMD_OP_STAT_CONTINUE);
 }
 //--------------------------------------------------------------------------------------------------
 // TEsync
@@ -148,15 +154,18 @@ s32 CmdOpA::TEsync()
 s32 CmdOpA::MatrixOp(u8 kind, u16 word)
 {
 	u32 length = (mHeader & 0xff) - 1;
-	if (mWordCounter < length) {
-		mWordBuffer[mWordCounter] = word;
-		mWordCounter++;
-		return (C62EMU_CMD_OP_STAT_CONTINUE);
+
+	// キャッシュ 
+	mWordBuffer[mWordCounter++] = word;
+
+	// 終了チェック 
+	if (mWordCounter >= length) {
+		if (mTE) {
+			mTE->matrixOp(kind, (s16*)mWordBuffer);
+		}
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
 	}
-	if (mTE) {
-		mTE->matrixOp(kind, (s16*)mWordBuffer);
-	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C62EMU_CMD_OP_STAT_CONTINUE);
 }
 //--------------------------------------------------------------------------------------------------
 // MatrixCopy

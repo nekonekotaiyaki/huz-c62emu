@@ -19,13 +19,14 @@ namespace c6273 {
 //			: ピクセルFIFO 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-PE::PE(ICmdBus *bus, CmdProcessor *cmdProcessor, IRasterizer *r, PixelFifo *pixelFifo)
+PE::PE(ICmdBus *bus, CmdProcessor *cmdProcessor, IAurRasterizer *r, PixelFifo *pixelFifo)
 {
 	// 破棄しちゃダメ 
 	mBus = bus;
 	mCmdProcessor = cmdProcessor;
 	mRasterizer = r;
 	mPixelFifo = pixelFifo;
+	mReceiver = nullptr;
 
 	// その他 
 	mReg = new PERegister();
@@ -64,17 +65,38 @@ void PE::reset()
 	mCycles = 0;
 }
 //--------------------------------------------------------------------------------------------------
+// process
+// Desc		: ピクセルFIFOの画素を、PEの処理速度で消費する
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void PE::process()
+{
+	// 貯まった時間で処理できる画素数 
+	u32 clocks = clocksPerPixel();
+	u32 pixels = mCycles / clocks;
+	u32 popped = mPixelFifo->pop(pixels);
+
+	// FIFOが空になった。仕事がなかった時間は貯めない 
+	if (popped < pixels) {
+		mCycles = 0;
+		return;
+	}
+	mCycles -= popped * clocks;
+}
+//--------------------------------------------------------------------------------------------------
 // onPacket
 // Desc		: パケット取得 
 // Param	: ワード 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void PE::onPacket(u16 data)
+s32 PE::onPacket(u16 data)
 {
 	s32 result = mCmdProcessor->fetch(data);
 	if (result < 0) {
 		mBus->onError();
 	}
+	return (result);
 }
 //--------------------------------------------------------------------------------------------------
 // clocksPerPixel
@@ -102,6 +124,85 @@ u32 PE::clocksPerPixel()
 	}
 	return (C6273_CLK_PIXEL_Z_OR_TEX);
 }
+//--------------------------------------------------------------------------------------------------
+// clearZ
+// Desc		: PE clear Z value registerを返す 
+// Param	: なし 
+// Return	: レジスタの値 
+//--------------------------------------------------------------------------------------------------
+u16 PE::clearZ()
+{
+	return (mReg->getReg(C6273_PE_REG_CLEAR_Z));
+}
+//--------------------------------------------------------------------------------------------------
+// clearColor
+// Desc		: PE clear color value registerを返す 
+// Param	: なし 
+// Return	: レジスタの値 
+//--------------------------------------------------------------------------------------------------
+u16 PE::clearColor()
+{
+	return (mReg->getReg(C6273_PE_REG_CLEAR_COLOR));
+}
+//--------------------------------------------------------------------------------------------------
+// clearMask
+// Desc		: PE clear color mask registerを返す 
+// Param	: なし 
+// Return	: レジスタの値 
+//--------------------------------------------------------------------------------------------------
+u16 PE::clearMask()
+{
+	return (mReg->getReg(C6273_PE_REG_CLEAR_MASK));
+}
+//--------------------------------------------------------------------------------------------------
+// control
+// Desc		: PE control registerを返す 
+// Param	: なし 
+// Return	: レジスタの値 
+//--------------------------------------------------------------------------------------------------
+u16 PE::control()
+{
+	return (mReg->getReg(C6273_PE_REG_CONTROL));
+}
+//--------------------------------------------------------------------------------------------------
+// icMask
+// Desc		: I-C mask registerを返す 
+// Param	: なし 
+// Return	: レジスタの値 
+//--------------------------------------------------------------------------------------------------
+u16 PE::icMask()
+{
+	return (mReg->getReg(C6273_PE_REG_IC_MASK));
+}
+//--------------------------------------------------------------------------------------------------
+// mask
+// Desc		: PE mask registerを返す 
+// Param	: なし 
+// Return	: レジスタの値 
+//--------------------------------------------------------------------------------------------------
+u16 PE::mask()
+{
+	return (mReg->getReg(C6273_PE_REG_MASK));
+}
+//--------------------------------------------------------------------------------------------------
+// target
+// Desc		: PE target registerを返す 
+// Param	: なし 
+// Return	: レジスタの値 
+//--------------------------------------------------------------------------------------------------
+u16 PE::target()
+{
+	return (mReg->getReg(C6273_PE_REG_TARGET));
+}// cosumeClocks
+// Desc		: PEの時間を使う  
+// Param	: クロック 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void PE::consumeClocks(u32 clocks)
+{
+	mCycles -= (s32)clocks;
+}
+
 //--------------------------------------------------------------------------------------------------
 // putImage
 // Desc		: 指定先にイメージを書き込む 
@@ -159,6 +260,13 @@ void PE::readReg(u8 option)
 void PE::writeReg(u8 option, u16 *data)
 {
 	mReg->setReg(option, data[0]);
+
+	// frame control registerは、バッファを持つメモリコントローラに知らせる。
+	// CAUTION: SWPを読み出したときに0へ戻るかは、マニュアルに記述がない。
+	//			ここでは書かれた値をそのまま保持する 
+	if ((option == C6273_PE_REG_FRAME_CONTROL) && mReceiver) {
+		mReceiver->onFrameControl(data[0]);
+	}
 }
 
 }	// c6273

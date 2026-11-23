@@ -14,10 +14,10 @@ class ICmdBusDevice : public IDevice {
 public:
 	ICmdBusDevice() { }
 	virtual ~ICmdBusDevice() { }
-	virtual void onPacket(u16 value) = 0;
+	virtual s32 onPacket(u16 value) = 0;
 };
 
 }	// c62emu
 
-#endif	// __C62EMU_ICMDBUS_H__
+#endif	// __C62EMU_ICMDBUS_DEVICE_H__
 

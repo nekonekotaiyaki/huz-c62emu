@@ -123,8 +123,8 @@ void Core::reset()
 	mReg->SET_SR_DISP(0);
 
 	// test
-	//mReg->setReg(C6261_REG_CR, 0x0301);
-	mReg->setReg(C6261_REG_CR, 0x0309);
+	mReg->setReg(C6261_REG_CR, 0x0301);		// 5MHz
+	//mReg->setReg(C6261_REG_CR, 0x0309);	// 7MHz
 	mReg->setReg(C6261_REG_PRI1, 0x0576);
 	mReg->setReg(C6261_REG_PRI2, 0x1234);
 
@@ -133,6 +133,7 @@ void Core::reset()
 		mPltt->write(i, ((i*0x11)<<8)|0x88);
 	}
 
+#if 0
 	// 70BG:16-31、70SP:32-47
 	mReg->setReg(C6261_REG_CPO1, 0x2010);
 	const u16 gp2_clut[16] = {
@@ -147,6 +148,31 @@ void Core::reset()
 		mPltt->write(16 + i, gp2_clut[i]);
 		mPltt->write(32 + i, sp_clut[i]);
 	}
+#else
+	// 73
+	mReg->setReg(C6261_REG_CPO1, 0x8000);
+	mPltt->write(0x101, 0xff88);
+	mPltt->write(0x102, 0x0088);
+
+#if 0
+	// I-Cカラーモードの輝度ランプ（C=1、I=1..7）。インデックス = I*64 + 1
+	mPltt->write(0x041, 0x2488);	// I=1
+	mPltt->write(0x081, 0x4988);	// I=2
+	mPltt->write(0x0c1, 0x6d88);	// I=3
+	mPltt->write(0x101, 0x9288);	// I=4（今は0xff88を上書き）
+	mPltt->write(0x141, 0xb688);	// I=5
+	mPltt->write(0x181, 0xdb88);	// I=6
+	mPltt->write(0x1c1, 0xff88);	// I=7
+	mPltt->write(0x102, 0x0088);	// 背景（I=4、C=2）。今のまま
+#else
+	for (u32 i = 0; i < 64; i++) {
+		u32 y = i * 255 / 63;
+		mPltt->write(i * 8 + 1, (u16)((y << 8) | 0x88));
+	}
+	mPltt->write(0x102, 0x0088);	// 背景（clear color 0x0802 = I=32, C=2 → 0x102）
+#endif
+
+#endif
 }
 //--------------------------------------------------------------------------------------------------
 // process

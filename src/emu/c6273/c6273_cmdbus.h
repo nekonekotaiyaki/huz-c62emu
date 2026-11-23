@@ -16,13 +16,19 @@
 #include "c6273_pixelfifo.h"
 #include "c6273_TE.h"
 #include "c6273_PE.h"
+#include "c6273_memctrl.h"
 
 namespace c62emu {
 namespace c6273 {
 
 class CmdBus : public IDevice, public ICmdBus, public IClockReceiver {
 public:
-	CmdBus(Register *r, CmdFifo *cmdFifo, PixelFifo *pixelFifo, IAurRasterizer *rasterizer);
+	CmdBus(
+		Register *r,
+		CmdFifo *cmdFifo,
+		PixelFifo *pixelFifo,
+		IAurRasterizer *rasterizer,
+		MemoryController *memCtrl);
 	virtual ~CmdBus();
 
 	// IDevice
@@ -42,14 +48,14 @@ private:
 	ICmdBusDevice *RouteDevice(u32 opcode, u32 option);
 	void DispatchWord(u16 word);
 	void HandleHeaderWord(u16 word);
+	void HandleTermination(u16 word);
 
 	enum class State {
 		Idle,	// 次のWORDをヘッダとして読む 
 		Body,	// 本体をキックし続ける 
-		Term,	// ターミネーションコードをチェックする 
+		Term,	// 終了コード 
 		Hung,	// コマンドバスパニック状態 
 	} mState;
-	u32	mBodyCount;
 	s32	mCycles;
 	Register		*mReg;
 	CmdFifo			*mCmdFifo;

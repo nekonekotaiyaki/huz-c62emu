@@ -5,6 +5,7 @@
 #include "c6273_TE.h"
 #include "c6273_reg.h"
 #include "c6273_timing.h"
+#include <stdio.h>
 
 namespace c62emu {
 namespace c6273 {
@@ -60,14 +61,15 @@ void TE::reset()
 // onPacket
 // Desc		: パケット取得 
 // Param	: ワード 
-// Return	: なし 
+// Return	: コマンドステータス 
 //--------------------------------------------------------------------------------------------------
-void TE::onPacket(u16 data)
+s32 TE::onPacket(u16 data)
 {
 	s32 result = mCmdProcessor->fetch(data);
 	if (result < 0) {
 		mBus->onError();
 	}
+	return (result);
 }
 //--------------------------------------------------------------------------------------------------
 // pushStrip
@@ -107,6 +109,7 @@ void TE::pushStripV(u16 *cmd, u8 index)
 	// 頂点をキャッシュする 
 	mStrip[0] = mStrip[1];
 	mStrip[1] = curr;
+	//printf("pushStripV\n");
 }
 void TE::pushStripVG(u16 *cmd, u8 index)
 {
@@ -145,6 +148,8 @@ void TE::pushTriangleV(u16 *cmd)
 	for (s32 i = 0; i < 3; i++) {
 		const u16 *p = &cmd[i * 4];
 		TransformV(&v[i], p);
+		//printf("[%d]:%x,%x,%x,%x <= %x,%x,%x\n",
+		//	i, v[i].x, v[i].y, v[i].z, v[i].rw, p[0], p[1], p[2]);
 	}
 
 	// ラスタライザに投げる 

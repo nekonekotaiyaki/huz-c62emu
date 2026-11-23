@@ -1,17 +1,111 @@
 // コンピュートシェーダー 
-// Aurora ラスタライザー・フラグメント 
+// Aurora ラスタライザー（ビデオ出力） 
+//
+// Frameのfrontを、VdcSelへ渡す256x240（Output）へ転送する。
+// 1回のDispatchで、RowFirst以上RowEnd未満のラスターだけを出力する。
+// frontの切り替わり（Hblankスワップ）のたびに、ラスターの区間ごとに呼ばれる。
+// バッファへの描画は AurFrameProcess.csh が行う。
+//
+// ビデオ出力の内容
+//   ・垂直のずらし（VTIMのEVB - VCEの表示開始ラスター）
+//   ・320x200モードの水平間引き（320 -> 256）と、物理アドレスの折り返しの解消
+//   ・12bit -> 9bit（I-Cモードは IC mask register で I と C をつなぐ。Indexモードは下位9bit）
+//   範囲外は0（透明）。
+//
+// 320x200モードのFrameの物理アドレス（マニュアル）
+//   x>255: x'=(x-256)+(y%4)*64, y'=y/4+200
+//
+// CAUTION: 12bitモード（IC mask=全ビット1）で、HuC6261へ何が出るかは不明。下位9bitにする。
+// TODO: I-Cモードの出力下位4bitが全部0のとき、HuC6261で透明になる（マニュアル）。未実装
+// TODO: Overlay LUT（ブロック図でVideooutの中にある。オーバーレイ面2bitをLUTで12bitに拡張）
+// TODO: Hidden clear中のVideo outは、読んだときにDisplay buffer[15..14]を、PE clear mask / clear colorに
+//       従ってクリアする（衝突判定のフラグ用。マニュアルAppendix B 注3）。衝突判定と一緒に入れる
+//
+// Hidden clear（マニュアルAppendix B）
+//   Hidden clear（HCE=1）のとき、Displayの画素が「未描画」（PVLD[0]=bit12が0）のものは、
+//   PE clear mask / clear colorで置き換えて出力する（その時点のレジスタの値。注2）。
+//   CAUTION: 未描画の画素の出力が、clear colorそのものになるかは、マニュアルに記述がない。
+//            「Video outがPVLDを操作することでクリア時間をゼロにする」とあることから、そう扱う。
+//            PVLDの2bitが何に対応するかも記述がない。ここでは、PE target registerのWBENと同じ並びで、
+//            PVLD[1]=Z、PVLD[0]=Display（AurFrameProcess.cshと同じ）とする
 //
 // Dispatch(1,256,1) numthreads(256,1,1)
 
-RWBuffer<uint> DBuff : register(u0);
-RWBuffer<uint> ZBuff : register(u1);
+RWBuffer<uint> Buff0	: register(u0);	// FrameBuff0 読むだけ。256x256
+RWBuffer<uint> Buff1	: register(u1);	// FrameBuff1 読むだけ。256x256
+RWBuffer<uint> Output	: register(u2);	// VdcSelへ渡す。256x240
 
+cbuffer Control : register(b0) {
+	uint	Front;		// frontのバッファ（0/1）
+	uint	RowFirst;	// 出力するラスターの先頭 
+	uint	RowEnd;		// 出力するラスターの終わり（含まない）
+	uint	PeControl;	// PE control register
+	uint	IcMask;		// PE I-C mask register
+	int		ShiftY;		// EVB - VCE表示開始ラスター。正で下へ	
+	uint	DpCtl;		// Display control register
+	uint	ClearColor;	// PE clear color value register
+	uint	ClearMask;	// PE clear mask register
+};
+
+// PE control register 
+#define	PE_CR_FLSHC			(1 << 0)	// Flash color
+#define	PE_CR_FLSHI			(1 << 1)	// Flash intensity
+#define	PE_CR_RFOG			(1 << 2)	// R-FOG 
+#define	PE_CR_FOG			(1 << 3)	// Fog mode
+#define	PE_CR_TLM			(1 << 4)	// Texture light mode
+#define	PE_CR_TLEN			(1 << 5)	// Texture light enable
+#define	PE_CR_DZD			(1 << 6)	// Dither disable
+#define	PE_CR_PES			(1 << 7)	// PE sync
+#define	PE_CR_OLEN			(1 << 8)	// Overlay enable
+#define	PE_CR_ZCAT			(1 << 9)	// Z Compare Always True
+#define	PE_CR_C12M			(1 << 10)	// Color 12bit mode
+#define	PE_CR_WDM			(1 << 11)	// Wide display mode
+#define	PE_CR_SDW			(1 << 12)	// Shadow mode
+#define	PE_CR_RSDW			(1 << 13)	// Reversed shadow
+#define	PE_CR_FWOZ			(1 << 14)	// Fog without Z
+#define	PE_CR_SSFT			(1 << 15)	// Shadow bit shift
+ 
+// Display control registerのHCE（Hidden Clear Enable）
+#define	DPCTL_HCE			(1 << 7)
+
+// Display bufferのPVLD（Pixel valid flag）。AurFrameProcess.cshと同じ割り当て 
+#define	PVLD_D				(1 << 12)	// PVLD[0]。Display bufferの画素が描かれた
+
+// エントリ 
 [numthreads(256, 1, 1)]
 void main(
 	uint3 GTid : SV_GroupThreadID,
 	uint3 GId  : SV_GroupID)
 {
-	uint pos = GId.y * 256 + GTid.x;
-	DBuff[pos] = (GTid.x + GId.y) & 0x1ff;
+	uint x = GTid.x;
+	uint y = GId.y;
+	if ((y < RowFirst) || (y >= RowEnd) || (y >= 240)) {
+		return;
+	}
+
+	bool Wide = (PeControl & PE_CR_WDM) != 0;
+	bool IndexMode = (PeControl & PE_CR_C12M) != 0;
+	uint pos = y * 256 + x;
+
+	int sy = (int)y - ShiftY;
+	uint sx = (x * (Wide ? 320 : 256)) >> 8;
+	uint o = 0;
+
+	if ((sy >= 0) && (sy < (Wide ? 200 : 240))) {
+
+		// アドレス計算 
+		uint at = (sx > 255) ? ((sy / 4 + 200) * 256 + (sx - 256) + (sy % 4) * 64) : (sy * 256 + sx);
+
+		uint pix = (Front == 0) ? Buff0[at] : Buff1[at];
+		if (((DpCtl & DPCTL_HCE) != 0) && ((pix & PVLD_D) == 0)) {
+			pix = (pix & ~ClearMask) | (ClearColor & ClearMask);
+		}
+		uint c = pix & 0xfff;
+		uint hole = ~IcMask & 0xfff;				// ic maskの0のビット（IとCの間）
+		uint low = (1u << firstbitlow(hole)) - 1;	// Cのビット
+		bool ic = (IndexMode == 0) && (hole != 0);
+		o = ic ? ((c & low) | ((c >> 3) & ~low & 0x1ff)) : (c & 0x1ff);
+	}
+	Output[pos] = o;
 }
 

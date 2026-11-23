@@ -36,21 +36,24 @@ CmdOp8::~CmdOp8()
 s32 CmdOp8::exec(u16 word)
 {
 	u32 length = (mHeader & 0xff) - 1;
-	if (mWordCounter < length) {
-		mWordBuffer[mWordCounter] = word;
-		mWordCounter++;
-		return (C62EMU_CMD_OP_STAT_CONTINUE);
-	}
-	if (mTE) {
-		u32 option = (word & 0x0f00) >> 8;
-		if (option == 0xf) {
-			mTE->writeRegAddr(mWordBuffer[0], mWordBuffer[1]);
+
+	// キャッシュ 
+	mWordBuffer[mWordCounter++] = word;
+
+	// 終了条件をチェック 
+	if (mWordCounter >= length) {
+		if (mTE) {
+			u32 option = (mHeader & 0x0f00) >> 8;
+			if (option == 0xf) {
+				mTE->writeRegAddr(mWordBuffer[0], mWordBuffer[1]);
+			}
+			else {
+				mTE->writeReg(option, mWordBuffer);
+			}
 		}
-		else {
-			mTE->writeReg(option, mWordBuffer);
-		}
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
 	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C62EMU_CMD_OP_STAT_CONTINUE);
 }
 
 }	// c6273

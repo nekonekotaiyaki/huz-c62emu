@@ -37,6 +37,12 @@ s32 CmdOp2::setHeader(u16 word)
 {
 	// mGroupCounterを初期化する 
 	CmdOp::setHeader(word);
+
+	// ヘッダの長さで続くか決める 
+	u32 length = (mHeader & 0xff) - 1;
+	if (length == 0) {
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
+	}
 	return (C62EMU_CMD_OP_STAT_CONTINUE);
 }
 //--------------------------------------------------------------------------------------------------
@@ -48,11 +54,11 @@ s32 CmdOp2::setHeader(u16 word)
 s32 CmdOp2::exec(u16 word)
 {
 	u32 length = (mHeader & 0xff) - 1;
-	if (mWordCounter++ < length) {
-		s32 result = Decode(word);
-		return (result);
+	s32 result = Decode(word);
+	if (++mWordCounter >= length) {
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
 	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (result);
 }
 //--------------------------------------------------------------------------------------------------
 // private

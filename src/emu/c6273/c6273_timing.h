@@ -75,6 +75,11 @@
 //--------------------------------------------------------------------------------------------------
 // [推測] Fill buffer。Z比較なしの書き込みと同じ速度と仮置き 
 #define	C6273_CLK_FILL_PIXEL		(C6273_CLK_PIXEL_NOZ)
+// [推測] Frame syncのバッファクリア（BCM=01）。物理バッファ全体（256x256）を、
+//        Fill bufferと同じ速度で塗る。ヒドゥンクリア（BCM=0、HCE=1）では、クリア動作そのものが
+//        ないので、この時間は発生しない（マニュアルAppendix B）。10万トライアングル/秒の測定は、
+//        ヒドゥンクリアを使っていたと推測する 
+#define	C6273_CLK_BUFFER_CLEAR		(256 * 256 * C6273_CLK_FILL_PIXEL)
 // [推測] Put image。書き込み1画素あたり 
 #define	C6273_CLK_PUTIMAGE_PIXEL	(C6273_CLK_PIXEL_NOZ)
 // [推測] Read pixel。読み出し1回。Z比較ありの画素と同じと仮置き 
