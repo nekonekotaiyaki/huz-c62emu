@@ -400,9 +400,14 @@ void Core::TestInit()
 	SendCommand(te_control, 2);
 #else
 	// TEコントロール。I-Cカラーモード、ライト有効 
-	const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN};
+	//const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN};
 	//const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN};
-	//const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH};
+	const u16 te_control[] = {
+		0x8602,
+		C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH | C6273_TE_CR_NNF
+		//C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH
+		//C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH | C6273_TE_CR_NNF | C6273_TE_CR_RJM
+	};
 	SendCommand(te_control, 2);
 #endif
 
@@ -458,7 +463,7 @@ void Core::TestDraw()
 	sFlip ^= 1;
 	s16 a = sFlip ? 16384 : -16384;
 
-#if 1
+#if 0
 	const u16 tri[] = {
 		0x200d,
 		0x0001, 0,            (u16)a,  0,
@@ -468,14 +473,33 @@ void Core::TestDraw()
 	SendCommand(tri, 13);
 #else
 
-#if 0
+#if 1
 
+#if 0
 	const u16 tri[] = {
 		0x2116,
 		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, 0x7fff,	// 正面向き
 		0x0fc1, (u16)-16384, (u16)-a, 0,  0x5a82, 0x0000, 0x5a82,	// 45度
 		0x0fc1, 16384,       (u16)-a, 0,  0x7fff, 0x0000, 0x0000,	// 横向き
 	};
+#else // 法線反転 
+
+#if 0
+	const u16 tri[] = {
+		0x2116,
+		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, (u16)-0x7fff,	// 正面の裏
+		0x0fc1, (u16)-16384, (u16)-a, 0,  (u16)-0x5a82, 0x0000, (u16)-0x5a82,	// 135度（裏）
+		0x0fc1, 16384,       (u16)-a, 0,  0x7fff, 0x0000, 0x0000,	// 横向き（Z=0）
+	};
+#else	// 線
+	const u16 tri[] = {
+		0x2116,
+		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, (u16)-0x7fff,	// 正面の裏
+		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, (u16)-0x7fff,	// 正面の裏
+		0x0fc1, 16384,       (u16)-a, 0,  0x7fff, 0x0000, 0x0000,	// 横向き（Z=0）
+	};
+#endif
+#endif
 	SendCommand(tri, 22);	
 #else
 	const u16 tri[] = {

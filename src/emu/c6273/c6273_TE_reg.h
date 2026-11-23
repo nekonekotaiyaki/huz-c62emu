@@ -82,10 +82,10 @@
 // TE control register
 #define C6273_TE_CR_RJM					(1 << 9)	// Reject mode
 #define C6273_TE_CR_MSH					(1 << 8)	// Mesh disable
-#define C6273_TE_CR_TEST0				(0 << 6)	// TE test
-#define C6273_TE_CR_TEST1				(1 << 6)	// TE test
-#define C6273_TE_CR_TEST2				(2 << 6)	// TE test
-#define C6273_TE_CR_TEST3				(3 << 6)	// TE test
+#define C6273_TE_CR_TTST0				(0 << 6)	// TE test (CAUTION: 0固定。0以外は設定しない)
+#define C6273_TE_CR_TTST1				(1 << 6)	// TE test (CAUTION: 使用禁止)
+#define C6273_TE_CR_TTST2				(2 << 6)	// TE test (CAUTION: 使用禁止)
+#define C6273_TE_CR_TTST3				(3 << 6)	// TE test (CAUTION: 使用禁止)
 #define C6273_TE_CR_LTEN				(1 << 5)	// Light Enable
 #define C6273_TE_CR_SPEN				(1 << 4)	// Specular Enable
 #define C6273_TE_CR_BCE					(1 << 2)	// Backface Cull Enable

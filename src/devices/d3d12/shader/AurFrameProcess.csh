@@ -160,6 +160,36 @@ bool MeshPass(uint teControl, uint meshPattern, int2 p)
 	return (((meshPattern >> bit) & 1) != 0);
 }
 
+// 縮退した三角形（RJM=1で頂点が重なったもの）の、直線または点の上の画素か。
+// 2頂点が重なっているときは残りの2点を結ぶ直線、3頂点が重なっているときは点（マニュアル 注3）。
+// CAUTION: 直線の画素の選び方は、マニュアルに記述がない。
+//          長いほうの軸に沿って1画素ずつ進み、もう一方の軸は四捨五入する 
+bool OnSegment(TRIANGLE tri, int2 p)
+{
+	int2 a = int2(tri.p[0].dx, tri.p[0].dy);
+	int2 b = int2(tri.p[1].dx, tri.p[1].dy);
+	if (all(a == b)) {
+		b = int2(tri.p[2].dx, tri.p[2].dy);
+	}
+	int2 d = b - a;
+	int2 q = p - a;
+	if ((d.x == 0) && (d.y == 0)) {
+		return (all(q == int2(0, 0)));
+	}
+	if (abs(d.x) >= abs(d.y)) {
+		if ((q.x < min(0, d.x)) || (q.x > max(0, d.x))) {
+			return (false);
+		}
+		float y = (float)d.y * (float)q.x / (float)d.x;
+		return (q.y == (int)floor(y + 0.5));
+	}
+	if ((q.y < min(0, d.y)) || (q.y > max(0, d.y))) {
+		return (false);
+	}
+	float x = (float)d.x * (float)q.y / (float)d.y;
+	return (q.x == (int)floor(x + 0.5));
+}
+
 // エントリ 
 [numthreads(256, 1, 1)]
 void main(
@@ -216,16 +246,31 @@ void main(
 			int e2 = Edge(int2(tri.p[2].dx, tri.p[2].dy), int2(tri.p[0].dx, tri.p[0].dy), p);
 			bool inside = ((e0 >= 0) && (e1 >= 0) && (e2 >= 0)) || ((e0 <= 0) && (e1 <= 0) && (e2 <= 0));
 			bool inBox = all(p >= int2(tri.minX, tri.minY)) && all(p <= int2(tri.maxX, tri.maxY));
-			if ((tri.area != 0) && inside && inBox && MeshPass(e.teControl, e.meshPattern, p)) {
-
-				// 画素のZ。頂点のZ（デバイス座標。TEでクリップ済みで0〜65535）を、辺の関数から求めた重みで
-				// 線形補間し、小数部は切り捨てる。
-				// 頂点0を基準にした差で計算するので、Zが同じ頂点の三角形はそのZになる。
-				// CAUTION: 画素ごとのZの補間方法は、マニュアルに記述がない 
+			// 画素のZと、色の補間の重み。
+			// 三角形の画素のZは、頂点のZ（デバイス座標。TEでクリップ済みで0〜65535）を、辺の関数から求めた
+			// 重みで線形補間し、小数部は切り捨てる。
+			// 頂点0を基準にした差で計算するので、Zが同じ頂点の三角形はそのZになる。
+			// CAUTION: 画素ごとのZの補間方法は、マニュアルに記述がない 
+			// 縮退した三角形（面積0。RJM=1で頂点が重なったもの）は、直線や点として描かれ、ZとIは
+			// 第1頂点の値になる（マニュアル 注3）。色の重みを頂点0だけにする。
+			// CAUTION: 「第1頂点」は、コマンドパケットで最初に入力された頂点だが、ストリップの偶数番目の
+			//          三角形は、TEが頂点を入れ替えて渡すので、入れ替えたあとの頂点0になる 
+			bool hit = false;
+			uint zs = (uint)tri.p[0].z;
+			if (tri.area != 0) {
+				hit = inside && inBox;
 				float sum = (float)(e0 + e1 + e2);
 				float dz1 = (float)(tri.p[1].z - tri.p[0].z);
 				float dz2 = (float)(tri.p[2].z - tri.p[0].z);
-				uint zs = (uint)((float)tri.p[0].z + ((float)e2 * dz1 + (float)e0 * dz2) / sum);
+				zs = (uint)((float)tri.p[0].z + ((float)e2 * dz1 + (float)e0 * dz2) / sum);
+			}
+			else {
+				hit = inBox && OnSegment(tri, p);
+				e0 = 0;
+				e1 = 1;
+				e2 = 0;
+			}
+			if (hit && MeshPass(e.teControl, e.meshPattern, p)) {
 
 				// Z比較（1.6.1）。Zd <= Zs ならZsの画素が手前で、等しいときも通る（後から描いたほうが残る）。
 				// ZCAT=1のときは比較せず、常に通す。
