@@ -89,3 +89,20 @@ emu → interface ← devices
 - 70(PC Engine/SGX VDC): 試験パターン(縦縞)を VCE まで通す作業中。VD バスの構成をこれから実機に合わせて作り直す。
 - 73(Aurora): ラスタライザ実装中。
 - 未確認の事項は、各所に `CAUTION` で残している。
+
+
+## Build (Windows / MSYS2 MinGW)
+
+MSYS2のMinGWシェルで、gcc / cmake / make を用意します（例はMINGW32。64bitなら mingw-w64-x86_64-*）。
+
+    pacman -S mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-make mingw-w64-i686-ninja
+    tools/rebuild.sh            # Debug
+    tools/rebuild.sh Release    # Release
+
+	詳細
+	tools/rebuild.sh -v（Debug で詳細）
+	tools/rebuild.sh Release -v
+
+DirectX 12を使うため、Windows専用です。
+Windows以外へ移植する場合は、`src/devices/d3d12/` を差し替えてください。
+
