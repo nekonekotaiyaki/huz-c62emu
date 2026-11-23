@@ -15,6 +15,7 @@
 #include "c6273_pixelfifo.h"
 #include "c6273_TE_reg.h"
 #include "c6273_TE_cop_mtx.h"
+#include "c6273_TE_cop_light.h"
 
 // CR
 #define C6273_TE_CR_RJM				(1 << 9)	// Reject mode
@@ -84,6 +85,8 @@ public:
 
 private:
 	void TransformV(IAurRasterizer::VERTEX *out, const u16 *p);
+	u16 LightFactor(const u16 *normal);
+	void PushStrip(const IAurRasterizer::VERTEX &curr, u8 index, bool facetColor);
 	u32 KickTriangle(const IAurRasterizer::VERTEX v[3]);
 
 	ICmdBus			*mBus;
@@ -91,7 +94,9 @@ private:
 	CmdProcessor	*mCmdProcessor;
 	PixelFifo		*mPixelFifo;
 	TERegister		*mReg;
+	TECopCore		*mCore;
 	TECopMtx		*mCop;
+	TECopLight		*mLight;
 
 	// トライアングルストリップのキャッシュ 
 	IAurRasterizer::VERTEX	mStrip[2];

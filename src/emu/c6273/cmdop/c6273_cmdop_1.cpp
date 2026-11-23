@@ -70,26 +70,56 @@ s32 CmdOp1::Decode(u16 word)
 	s32 result = C62EMU_CMD_OP_STAT_ERROR;
 	switch (option) {
 	case 0x0:	// 頂点カラー、法線なし 
-		result = Decode0(word);
+	case 0x1:	// 頂点カラー、頂点法線 
+	case 0x2:	// 面カラー、面法線 
+		result = DecodeVertex(option, word);
 		break;
 	}
 	return (result);
 }
 //--------------------------------------------------------------------------------------------------
-// Decode0
-// Desc		: 0x0=頂点カラー、法線なし 
-// Param	: コマンドワード 
+// VertexWords
+// Desc		: これから溜める頂点のワード数 
+// Param	: オプション 
+// Return	: ワード数 
+//--------------------------------------------------------------------------------------------------
+u32 CmdOp1::VertexWords(u8 option) const
+{
+	switch (option) {
+	case 0x0:	// [c,x,y,z]
+		return (4);
+	case 0x1:	// [c,x,y,z,nx,ny,nz]
+		return (7);
+	case 0x2:	// 最初の2頂点は[x,y,z]。3頂点目から[c,x,y,z,fnx,fny,fnz]（面の色と法線は三角形の最後の頂点に付く）
+		return ((mVertexIndex < 2) ? 3 : 7);
+	}
+	return (4);
+}
+//--------------------------------------------------------------------------------------------------
+// DecodeVertex
+// Desc		: 頂点を溜めて、1頂点分そろったらTEへ渡す 
+// Param	: オプション 
+//			: コマンドワード 
 // Return	: ステータス 
 //--------------------------------------------------------------------------------------------------
-s32 CmdOp1::Decode0(u16 word)
+s32 CmdOp1::DecodeVertex(u8 option, u16 word)
 {
 	// バッファリング 
 	mWordBuffer[mGroupCounter++] = word;
 
-	// [c,x,y,z]
-	// 3頂点溜まったらフラッシュ 
-	if (mGroupCounter == 4) {
-		mTE->pushStripV(mWordBuffer, mVertexIndex);
+	// 1頂点分溜まったらフラッシュ 
+	if (mGroupCounter == VertexWords(option)) {
+		switch (option) {
+		case 0x0:
+			mTE->pushStripV(mWordBuffer, (u8)mVertexIndex);
+			break;
+		case 0x1:
+			mTE->pushStripVG(mWordBuffer, (u8)mVertexIndex);
+			break;
+		case 0x2:
+			mTE->pushStripVF(mWordBuffer, (u8)mVertexIndex);
+			break;
+		}
 		mVertexIndex++;
 		mGroupCounter = 0;
 	}

@@ -14,7 +14,8 @@
 //
 // Dispatch(1,256,1) numthreads(256,1,1)
 
-// 頂点データ（C++のAurFrameProcess::TRIANGLE::POINTと同じ並び。cは下位16bit）
+// 頂点データ（C++のAurFrameProcess::TRIANGLE::POINTと同じ並び。
+// cは下位16bitが色、上位16bitがライトによる明るさの倍率（1.0.15）。LIGHT_NONEはライトなし）
 struct POINT {
 	int	dx;	
 	int	dy;
@@ -76,6 +77,9 @@ struct PE_PROCESS {
 // Display control registerのHCE（Hidden Clear Enable）
 #define	DPCTL_HCE			(1 << 7)
 
+// ライトなしの印（C62EMU_AUR_LIGHT_NONE）
+#define LIGHT_NONE			(0x8000)
+
 // TE control registerのICM
 #define	TE_CONTROL_ICM		(1 << 0)	// I-Cカラーモード
 
@@ -99,6 +103,17 @@ int Edge(int2 a, int2 b, int2 p)
 	return ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
 }
 
+// 頂点のI成分にライトの倍率を掛ける。ライトなしのときはそのまま 
+// CAUTION: 倍率を掛けたあとの丸めは、マニュアルに記述がない。
+//          倍率の最大が1.0.15の0x7fff（1.0未満）なので、四捨五入にして、全開のときにIが減らないようにする。
+uint LitI(uint i, uint light, uint iMax)
+{
+	if (light == LIGHT_NONE) {
+		return (i);
+	}
+	return (min((i * light + 0x4000) >> 15, iMax));
+}
+
 // 画素の色（12bit）。
 // 色は最後の頂点（3番目）のC成分と、補間したI成分から作る（3.5 注1,5,6）。
 // インデックスカラーモード（ICM=0）は、最後の頂点の色コードをそのまま全体に使う。
@@ -119,12 +134,12 @@ uint PixelColor(TRIANGLE tri, uint icMask, uint teControl, int e0, int e1, int e
 		return (last);
 	}
 	uint sh = firstbitlow(iMask);
-	int i0 = (int)((tri.p[0].c & iMask) >> sh);
-	int i1 = (int)((tri.p[1].c & iMask) >> sh);
-	int i2 = (int)((tri.p[2].c & iMask) >> sh);
+	uint iMax = iMask >> sh;
+	int i0 = (int)LitI((tri.p[0].c & iMask) >> sh, (tri.p[0].c >> 16) & 0xffff, iMax);
+	int i1 = (int)LitI((tri.p[1].c & iMask) >> sh, (tri.p[1].c >> 16) & 0xffff, iMax);
+	int i2 = (int)LitI((tri.p[2].c & iMask) >> sh, (tri.p[2].c >> 16) & 0xffff, iMax);
 	float sum = (float)(e0 + e1 + e2);
 	float iv = (float)i0 + ((float)e2 * (float)(i1 - i0) + (float)e0 * (float)(i2 - i0)) / sum;
-	uint iMax = iMask >> sh;
 	uint ip = min((uint)max(iv, 0.0f), iMax);
 	return ((last & cMask) | ((ip << sh) & iMask));
 }

@@ -33,7 +33,10 @@ TE::TE(
 
 	// その他 
 	mReg = new TERegister();
-	mCop = new TECopMtx(mReg);
+	// コア演算器はTEに1つ。行列演算とライト演算で共有する 
+	mCore = new TECopCore();
+	mCop = new TECopMtx(mReg, mCore);
+	mLight = new TECopLight(mReg, mCore);
 }
 //--------------------------------------------------------------------------------------------------
 // ~TE
@@ -45,6 +48,8 @@ TE::~TE()
 {
 	delete mReg;
 	delete mCop;
+	delete mLight;
+	delete mCore;
 }
 //--------------------------------------------------------------------------------------------------
 // reset
@@ -72,9 +77,10 @@ s32 TE::onPacket(u16 data)
 	return (result);
 }
 //--------------------------------------------------------------------------------------------------
-// pushStrip
-// Desc		: プリミティブキック （トライアングルストリップ）
-// Param	: 頂点リスト 
+// pushStripV
+// Desc		: プリミティブキック （トライアングルストリップ。頂点カラー、法線なし）
+// Param	: 頂点 [c,x,y,z]
+//			: 頂点の番号 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 void TE::pushStripV(u16 *cmd, u8 index) 
@@ -82,40 +88,44 @@ void TE::pushStripV(u16 *cmd, u8 index)
 	// [c,x,y,z]
 	IAurRasterizer::VERTEX curr;
 	TransformV(&curr, cmd);
-
-	if (index < 2) {
-		mStrip[index] = curr;
-		return;
-	}
-
-	// 三角形 = index - 2
-	// 偶数と奇数で回転方向が変わる 
-	// 偶数=(k,k+1,curr)
-	// 奇数=(k+1,k,curr)
-	IAurRasterizer::VERTEX tri[3];
-	if (((index - 2) & 1) == 0) {
-		tri[0] = mStrip[0];
-		tri[1] = mStrip[1];
-	}
-	else {
-		tri[0] = mStrip[1];
-		tri[1] = mStrip[0];
-	}
-	tri[2] = curr;
-
-	// ラスタライザに投げる 
-	KickTriangle(tri);
-
-	// 頂点をキャッシュする 
-	mStrip[0] = mStrip[1];
-	mStrip[1] = curr;
-	//printf("pushStripV\n");
+	PushStrip(curr, index, false);
 }
+//--------------------------------------------------------------------------------------------------
+// pushStripVG
+// Desc		: プリミティブキック （トライアングルストリップ。頂点カラー、頂点法線）
+// Param	: 頂点 [c,x,y,z,nx,ny,nz]
+//			: 頂点の番号 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushStripVG(u16 *cmd, u8 index)
 {
+	// [c,x,y,z,nx,ny,nz]
+	IAurRasterizer::VERTEX curr;
+	TransformV(&curr, cmd);
+	curr.I = LightFactor(&cmd[4]);
+	PushStrip(curr, index, false);
 }
+//--------------------------------------------------------------------------------------------------
+// pushStripVF
+// Desc		: プリミティブキック （トライアングルストリップ。面カラー、面法線）
+// Param	: 頂点の番号が0、1のとき [x,y,z]。2以降のとき [c,x,y,z,fnx,fny,fnz]
+//			: 頂点の番号 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushStripVF(u16 *cmd, u8 index)
 {
+	IAurRasterizer::VERTEX curr;
+	if (index < 2) {
+		// 最初の2頂点は座標だけ。色は、あとの頂点の面カラーが三角形全体に使われる 
+		const u16 w[4] = { 0, cmd[0], cmd[1], cmd[2] };
+		TransformV(&curr, w);
+	}
+	else {
+		// [c,x,y,z,fnx,fny,fnz]
+		TransformV(&curr, cmd);
+		curr.I = LightFactor(&cmd[4]);
+	}
+	PushStrip(curr, index, true);
 }
 void TE::pushStripT(u16 *cmd, u8 index)
 {
@@ -136,30 +146,63 @@ void TE::pushStripDF(u16 *cmd, u8 index)
 {
 }
 //--------------------------------------------------------------------------------------------------
-// pushTriangle
-// Desc		: プリミティブキック （トライアングルリスト）
-// Param	: 頂点リスト 
+// pushTriangleV
+// Desc		: プリミティブキック （トライアングルリスト。頂点カラー、法線なし）
+// Param	: 三角形 [c,x,y,z] x3
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 void TE::pushTriangleV(u16 *cmd)
 {
-	// [c,x,y,z] x3
 	IAurRasterizer::VERTEX v[3];
 	for (s32 i = 0; i < 3; i++) {
-		const u16 *p = &cmd[i * 4];
-		TransformV(&v[i], p);
-		//printf("[%d]:%x,%x,%x,%x <= %x,%x,%x\n",
-		//	i, v[i].x, v[i].y, v[i].z, v[i].rw, p[0], p[1], p[2]);
+		TransformV(&v[i], &cmd[i * 4]);
 	}
 
 	// ラスタライザに投げる 
 	KickTriangle(v);
 }
+//--------------------------------------------------------------------------------------------------
+// pushTriangleVG
+// Desc		: プリミティブキック （トライアングルリスト。頂点カラー、頂点法線）
+// Param	: 三角形 [c,x,y,z,nx,ny,nz] x3
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushTriangleVG(u16 *cmd)
 {
+	IAurRasterizer::VERTEX v[3];
+	for (s32 i = 0; i < 3; i++) {
+		TransformV(&v[i], &cmd[i * 7]);
+		v[i].I = LightFactor(&cmd[i * 7 + 4]);
+	}
+
+	// ラスタライザに投げる 
+	KickTriangle(v);
 }
+//--------------------------------------------------------------------------------------------------
+// pushTriangleVF
+// Desc		: プリミティブキック （トライアングルリスト。面カラー、面法線）
+// Param	: 三角形 [x,y,z][x,y,z][c][x,y,z][fnx,fny,fnz]
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushTriangleVF(u16 *cmd)
 {
+	// 面の色は、3頂点とも同じ 
+	const u16 facetColor = cmd[6];
+	const u16 w[3][4] = {
+		{ facetColor, cmd[0], cmd[1], cmd[2] },
+		{ facetColor, cmd[3], cmd[4], cmd[5] },
+		{ facetColor, cmd[7], cmd[8], cmd[9] },
+	};
+	// 面法線（cmd[10..12]）から求めた倍率を、3頂点に使う（フラットシェーディング）
+	const u16 light = LightFactor(&cmd[10]);
+	IAurRasterizer::VERTEX v[3];
+	for (s32 i = 0; i < 3; i++) {
+		TransformV(&v[i], w[i]);
+		v[i].I = light;
+	}
+
+	// ラスタライザに投げる 
+	KickTriangle(v);
 }
 void TE::pushTriangleT(u16 *cmd)
 {
@@ -324,6 +367,72 @@ void TE::syncTE()
 //--------------------------------------------------------------------------------------------------
 // private
 //--------------------------------------------------------------------------------------------------
+// LightFactor
+// Desc		: 法線から明るさの倍率を求める 
+// Param	: 法線 [x,y,z]（モデル座標系。1.0.15）
+// Return	: 倍率（1.0.15）。ライト計算を行わないときはC62EMU_AUR_LIGHT_NONE 
+//--------------------------------------------------------------------------------------------------
+u16 TE::LightFactor(const u16 *normal)
+{
+	// ライト計算は、I-Cカラーモードで、LTEN=1のときだけ行う 
+	const u16 mask = C6273_TE_CR_LTEN | C6273_TE_CR_ICM;
+	u16 cr = mReg->readControl();
+	if ((cr & mask) != mask) {
+		return (C62EMU_AUR_LIGHT_NONE);
+	}
+
+	// ノーマルマトリクスで、ビュー座標系へ 
+	VEC3 n = { (s16)normal[0], (s16)normal[1], (s16)normal[2] };
+	VEC3 nv;
+	mCop->transformNormal(nv, n);
+	return (mLight->lighting(nv, (cr & C6273_TE_CR_SPEN) != 0));
+}
+//--------------------------------------------------------------------------------------------------
+// PushStrip
+// Desc		: ストリップの頂点を1つ受け取り、三角形ができたらラスタライザに投げる 
+// Param	: 変換済みの頂点 
+//			: 頂点の番号 
+//			: 真=面カラー（最後の頂点の色を三角形の3頂点に使う）
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void TE::PushStrip(const IAurRasterizer::VERTEX &curr, u8 index, bool facetColor)
+{
+	if (index < 2) {
+		mStrip[index] = curr;
+		return;
+	}
+
+	// 三角形 = index - 2
+	// 偶数と奇数で回転方向が変わる 
+	// 偶数=(k,k+1,curr)
+	// 奇数=(k+1,k,curr)
+	IAurRasterizer::VERTEX tri[3];
+	if (((index - 2) & 1) == 0) {
+		tri[0] = mStrip[0];
+		tri[1] = mStrip[1];
+	}
+	else {
+		tri[0] = mStrip[1];
+		tri[1] = mStrip[0];
+	}
+	tri[2] = curr;
+
+	// 面カラーと面法線は、三角形の最後の頂点に付いている 
+	if (facetColor) {
+		tri[0].C = curr.C;
+		tri[1].C = curr.C;
+		tri[0].I = curr.I;
+		tri[1].I = curr.I;
+	}
+
+	// ラスタライザに投げる 
+	KickTriangle(tri);
+
+	// 頂点をキャッシュする 
+	mStrip[0] = mStrip[1];
+	mStrip[1] = curr;
+}
+//--------------------------------------------------------------------------------------------------
 // TransformV
 // Desc		: プリミティブVの座標変換 
 // Param	: 出力先 
@@ -347,7 +456,7 @@ void TE::TransformV(IAurRasterizer::VERTEX *out, const u16 *p)
 	out->rw = xyzw[3];	// 1/w (0ならリジェクト） 
 	out->u = 0;
 	out->v = 0;
-	out->I = 0;		// ライトなし 
+	out->I = C62EMU_AUR_LIGHT_NONE;	// ライトなし 
 	out->C = p[0];	// 頂点カラー 
 }
 //--------------------------------------------------------------------------------------------------

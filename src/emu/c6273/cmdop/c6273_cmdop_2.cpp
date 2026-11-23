@@ -74,31 +74,60 @@ s32 CmdOp2::Decode(u16 word)
 	s32 result = C62EMU_CMD_OP_STAT_ERROR;
 	switch (option) {
 	case 0x0:	// 頂点カラー、法線なし 
-		result = Decode0(word);
+	case 0x1:	// 頂点カラー、頂点法線 
+	case 0x2:	// 面カラー、面法線 
+		result = DecodeTriangle(option, word);
 		break;
 	}
 	return (result);
 }
 //--------------------------------------------------------------------------------------------------
-// Decode0
-// Desc		: 0x0=頂点カラー、法線なし 
-// Param	: コマンドワード 
+// TriangleWords
+// Desc		: 三角形1つのワード数 
+// Param	: オプション 
+// Return	: ワード数 
+//--------------------------------------------------------------------------------------------------
+u32 CmdOp2::TriangleWords(u8 option) const
+{
+	switch (option) {
+	case 0x0:	// [c,x,y,z] x3
+		return (4 * 3);
+	case 0x1:	// [c,x,y,z,nx,ny,nz] x3
+		return (7 * 3);
+	case 0x2:	// [x,y,z][x,y,z][c][x,y,z][fnx,fny,fnz]（面の色と法線は最後の頂点に付く）
+		return (3 + 3 + 1 + 3 + 3);
+	}
+	return (4 * 3);
+}
+//--------------------------------------------------------------------------------------------------
+// DecodeTriangle
+// Desc		: 三角形を溜めて、1つ分そろったらTEへ渡す 
+// Param	: オプション 
+//			: コマンドワード 
 // Return	: ステータス 
 //--------------------------------------------------------------------------------------------------
-s32 CmdOp2::Decode0(u16 word)
+s32 CmdOp2::DecodeTriangle(u8 option, u16 word)
 {
 	// バッファリング 
 	mWordBuffer[mGroupCounter++] = word;
 
-	// [c,x,y,z][c,x,y,z][c,x,y,z]
-	// 3頂点溜まったらフラッシュ 
-	if (mGroupCounter == (4*3)) {
-		mTE->pushTriangleV(mWordBuffer);
+	// 三角形1つ分溜まったらフラッシュ 
+	if (mGroupCounter == TriangleWords(option)) {
+		switch (option) {
+		case 0x0:
+			mTE->pushTriangleV(mWordBuffer);
+			break;
+		case 0x1:
+			mTE->pushTriangleVG(mWordBuffer);
+			break;
+		case 0x2:
+			mTE->pushTriangleVF(mWordBuffer);
+			break;
+		}
 		mGroupCounter = 0;
 	}
 	return (C62EMU_CMD_OP_STAT_CONTINUE);
 }
-
 
 }	// c6273
 }	// c62emu

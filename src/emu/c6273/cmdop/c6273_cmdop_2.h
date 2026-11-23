@@ -23,7 +23,8 @@ public:
 
 private:
 	s32 Decode(u16 word);
-	s32 Decode0(u16 word);
+	s32 DecodeTriangle(u8 option, u16 word);
+	u32 TriangleWords(u8 option) const;
 
 	ICmdDispatcher	*mTE;
 	u16	mWordBuffer[256];

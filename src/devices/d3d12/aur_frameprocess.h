@@ -46,7 +46,7 @@ public:
 			s32 dx, dy;	// デバイス座標 
 			s32 z;
 			u16 c;
-			u16 padding;
+			u16 light;	// ライトによる明るさの倍率（1.0.15）。C62EMU_AUR_LIGHT_NONEはライトなし
 		} p[3];
 		s32 minX, minY;	// バウンディングボックス（クリップ後） 
 		s32 maxX, maxY;

@@ -545,6 +545,7 @@ bool AurRasterizer::SetupTriangle(
 			out->p[i].dy = ScaleFrac(st[2], v[i].y) + st[3];
 			out->p[i].z = 2 * v[i].z + 65535;
 			out->p[i].c = v[i].C;
+			out->p[i].light = v[i].I;
 		}
 
 		// リジェクト2: デバイス座標系の論理領域外 

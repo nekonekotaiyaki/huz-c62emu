@@ -21,7 +21,7 @@ typedef s16	MTX4x4[4][4];
 // MtxOp、MtxCopyのみ 
 class TECopMtx {
 public:
-	TECopMtx(TERegister *r);
+	TECopMtx(TERegister *r, TECopCore *core);
 	virtual ~TECopMtx();
 	
 	// コマンド公開用 
@@ -31,6 +31,9 @@ public:
 	// TE内部用（コマンド非公開）
 	// Mtx4x4 x VEC4 を行う 
 	void transformVertex(VEC4 out, const VEC3 in);
+
+	// Normal Matrix(3x3) x VEC3 を行う（結果は1.0.15）
+	void transformNormal(VEC3 out, const VEC3 in);
 
 private:
 	void MatrixOp4x4(const s16 *cmdWords, bool is187);
