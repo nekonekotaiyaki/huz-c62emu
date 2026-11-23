@@ -400,8 +400,9 @@ void Core::TestInit()
 	SendCommand(te_control, 2);
 #else
 	// TEコントロール。I-Cカラーモード、ライト有効 
-	//const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN};
-	const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN};
+	const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN};
+	//const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN};
+	//const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH};
 	SendCommand(te_control, 2);
 #endif
 
@@ -417,6 +418,10 @@ void Core::TestInit()
 	//const u16 coef[] = {0x8406, 0x1000, 0x6000, 0, 0, 0};
 	const u16 coef[] = {0x8406, 0x1000, 0x4000, 0, 0x3000, 0};
 	SendCommand(coef, 6);
+
+	// すべて描く
+	const u16 mesh[] = {0x8902, 0xa5a5};
+	SendCommand(mesh, 2);	
 
 	// PEコントロール 
 	//const u16 pe_control[] = {0x9302, 0};

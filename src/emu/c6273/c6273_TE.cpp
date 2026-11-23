@@ -480,7 +480,8 @@ u32 TE::KickTriangle(const IAurRasterizer::VERTEX *v)
 		(s16)mReg->getReg(C6273_TEADDR_WINTRANS_Y),
 	};
 	u16 cr = mReg->getReg(C6273_TEADDR_CTRLREG);
-	u32 pixels = mRasterizer->drawTriangle(v, clip, st, cr);
+	u16 meshPattern = mReg->readMeshPattern();
+	u32 pixels = mRasterizer->drawTriangle(v, clip, st, cr, meshPattern);
 
 	// 段1: ラスタライザは1フラグメント/クロックでピクセルFIFOへ出力する。
 	mBus->onCost(pixels * C6273_CLK_RASTER_PIXEL);

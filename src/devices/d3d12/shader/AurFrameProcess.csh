@@ -34,11 +34,11 @@ struct TRIANGLE {
 	uint	pixels;
 };
 
-// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。112バイト）
+// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。116バイト）
 //   kind=0 三角形。maskはPE mask register、peTargetはPE target register、
 //          peControlはPE control register、clearZはPE clear Z value register、
 //          dpctlはDisplay control register、icMaskはPE I-C mask register、
-//          teControlはTE control register（いずれも積んだ時点の値）
+//          teControlはTE control register、meshPatternはTE mesh pattern register（いずれも積んだ時点の値）
 //   kind=1 クリア。maskはPE clear mask register、clearColorはPE clear color value register（16bit）、
 //          clearZはPE clear Z value register
 //   kind=2 PVLD（ピクセルバリッドフラグ）を全画素「未描画」にする（Hidden clear）
@@ -52,6 +52,7 @@ struct PE_PROCESS {
 	uint		dpctl;
 	uint		icMask;
 	uint		teControl;
+	uint		meshPattern;
 	uint		clearColor;
 	uint		clearZ;
 	TRIANGLE	tri;
@@ -80,8 +81,9 @@ struct PE_PROCESS {
 // ライトなしの印（C62EMU_AUR_LIGHT_NONE）
 #define LIGHT_NONE			(0x8000)
 
-// TE control registerのICM
+// TE control registerのICM、MSH
 #define	TE_CONTROL_ICM		(1 << 0)	// I-Cカラーモード
+#define	TE_CONTROL_MSH		(1 << 8)	// メッシュ禁止
 
 // PE control registerのZCAT
 #define	PE_CONTROL_ZCAT		(1 << 9)	// Z比較を常に真にする
@@ -144,6 +146,20 @@ uint PixelColor(TRIANGLE tri, uint icMask, uint teControl, int e0, int e1, int e
 	return ((last & cMask) | ((ip << sh) & iMask));
 }
 
+// メッシュ描画。画素が、メッシュのパターンで描く位置かどうか 
+// x、yの下位2bitで、パターンの1bitを選ぶ（bit = y*4 + x）。1のビットだけ描く。
+// MSH=1のときは、メッシュ描画は行わない（常に描く）。
+// CAUTION: 320x200モードのx、yが、画素のどのアドレスの下位2bitなのかは、マニュアルに記述がない。
+//          論理座標（描画の座標）の下位2bitを使う 
+bool MeshPass(uint teControl, uint meshPattern, int2 p)
+{
+	if ((teControl & TE_CONTROL_MSH) != 0) {
+		return (true);
+	}
+	uint bit = ((uint)(p.y & 3) << 2) | (uint)(p.x & 3);
+	return (((meshPattern >> bit) & 1) != 0);
+}
+
 // エントリ 
 [numthreads(256, 1, 1)]
 void main(
@@ -200,7 +216,7 @@ void main(
 			int e2 = Edge(int2(tri.p[2].dx, tri.p[2].dy), int2(tri.p[0].dx, tri.p[0].dy), p);
 			bool inside = ((e0 >= 0) && (e1 >= 0) && (e2 >= 0)) || ((e0 <= 0) && (e1 <= 0) && (e2 <= 0));
 			bool inBox = all(p >= int2(tri.minX, tri.minY)) && all(p <= int2(tri.maxX, tri.maxY));
-			if ((tri.area != 0) && inside && inBox) {
+			if ((tri.area != 0) && inside && inBox && MeshPass(e.teControl, e.meshPattern, p)) {
 
 				// 画素のZ。頂点のZ（デバイス座標。TEでクリップ済みで0〜65535）を、辺の関数から求めた重みで
 				// 線形補間し、小数部は切り捨てる。

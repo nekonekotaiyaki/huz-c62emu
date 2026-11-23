@@ -276,10 +276,11 @@ s32 AurRasterizer::readBack(u32 *out)
 //			: window clip register x4
 //			: window scale registger x4 
 //			: TE control register
+//			: TE mesh pattern register
 // Return	: 描画される画素数の見積もり。リジェクトなら0
 //--------------------------------------------------------------------------------------------------
 u32 AurRasterizer::drawTriangle(
-	const IAurRasterizer::VERTEX v[3], const s16 *clip, const s16 *st, u16 cr)
+	const IAurRasterizer::VERTEX v[3], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern)
 {
 	TRIANGLE tri;
 	if (!SetupTriangle(&tri, v, clip, st, cr)) {
@@ -301,7 +302,8 @@ u32 AurRasterizer::drawTriangle(
 		mPE->clearZ(),
 		mFrameReg.dpctl,
 		mPE->icMask(),
-		cr);
+		cr,
+		meshPattern);
 	if (!result) {
 		mDropped++;
 	}
