@@ -294,7 +294,14 @@ u32 AurRasterizer::drawTriangle(
 	// キューが満杯なら捨てる（ビデオ転送されないまま溜まった場合）。
 	// 画素数の見積もりはTEの時間計算に使われるので、そのまま返す 
 	bool result = mFrame->pushTriangle(
-		&tri, mPE->mask(), mPE->target(), mPE->control(), mPE->clearZ(), mFrameReg.dpctl);
+		&tri,
+		mPE->mask(),
+		mPE->target(),
+		mPE->control(),
+		mPE->clearZ(),
+		mFrameReg.dpctl,
+		mPE->icMask(),
+		cr);
 	if (!result) {
 		mDropped++;
 	}

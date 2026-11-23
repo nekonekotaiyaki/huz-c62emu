@@ -104,11 +104,20 @@ s32 AurFrameProcess::shutdown()
 //			: PE control register（ZCAT：Z比較を常に真にする）
 //			: PE clear Z value register（Hidden clearの、未描画の画素とのZ比較に使う）
 //			: Display control register（HCE：Hidden clear）
+//			: PE I-C mask register（色のIとCの境界）
+//			: TE control register（ICM：I-Cカラーモード）
 // Return	: 真=積んだ 
 //			: 偽=キューが満杯で捨てた 
 //--------------------------------------------------------------------------------------------------
 bool AurFrameProcess::pushTriangle(
-	const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl, u16 peClearZ, u16 dpctl)
+	const TRIANGLE *tri,
+	u16 peMask,
+	u16 peTarget,
+	u16 peControl,
+	u16 peClearZ,
+	u16 dpctl,
+	u16 icMask,
+	u16 teControl)
 {
 	// クリアのために、少し空けておく 
 	if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
@@ -122,6 +131,8 @@ bool AurFrameProcess::pushTriangle(
 	process.peTarget = peTarget;
 	process.peControl = peControl;
 	process.dpctl = dpctl;
+	process.icMask = icMask;
+	process.teControl = teControl;
 	process.clearZ = peClearZ;
 	process.tri = *tri;
 	mQueue.push_back(process);

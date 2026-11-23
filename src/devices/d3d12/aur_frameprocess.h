@@ -63,6 +63,8 @@ public:
 		u32	peTarget;		// TRIANGLEのとき。PE target register（積んだ時点の値）
 		u32	peControl;		// TRIANGLEのとき。PE control register（積んだ時点の値）
 		u32	dpctl;			// TRIANGLEのとき。Display control register（積んだ時点の値）
+		u32	icMask;			// TRIANGLEのとき。PE I-C mask register（積んだ時点の値）
+		u32	teControl;		// TRIANGLEのとき。TE control register（積んだ時点の値）
 		u32	clearColor;		// CLEARのとき。PE clear color value register（16bit）
 		u32	clearZ;			// TRIANGLE（Hidden clear中のZ比較）とCLEAR。PE clear Z value register（16bit）
 		TRIANGLE	tri;	// TRIANGLEのとき 
@@ -75,7 +77,8 @@ public:
 	s32 shutdown();
 
 	// 処理を積む 
-	bool pushTriangle(const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl, u16 peClearZ, u16 dpctl);
+	bool pushTriangle(
+		const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl, u16 peClearZ, u16 dpctl, u16 icMask, u16 teControl);
 	void swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden);
 
 	// 積んだ処理をGPUへ送る。draw()の前に1回呼ぶ 

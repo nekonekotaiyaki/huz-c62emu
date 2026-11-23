@@ -9,10 +9,7 @@
 //   x>255: x'=(x-256)+(y%4)*64, y'=y/4+200
 //   描画は、物理1ピクセルを1スレッドとし、論理座標へ逆変換して判定する。
 //
-// TODO: 描画の色は頂点0の12bitをそのまま塗る（フラット）。
-//       マニュアルでは、C成分はプリミティブの最後の頂点の色コードを全体に使い、
-//       I（明度）は頂点のIを補間する（I-Cカラーモード時）。頂点の選び方とIの補間は、
-//       法線付きプリミティブ（VG/VF）の実装時に直す。
+// TODO: 色のI成分は、ライトなしの頂点色のIを補間する。ライト計算の結果（VG/VF）は未実装
 // TODO: 面積0（RJM=1）の線・点描画
 //
 // Dispatch(1,256,1) numthreads(256,1,1)
@@ -36,10 +33,11 @@ struct TRIANGLE {
 	uint	pixels;
 };
 
-// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。104バイト）
+// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。112バイト）
 //   kind=0 三角形。maskはPE mask register、peTargetはPE target register、
 //          peControlはPE control register、clearZはPE clear Z value register、
-//          dpctlはDisplay control register（積んだ時点の値）
+//          dpctlはDisplay control register、icMaskはPE I-C mask register、
+//          teControlはTE control register（いずれも積んだ時点の値）
 //   kind=1 クリア。maskはPE clear mask register、clearColorはPE clear color value register（16bit）、
 //          clearZはPE clear Z value register
 //   kind=2 PVLD（ピクセルバリッドフラグ）を全画素「未描画」にする（Hidden clear）
@@ -51,6 +49,8 @@ struct PE_PROCESS {
 	uint		peTarget;
 	uint		peControl;
 	uint		dpctl;
+	uint		icMask;
+	uint		teControl;
 	uint		clearColor;
 	uint		clearZ;
 	TRIANGLE	tri;
@@ -76,6 +76,9 @@ struct PE_PROCESS {
 // Display control registerのHCE（Hidden Clear Enable）
 #define	DPCTL_HCE			(1 << 7)
 
+// TE control registerのICM
+#define	TE_CONTROL_ICM		(1 << 0)	// I-Cカラーモード
+
 // PE control registerのZCAT
 #define	PE_CONTROL_ZCAT		(1 << 9)	// Z比較を常に真にする
 
@@ -94,6 +97,36 @@ cbuffer Control : register(b0) {
 int Edge(int2 a, int2 b, int2 p)
 {
 	return ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
+}
+
+// 画素の色（12bit）。
+// 色は最後の頂点（3番目）のC成分と、補間したI成分から作る（3.5 注1,5,6）。
+// インデックスカラーモード（ICM=0）は、最後の頂点の色コードをそのまま全体に使う。
+// I-Cカラーモードは、PE I-C mask registerの0のビットがIとCの間にあり、その下がC、上がI。
+// ライトなしのとき、頂点の12bitのうちIの部分がそのまま補間される。
+// CAUTION: Iの補間の方法（重み、端数の扱い）は、マニュアルに記述がない。
+//          Zと同じ重みで線形補間し、小数部は切り捨てる 
+uint PixelColor(TRIANGLE tri, uint icMask, uint teControl, int e0, int e1, int e2)
+{
+	uint last = tri.p[2].c & 0xfff;
+	uint hole = ~icMask & 0xfff;
+	if (((teControl & TE_CONTROL_ICM) == 0) || (hole == 0)) {
+		return (last);
+	}
+	uint cMask = (1u << firstbitlow(hole)) - 1;
+	uint iMask = icMask & 0xfff & ~cMask;
+	if (iMask == 0) {
+		return (last);
+	}
+	uint sh = firstbitlow(iMask);
+	int i0 = (int)((tri.p[0].c & iMask) >> sh);
+	int i1 = (int)((tri.p[1].c & iMask) >> sh);
+	int i2 = (int)((tri.p[2].c & iMask) >> sh);
+	float sum = (float)(e0 + e1 + e2);
+	float iv = (float)i0 + ((float)e2 * (float)(i1 - i0) + (float)e0 * (float)(i2 - i0)) / sum;
+	uint iMax = iMask >> sh;
+	uint ip = min((uint)max(iv, 0.0f), iMax);
+	return ((last & cMask) | ((ip << sh) & iMask));
 }
 
 // エントリ 
@@ -186,7 +219,7 @@ void main(
 					uint wval = 0;
 					if ((e.peTarget & PE_TARGET_WBEN_D) != 0) {
 						wbits |= 0xdfff;
-						wval |= 0xd000 | (tri.p[0].c & 0xfff);
+						wval |= 0xd000 | PixelColor(tri, e.icMask, e.teControl, e0, e1, e2);
 					}
 					if ((e.peTarget & PE_TARGET_WBEN_Z) != 0) {
 						wbits |= PVLD_Z;

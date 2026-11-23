@@ -79,6 +79,20 @@
 // with addressでは書き込み不可（Read TE registerでのみ読み出し可）
 #define C6273_TEADDR_CTRLREG			(255)
 
+// TE control register
+#define C6273_TE_CR_RJM					(1 << 9)	// Reject mode
+#define C6273_TE_CR_MSH					(1 << 8)	// Mesh disable
+#define C6273_TE_CR_TEST0				(0 << 6)	// TE test
+#define C6273_TE_CR_TEST1				(1 << 6)	// TE test
+#define C6273_TE_CR_TEST2				(2 << 6)	// TE test
+#define C6273_TE_CR_TEST3				(3 << 6)	// TE test
+#define C6273_TE_CR_LTEN				(1 << 5)	// Light Enable
+#define C6273_TE_CR_SPEN				(1 << 4)	// Specular Enable
+#define C6273_TE_CR_BCE					(1 << 2)	// Backface Cull Enable
+#define C6273_TE_CR_BDE					(1 << 1)	// Backface Draw Enable
+#define C6273_TE_CR_NNF					(1 << 1)	// Negative Normal Flip
+#define C6273_TE_CR_ICM					(1 << 0)	// I-C Mode 
+
 namespace c62emu {
 namespace c6273 {
 

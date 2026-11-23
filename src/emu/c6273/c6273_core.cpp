@@ -395,12 +395,20 @@ void Core::TestInit()
 	SendCommand(clip, 5);
 
 	// TEコントロール。BCE、RJMとも0 
-	const u16 control[] = {0x8602, 0};
-	SendCommand(control, 2);
+	const u16 te_control[] = {0x8602, C6273_TE_CR_ICM};
+	SendCommand(te_control, 2);
+
+	// PEコントロール 
+	//const u16 pe_control[] = {0x9302, 0};
+	//SendCommand(pe_control, 2);
 
 	// PEクリアカラー 
 	const u16 clearColor[] = {0x9602, 0x0802};
 	SendCommand(clearColor, 2);
+
+	// PE IC mask
+	const u16 icMask[] = {0x9702, 0x0fc7};
+	SendCommand(icMask, 2);
 
 	// オブジェクト行列。1.8.7の単位行列 
 	u16 mtx[1 + 16] = {0x8011};
@@ -425,9 +433,9 @@ void Core::TestDraw()
 	s16 a = sFlip ? 16384 : -16384;
 	const u16 tri[] = {
 		0x200d,
-		0x0801, 0,            (u16)a,  0,
+		0x0001, 0,            (u16)a,  0,
 		0x0801, (u16)-16384, (u16)-a, 0,
-		0x0801, 16384,       (u16)-a, 0,
+		0x0fc1, 16384,       (u16)-a, 0,
 	};
 	SendCommand(tri, 13);
 #else
