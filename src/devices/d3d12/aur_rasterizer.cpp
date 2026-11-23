@@ -96,6 +96,9 @@ AurRasterizer::AurRasterizer(GraphicsContext *gfxContext)
 	for (s32 i = 0; i < AUR_VCE_VERTICAL_RESO; i++) {
 		mRaster[i].front = 1;
 		mRaster[i].pos = 0;
+		mRaster[i].dpctl = 0;
+		mRaster[i].clearColor = 0;
+		mRaster[i].clearMask = 0xffff;
 	}
 }
 //--------------------------------------------------------------------------------------------------
@@ -205,9 +208,13 @@ s32 AurRasterizer::dispatch()
 	u32 done = 0;
 	u32 y = 0;
 	while (y < AUR_VCE_VERTICAL_RESO) {
-		u32 front = mRaster[y].front;
+		const RASTER *r = &mRaster[y];
 		u32 end = y + 1;
-		while ((end < AUR_VCE_VERTICAL_RESO) && (mRaster[end].front == front)) {
+		while ((end < AUR_VCE_VERTICAL_RESO)
+			&& (mRaster[end].front == r->front)
+			&& (mRaster[end].dpctl == r->dpctl)
+			&& (mRaster[end].clearColor == r->clearColor)
+			&& (mRaster[end].clearMask == r->clearMask)) {
 			end++;
 		}
 
@@ -222,7 +229,7 @@ s32 AurRasterizer::dispatch()
 		}
 
 		// 区間のビデオ出力 
-		result = TransferLines(front, y, end);
+		result = TransferLines(r, y, end);
 		if (result < 0) {
 			return (-1);
 		}
@@ -243,8 +250,7 @@ s32 AurRasterizer::dispatch()
 
 	// 次の画面のラスターは、いまのfrontで始まる。latchRaster()で上書きされる 
 	for (s32 i = 0; i < AUR_VCE_VERTICAL_RESO; i++) {
-		mRaster[i].front = mFrame->front();
-		mRaster[i].pos = 0;
+		LatchSlot(&mRaster[i], 0);
 	}
 	return (0);
 }
@@ -287,7 +293,9 @@ u32 AurRasterizer::drawTriangle(
 	// ここでは三角形単位で描くので、変更後に積まれた三角形から効く。
 	// キューが満杯なら捨てる（ビデオ転送されないまま溜まった場合）。
 	// 画素数の見積もりはTEの時間計算に使われるので、そのまま返す 
-	if (!mFrame->pushTriangle(&tri, mPE->mask(), mPE->target(), mPE->control())) {
+	bool result = mFrame->pushTriangle(
+		&tri, mPE->mask(), mPE->target(), mPE->control(), mPE->clearZ(), mFrameReg.dpctl);
+	if (!result) {
 		mDropped++;
 	}
 	return (tri.pixels);
@@ -336,20 +344,27 @@ void AurRasterizer::swap(
 	u32 bsl = (frameControl & AUR_FC_BSL_MASK) >> AUR_FC_BSL_SHIFT;
 	u32 bcm = dpctl & AUR_DPCTL_BCM_MASK;
 
-	// Hidden clear（BCM=0、HCE=1）は、PVLD（ピクセルバリッドフラグ面）で、クリア動作の時間を0にする。
-	// ここでは、PVLDは再現せず、BCM=01と同じクリアを積む（見える結果は同じ）。時間は引かない（MC）。
-	// CAUTION: PVLDの2bitが何に対応するか（表示面とZ面のbitか、2bitで1つの状態か）、有効判定
-	//			（どちらか/両方）、Video outが読むときのフラグの戻し方は、マニュアルに記述がない。
-	//			内容はハードウェアが制御する（1.4.2.4）。
-	//			描画がPVLDを立てるかは、PE maskに従うものとする（マスクに忠実。矛盾した設定は
-	//			実機と同じく壊れる）。
-	// CAUTION: 実機は、クリアをVideo outのピクセル読み出し時に行うはずだが、ここではスワップ時に行う。
-	//			clear color/maskの値も、読み出し時ではなくスワップ時のものを使う。
+	// スワップ後のクリアは、従来通りBCM（とDTT）で決まる。HCEは、Video outの動作とZ比較の動作を指定する
+	// だけで、クリア動作は変えない（Appendix B 注1）。BCM=01のクリアは、色もZも行う（BCM=10はテクスチャが前提で未実装）。
+	// Hidden clear（HCE=1）は、PVLD（ピクセルバリッドフラグ）を操作することで、クリア動作の時間を0にする。
+	// 切り替えたあとのbackのPVLDを「未描画」にし、そのバッファに描くときのZ比較と、frontになったあとの
+	// Video outの読み出しで、「未描画」の画素を扱う。時間は引かない（MC）。
+	// CAUTION: PVLDの2bitが何に対応するか、Video outが読むときのフラグの戻し方は、マニュアルに記述がない。
+	//			内容はハードウェアが制御する（1.4.2.4）。ここでは、PVLDをbit13:12とし、DisplayとZで別々の
+	//			フラグとする。PE target registerのWBENと同じ並びで、PVLD[1]=Z、PVLD[0]=Display。
+	//			それぞれの書き込み（WBEN）でフラグが立つ。立つかどうかは、PE maskに従う（マスクに忠実。
+	//			矛盾した設定は実機と同じく壊れる）。
+	// CAUTION: 実機は、PVLDを、Video outのピクセル読み出し時に「未描画」にするはずだが、ここではスワップ時に行う。
+	//			SWV=1（Vsync）のスワップなら、frontは全ラスターが読まれたあとなので、結果は同じ。
+	// CAUTION: 未描画の画素のZは、Z比較のときにPE clear Z value registerの値とみなす。
+	//			マニュアルには、HCEがZ比較の動作を指定する、とだけある。
 	// CAUTION: 実機は、256x240モード、BSL=2、SWV=1でのみ正しく動作する（Appendix B）。
-	//			WDM=1などの条件を外れたときの動作は不明。ここでは条件を見ずに同じクリアを行う。
-	bool hidden = ((dpctl & AUR_DPCTL_HCE) != 0) && (bcm == AUR_DPCTL_BCM0);
-	bool clear = (bcm == AUR_DPCTL_BCM1) || hidden;
-	mFrame->swap(bsl, clear, clearColor, clearMask, clearZ);
+	//			WDM=1などの条件を外れたときの動作は不明。ここでは条件を見ずに同じ動作をする。
+	// TODO: Video outが読んだときにDisplay buffer[15..14]をPE clear mask / clear colorでクリアする
+	//		（衝突判定のフラグ用。Appendix B 注3）。衝突判定と一緒に入れる 
+	bool hidden = (dpctl & AUR_DPCTL_HCE) != 0;
+	bool clear = (bcm == AUR_DPCTL_BCM1);
+	mFrame->swap(bsl, clear, clearColor, clearMask, clearZ, hidden);
 }
 //--------------------------------------------------------------------------------------------------
 // latchRaster
@@ -362,8 +377,7 @@ void AurRasterizer::latchRaster(s32 line)
 	if ((line < 0) || (line >= AUR_VCE_VERTICAL_RESO)) {
 		return;
 	}
-	mRaster[line].front = mFrame->front();
-	mRaster[line].pos = mFrame->queued();
+	LatchSlot(&mRaster[line], mFrame->queued());
 }
 //--------------------------------------------------------------------------------------------------
 // private
@@ -415,22 +429,25 @@ s32 AurRasterizer::InitBuffers(ID3D12Device *dev)
 //--------------------------------------------------------------------------------------------------
 // TransferLines
 // Desc		: 区間のラスターを、frontからVCEへ転送する 
-// Param	: front 
+// Param	: 区間のスロット（front、Hidden clear、clear color / mask）
 //			: 先頭のラスター 
 //			: 終わりのラスター（含まない）
 // Return	:  0=成功 
 //			: -1=失敗 
 //--------------------------------------------------------------------------------------------------
-s32 AurRasterizer::TransferLines(u32 front, u32 first, u32 end)
+s32 AurRasterizer::TransferLines(const RASTER *r, u32 first, u32 end)
 {
 	CONTROL ctl = {
-		front,
+		r->front,
 		first,
 		end,
 		mFrameReg.peControl,
 		mFrameReg.icMask,
 		mFrameReg.shiftY,
-		{0, 0}
+		r->dpctl,
+		r->clearColor,
+		r->clearMask,
+		{0, 0, 0}
 	};
 	s32 result = mCtl->write(mGfxContext->transfer(), &ctl, sizeof(ctl));
 	if (result < 0) {
@@ -439,6 +456,24 @@ s32 AurRasterizer::TransferLines(u32 front, u32 first, u32 end)
 	}
 	return (mCompute->dispatchSync());
 }
+//--------------------------------------------------------------------------------------------------
+// LatchSlot
+// Desc		: ラスターのスロットに、いまのfrontと、Video outが使うレジスタを記録する 
+// Param	: スロット 
+//			: そのラスターの時点までに積まれたPE_PROCESSの数 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::LatchSlot(RASTER *r, u32 pos)
+{
+	r->front = mFrame->front();
+	r->pos = pos;
+
+	// Hidden clear（HCE=1）のVideo outは、そのときのPE clear color / clear maskで、未描画の画素を置き換える（Appendix B 注2）
+	r->dpctl = mFrameReg.dpctl;
+	r->clearColor = mPE->clearColor();
+	r->clearMask = mPE->clearMask();
+}
+
 //--------------------------------------------------------------------------------------------------
 // SetupTriangle
 // Desc		: セットアップ 

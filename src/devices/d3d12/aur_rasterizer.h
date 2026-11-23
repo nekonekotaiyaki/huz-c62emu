@@ -74,15 +74,6 @@ public:
 	}
 
 private:
-	s32 InitBuffers(ID3D12Device *dev);
-	bool SetupTriangle(
-		TRIANGLE *out,
-		const IAurRasterizer::VERTEX v[3],
-		const s16 *clip,
-		const s16 *st,
-		u16 cr);
-	s32 TransferLines(u32 front, u32 first, u32 end);
-
 
 	// ラスタライザコンピュート本体（ビデオ出力）
 	class Rasterizer : public VideoTransfer {
@@ -102,15 +93,18 @@ private:
 		u32	front;
 		u32	rowFirst;
 		u32	rowEnd;
-		u32	peControl;
-		u32	icMask;
+		u32	peControl;		// PE control register
+		u32	icMask;			// PE I-C mask register
 		s32	shiftY;
-		u32	padding[2];
+		u32	dpctl;			// Display control register
+		u32	clearColor;		// PE clear color value register
+		u32	clearMask;		// PE clear mask register
+		u32	padding[3];
 	};
 
 	// swap()でラッチしたレジスタ。ビデオ出力に使う 
-	// CAUTION: PE control、IC maskをいつ読むかは、マニュアルに記述がない。
-	//			ここでは最後のswap()の値を1画面分に使う 
+	// CAUTION: PE control、IC mask、Display control register（HCE）をいつ読むかは、マニュアルに記述がない。
+	//			ここでは最後のswap()の値を、描画（Z比較）とビデオ出力に使う 
 	struct FRAME {
 		u16	dpctl;			// Display control register
 		u16	peControl;		// PE control register
@@ -118,9 +112,22 @@ private:
 		s32	shiftY;			// 垂直のずらし（EVB - VCE表示開始ラスター）
 	};
 	struct RASTER {
-		u32	front;
-		u32	pos;
+		u32	front;		// そのラスターで読むバッファ 
+		u32	pos;		// そのラスターの時点までに積まれたPE_PROCESSの数 
+		u32	dpctl;		// Display control register。HCE（Hidden clear）をVideo outが見る 
+		u32	clearColor;	// PE clear color value register。Hidden clearの未描画の画素に使う 
+		u32	clearMask;	// PE clear mask register 
 	};
+
+	s32 InitBuffers(ID3D12Device *dev);
+	bool SetupTriangle(
+		TRIANGLE *out,
+		const IAurRasterizer::VERTEX v[3],
+		const s16 *clip,
+		const s16 *st,
+		u16 cr);
+	s32 TransferLines(const RASTER *r, u32 first, u32 end);
+	void LatchSlot(RASTER *r, u32 pos);
 
 	GraphicsContext	*mGfxContext;
 	Rasterizer		*mCompute;
@@ -129,7 +136,7 @@ private:
 	ComputeBuffer	*mDBuff[2];	
 	ConstantBuffer	*mCtl;
 	u32	mBack;
-	u32	mDropped;
+	u32	mDropped;					// キュー満杯で捨てた三角形の数 
 	FRAME	mFrameReg;
 	RASTER	mRaster[AUR_VCE_VERTICAL_RESO];
 };

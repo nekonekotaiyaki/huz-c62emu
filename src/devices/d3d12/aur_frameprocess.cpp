@@ -102,10 +102,13 @@ s32 AurFrameProcess::shutdown()
 //			: PE mask register（Display bufferへの書き込みマスク）
 //			: PE target register（WBEN：Display / Z bufferの書き込み許可）
 //			: PE control register（ZCAT：Z比較を常に真にする）
+//			: PE clear Z value register（Hidden clearの、未描画の画素とのZ比較に使う）
+//			: Display control register（HCE：Hidden clear）
 // Return	: 真=積んだ 
 //			: 偽=キューが満杯で捨てた 
 //--------------------------------------------------------------------------------------------------
-bool AurFrameProcess::pushTriangle(const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl)
+bool AurFrameProcess::pushTriangle(
+	const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl, u16 peClearZ, u16 dpctl)
 {
 	// クリアのために、少し空けておく 
 	if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
@@ -118,6 +121,8 @@ bool AurFrameProcess::pushTriangle(const TRIANGLE *tri, u16 peMask, u16 peTarget
 	process.mask = peMask;
 	process.peTarget = peTarget;
 	process.peControl = peControl;
+	process.dpctl = dpctl;
+	process.clearZ = peClearZ;
 	process.tri = *tri;
 	mQueue.push_back(process);
 	return (true);
@@ -130,9 +135,11 @@ bool AurFrameProcess::pushTriangle(const TRIANGLE *tri, u16 peMask, u16 peTarget
 //			: PE clear color value register（16bit。上位4bitを含む）
 //			: PE clear mask register（1のビットだけクリアされる）
 //			: クリアZ 
+//			: 真=Hidden clear（切り替えたあとのbackのPVLDを「未描画」にする）
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void AurFrameProcess::swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ)
+void AurFrameProcess::swap(
+	u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden)
 {
 	// frontがBuffer 0ならbackはBuffer 1（mFrameBack=1）
 	// CAUTION: BSL=11（切替えなし）のときクリアが走るかは、マニュアルに記述がない。ここでは走らせる 
@@ -148,25 +155,37 @@ void AurFrameProcess::swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u
 		break;
 	}
 
-	if (!clear) {
-		return;
-	}
-
-	// クリアは、切り替えたあとのbackへ。処理として積み、いままでの三角形のあとに適用する。
+	// 通常のクリア。切り替えたあとのbackへ。処理として積み、いままでの三角形のあとに適用する。
 	// clear maskが1のビットだけが、clear colorで塗りつぶされる。0のビットは前の値が残る（3.6.9.11）。
 	// Display bufferだけにマスクが効く。Z bufferは、clearZで全ビットがクリアされる 
-	if (mQueue.size() < AUR_QUEUE_MAX) {
-		PE_PROCESS process = {
-			PE_PROCESS_CLEAR,
-			mFrameBack,
-			clearMask,
-			(u16)(clearColor & 0xfff),
-			clearZ
-		};
-		mQueue.push_back(process);
+	if (clear) {
+		if (mQueue.size() < AUR_QUEUE_MAX) {
+			PE_PROCESS process = {};
+			process.kind = PE_PROCESS_CLEAR;
+			process.buffer = mFrameBack;
+			process.mask = clearMask;
+			process.clearColor = clearColor;
+			process.clearZ = clearZ;
+			mQueue.push_back(process);
+		}
+		else {
+			C62EMU_LOG_WARN("devices", "AurFrameProcess::swap(): PE process queue is full. Clear was dropped.");
+		}
 	}
-	else {
-		C62EMU_LOG_WARN("devices", "AurFrameProcess::swap(): PE process queue is full. Clear was dropped.");
+
+	// Hidden clear。画素は消さず、PVLDだけを「未描画」にする。
+	// 実機は、Video outがfrontを読むときにPVLDを操作する。SWV=1のスワップ（Vsync）のときは、
+	// frontは全ラスターが読まれたあとなので、切り替えた時点で全画素が「未描画」になっているのと同じ 
+	if (hidden) {
+		if (mQueue.size() < AUR_QUEUE_MAX) {
+			PE_PROCESS process = {};
+			process.kind = PE_PROCESS_INVALIDATE;
+			process.buffer = mFrameBack;
+			mQueue.push_back(process);
+		}
+		else {
+			C62EMU_LOG_WARN("devices", "AurFrameProcess::swap(): PE process queue is full. Hidden clear was dropped.");
+		}
 	}
 }
 //--------------------------------------------------------------------------------------------------

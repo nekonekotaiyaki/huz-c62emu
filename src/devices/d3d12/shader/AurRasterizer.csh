@@ -18,6 +18,16 @@
 // CAUTION: 12bitモード（IC mask=全ビット1）で、HuC6261へ何が出るかは不明。下位9bitにする。
 // TODO: I-Cモードの出力下位4bitが全部0のとき、HuC6261で透明になる（マニュアル）。未実装
 // TODO: Overlay LUT（ブロック図でVideooutの中にある。オーバーレイ面2bitをLUTで12bitに拡張）
+// TODO: Hidden clear中のVideo outは、読んだときにDisplay buffer[15..14]を、PE clear mask / clear colorに
+//       従ってクリアする（衝突判定のフラグ用。マニュアルAppendix B 注3）。衝突判定と一緒に入れる
+//
+// Hidden clear（マニュアルAppendix B）
+//   Hidden clear（HCE=1）のとき、Displayの画素が「未描画」（PVLD[0]=bit12が0）のものは、
+//   PE clear mask / clear colorで置き換えて出力する（その時点のレジスタの値。注2）。
+//   CAUTION: 未描画の画素の出力が、clear colorそのものになるかは、マニュアルに記述がない。
+//            「Video outがPVLDを操作することでクリア時間をゼロにする」とあることから、そう扱う。
+//            PVLDの2bitが何に対応するかも記述がない。ここでは、PE target registerのWBENと同じ並びで、
+//            PVLD[1]=Z、PVLD[0]=Display（AurFrameProcess.cshと同じ）とする
 //
 // Dispatch(1,256,1) numthreads(256,1,1)
 
@@ -32,6 +42,9 @@ cbuffer Control : register(b0) {
 	uint	PeControl;	// PE control register
 	uint	IcMask;		// PE I-C mask register
 	int		ShiftY;		// EVB - VCE表示開始ラスター。正で下へ	
+	uint	DpCtl;		// Display control register
+	uint	ClearColor;	// PE clear color value register
+	uint	ClearMask;	// PE clear mask register
 };
 
 // PE control register 
@@ -52,6 +65,11 @@ cbuffer Control : register(b0) {
 #define	PE_CR_FWOZ			(1 << 14)	// Fog without Z
 #define	PE_CR_SSFT			(1 << 15)	// Shadow bit shift
  
+// Display control registerのHCE（Hidden Clear Enable）
+#define	DPCTL_HCE			(1 << 7)
+
+// Display bufferのPVLD（Pixel valid flag）。AurFrameProcess.cshと同じ割り当て 
+#define	PVLD_D				(1 << 12)	// PVLD[0]。Display bufferの画素が描かれた
 
 // エントリ 
 [numthreads(256, 1, 1)]
@@ -78,7 +96,11 @@ void main(
 		// アドレス計算 
 		uint at = (sx > 255) ? ((sy / 4 + 200) * 256 + (sx - 256) + (sy % 4) * 64) : (sy * 256 + sx);
 
-		uint c = ((Front == 0) ? Buff0[at] : Buff1[at]) & 0xfff;
+		uint pix = (Front == 0) ? Buff0[at] : Buff1[at];
+		if (((DpCtl & DPCTL_HCE) != 0) && ((pix & PVLD_D) == 0)) {
+			pix = (pix & ~ClearMask) | (ClearColor & ClearMask);
+		}
+		uint c = pix & 0xfff;
 		uint hole = ~IcMask & 0xfff;				// ic maskの0のビット（IとCの間）
 		uint low = (1u << firstbitlow(hole)) - 1;	// Cのビット
 		bool ic = (IndexMode == 0) && (hole != 0);

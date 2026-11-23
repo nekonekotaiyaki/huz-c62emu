@@ -379,7 +379,8 @@ void Core::TestInit()
 {
 	// 表示制御。自動スワップ、BCM=01、FSC=1 
 	//mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_BCM1 | C6273_DPCTL_ASWP | 1);
-	mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_BCM1 | 1);
+	//mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_BCM1 | 1);
+	mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_HCE | 1);   // BCM=0、HCE=1
 
 	// タイミングのラッチをやり直す 
 	mHtim = mReg->getReg(C6273_REG_HTIM);

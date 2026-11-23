@@ -36,11 +36,13 @@ struct TRIANGLE {
 	uint	pixels;
 };
 
-// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。100バイト）
+// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。104バイト）
 //   kind=0 三角形。maskはPE mask register、peTargetはPE target register、
-//          peControlはPE control register（積んだ時点の値）
+//          peControlはPE control register、clearZはPE clear Z value register、
+//          dpctlはDisplay control register（積んだ時点の値）
 //   kind=1 クリア。maskはPE clear mask register、clearColorはPE clear color value register（16bit）、
 //          clearZはPE clear Z value register
+//   kind=2 PVLD（ピクセルバリッドフラグ）を全画素「未描画」にする（Hidden clear）
 //   bufferは描き込み先のバッファ（0/1）
 struct PE_PROCESS {
 	uint		kind;
@@ -48,6 +50,7 @@ struct PE_PROCESS {
 	uint		mask;
 	uint		peTarget;
 	uint		peControl;
+	uint		dpctl;
 	uint		clearColor;
 	uint		clearZ;
 	TRIANGLE	tri;
@@ -55,10 +58,23 @@ struct PE_PROCESS {
 
 #define	PE_PROCESS_TRIANGLE	(0)
 #define	PE_PROCESS_CLEAR	(1)
+#define	PE_PROCESS_INVALIDATE	(2)
+
+// Display bufferのPVLD（Pixel valid flag）。bit13:12
+// CAUTION: PVLDの2bitが何に対応するかは、マニュアルに記述がない。
+//			ここでは、DisplayとZで別々のフラグとし、PE target registerのWBEN[1..0]と同じ並びで、
+//			PVLD[1]=Z bufferの有効、PVLD[0]=Display bufferの有効とする。
+//			フラグは、それぞれの書き込み（WBEN）で立つ
+#define	PVLD_D				(1 << 12)	// PVLD[0]。Display bufferの画素が描かれた
+#define	PVLD_Z				(1 << 13)	// PVLD[1]。Z bufferの値が書かれた
+#define	PVLD_MASK			(PVLD_D | PVLD_Z)
 
 // PE target registerのWBEN（Write Buffer Enable）
 #define	PE_TARGET_WBEN_D	(1 << 1)	// WBEN[0]。Display bufferへの書き込み許可
 #define	PE_TARGET_WBEN_Z	(1 << 2)	// WBEN[1]。Z bufferへの書き込み許可
+
+// Display control registerのHCE（Hidden Clear Enable）
+#define	DPCTL_HCE			(1 << 7)
 
 // PE control registerのZCAT
 #define	PE_CONTROL_ZCAT		(1 << 9)	// Z比較を常に真にする
@@ -124,6 +140,11 @@ void main(
 			color[t] = (color[t] & ~mask) | (e.clearColor & mask);
 			zbuf = e.clearZ & 0xffff;
 		}
+		else if (e.kind == PE_PROCESS_INVALIDATE) {
+
+			// Hidden clear。画素の色は触らず、PVLDだけを「未描画」にする 
+			color[t] = color[t] & ~PVLD_MASK;
+		}
 		else if (valid) {
 			TRIANGLE tri = e.tri;
 			int e0 = Edge(int2(tri.p[0].dx, tri.p[0].dy), int2(tri.p[1].dx, tri.p[1].dy), p);
@@ -147,18 +168,33 @@ void main(
 				// CAUTION: ZCAT=0でWBEN[1]（Z buffer書き込み許可）=0の組み合わせは、Z bufferへの
 				//			アクセスが禁止され、描画動作が不定になる（3.6.9.2）。ここでは、Z bufferの値を
 				//			そのまま使って比較する 
-				bool zPass = ((e.peControl & PE_CONTROL_ZCAT) != 0) || (zbuf <= zs);
+				// Hidden clear（HCE=1）のとき、PVLDが「未描画」の画素は、Z bufferの値ではなく、
+				// PE clear Z value registerの値と比較する（Zがクリアされた扱い）。
+				// CAUTION: 未描画の画素のZをclear Zとみなすのは、マニュアルに記述がない
+				//			（HCEはZ比較の動作を指定する、とだけある）。Zの有効はPVLD[1]で判定する 
+				uint zd = zbuf;
+				if (((e.dpctl & DPCTL_HCE) != 0) && ((color[t] & PVLD_Z) == 0)) {
+					zd = e.clearZ & 0xffff;
+				}
+				bool zPass = ((e.peControl & PE_CONTROL_ZCAT) != 0) || (zd <= zs);
 				if (zPass) {
+					// 書き込むビットと値。PE mask registerでビットごとにマスクされる。
+					// Display bufferへの書き込み：色（下位12bit）、上位4bitの1111のうち、オーバーレイ（bit15:14）と
+					//   PVLD[0]（bit12）。Z bufferへの書き込み：PVLD[1]（bit13）。
+					// WBEN=11のときは、3D描画のピクセルの上位4bitが1111になる 
+					uint wbits = 0;
+					uint wval = 0;
 					if ((e.peTarget & PE_TARGET_WBEN_D) != 0) {
-
-						// 3D描画のピクセルは、下位12bitが色、上位4bitは常に1111。
-						// Display bufferへの書き込みは、PE mask registerでビットごとにマスクされる 
-						uint pixel = 0xf000 | (tri.p[0].c & 0xfff);
-						color[t] = (color[t] & ~mask) | (pixel & mask);
+						wbits |= 0xdfff;
+						wval |= 0xd000 | (tri.p[0].c & 0xfff);
 					}
 					if ((e.peTarget & PE_TARGET_WBEN_Z) != 0) {
+						wbits |= PVLD_Z;
+						wval |= PVLD_Z;
 						zbuf = zs;
 					}
+					wbits &= mask;
+					color[t] = (color[t] & ~wbits) | (wval & wbits);
 				}
 			}
 		}

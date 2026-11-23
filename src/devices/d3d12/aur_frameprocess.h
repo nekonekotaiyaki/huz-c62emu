@@ -35,7 +35,8 @@ class AurFrameProcess {
 public:
 	enum {
 		PE_PROCESS_TRIANGLE = 0,
-		PE_PROCESS_CLEAR = 1
+		PE_PROCESS_CLEAR = 1,
+		PE_PROCESS_INVALIDATE = 2	// PVLDを全画素「未描画」にする（Hidden clear）
 	};
 
 	// TEが作ったセットアップ済み三角形 
@@ -54,15 +55,16 @@ public:
 	};
 
 	// PEがバッファに対して順に行う処理 
-	// シェーダーのPE_PROCESSと同じ並び。88バイト
+	// シェーダーのPE_PROCESSと同じ並び。104バイト
 	struct PE_PROCESS {
 		u32	kind;			// PE_PROCESS_TRIANGLE / PE_PROCESS_CLEAR 
 		u32	buffer;			// 描き込み先のバッファ（積んだ時点のback）
 		u32	mask;			// TRIANGLEはPE mask register、CLEARはPE clear mask register（16bit）
 		u32	peTarget;		// TRIANGLEのとき。PE target register（積んだ時点の値）
 		u32	peControl;		// TRIANGLEのとき。PE control register（積んだ時点の値）
+		u32	dpctl;			// TRIANGLEのとき。Display control register（積んだ時点の値）
 		u32	clearColor;		// CLEARのとき。PE clear color value register（16bit）
-		u32	clearZ;			// CLEARのとき。PE clear Z value register（16bit）
+		u32	clearZ;			// TRIANGLE（Hidden clear中のZ比較）とCLEAR。PE clear Z value register（16bit）
 		TRIANGLE	tri;	// TRIANGLEのとき 
 	};
 
@@ -72,8 +74,11 @@ public:
 	s32 init(ID3D12Device *dev);
 	s32 shutdown();
 
-	bool pushTriangle(const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl);
-	void swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ);
+	// 処理を積む 
+	bool pushTriangle(const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl, u16 peClearZ, u16 dpctl);
+	void swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden);
+
+	// 積んだ処理をGPUへ送る。draw()の前に1回呼ぶ 
 	s32 upload();
 	s32 draw(u32 first, u32 count, bool wide);
 
@@ -90,6 +95,7 @@ public:
 	inline u32 back() {
 		return (mFrameBack);
 	}
+
 	inline ComputeBuffer *buff(s32 index) {
 		return (mFrameBuff[index]);
 	}
