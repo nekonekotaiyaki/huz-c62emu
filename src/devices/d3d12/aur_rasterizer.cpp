@@ -303,7 +303,8 @@ u32 AurRasterizer::drawTriangle(
 		mFrameReg.dpctl,
 		mPE->icMask(),
 		cr,
-		meshPattern);
+		meshPattern,
+		mPE->flashIc());
 	if (!result) {
 		mDropped++;
 	}
@@ -565,8 +566,8 @@ bool AurRasterizer::SetupTriangle(
 	// 面積0。塗る画素がないので、通常は捨てる。
 	// ただし、頂点が重なっていてRJM=1のときは捨てない（シェーダーに渡す）。
 	// RJM=1で2頂点が重なった三角形は直線、3頂点が重なれば点として描かれ、
-	// ZとIは第1頂点の値になる（マニュアル）。ここでは捨てないことだけを実装し、
-	// 描画（線・点）はシェーダー側の仕事とする（未実装）。
+	// ZとIは第1頂点の値になる（マニュアル 注3）。ここでは捨てないことだけを行い、
+	// 直線や点の描画はシェーダー側の仕事とする。
 	// CAUTION: 重なりの判定はデバイス座標で行っているが、
 	//			マニュアルの「スクリーン座標系」がどちらかは未確認 
 	bool degenerate = (cross == 0);

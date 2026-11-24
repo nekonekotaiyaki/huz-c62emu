@@ -107,6 +107,7 @@ s32 AurFrameProcess::shutdown()
 //			: PE I-C mask register（色のIとCの境界）
 //			: TE control register（ICM：I-Cカラーモード、MSH：メッシュ禁止）
 //			: TE mesh pattern register
+//			: PE flash IC value register
 // Return	: 真=積んだ 
 //			: 偽=キューが満杯で捨てた 
 //--------------------------------------------------------------------------------------------------
@@ -119,7 +120,8 @@ bool AurFrameProcess::pushTriangle(
 	u16 dpctl,
 	u16 icMask,
 	u16 teControl,
-	u16 meshPattern)
+	u16 meshPattern,
+	u16 flashIc)
 {
 	// クリアのために、少し空けておく 
 	if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
@@ -136,6 +138,7 @@ bool AurFrameProcess::pushTriangle(
 	process.icMask = icMask;
 	process.teControl = teControl;
 	process.meshPattern = meshPattern;
+	process.flashIc = flashIc;
 	process.clearZ = peClearZ;
 	process.tri = *tri;
 	mQueue.push_back(process);

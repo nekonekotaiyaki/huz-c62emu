@@ -55,7 +55,7 @@ public:
 	};
 
 	// PEがバッファに対して順に行う処理 
-	// シェーダーのPE_PROCESSと同じ並び。116バイト
+	// シェーダーのPE_PROCESSと同じ並び。120バイト
 	struct PE_PROCESS {
 		u32	kind;			// PE_PROCESS_TRIANGLE / PE_PROCESS_CLEAR 
 		u32	buffer;			// 描き込み先のバッファ（積んだ時点のback）
@@ -68,6 +68,7 @@ public:
 		u32	meshPattern;	// TRIANGLEのとき。TE mesh pattern register（積んだ時点の値）
 		u32	clearColor;		// CLEARのとき。PE clear color value register（16bit）
 		u32	clearZ;			// TRIANGLE（Hidden clear中のZ比較）とCLEAR。PE clear Z value register（16bit）
+		u32	flashIc;		// TRIANGLEのとき。PE flash IC value register（積んだ時点の値）
 		TRIANGLE	tri;	// TRIANGLEのとき 
 	};
 
@@ -87,7 +88,8 @@ public:
 		u16 dpctl,
 		u16 icMask,
 		u16 teControl,
-		u16 meshPattern);
+		u16 meshPattern,
+		u16 flashIc);
 	void swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden);
 
 	// 積んだ処理をGPUへ送る。draw()の前に1回呼ぶ 

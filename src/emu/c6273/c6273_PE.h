@@ -64,6 +64,7 @@ public:
 	virtual u16 clearColor() override;
 	virtual u16 control() override;
 	virtual u16 icMask() override;
+	virtual u16 flashIc() override;
 	virtual u16 clearMask() override;
 	virtual u16 mask() override;
 	virtual u16 target() override;

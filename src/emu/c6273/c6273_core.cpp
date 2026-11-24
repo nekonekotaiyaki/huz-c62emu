@@ -429,8 +429,14 @@ void Core::TestInit()
 	SendCommand(mesh, 2);	
 
 	// PEコントロール 
-	//const u16 pe_control[] = {0x9302, 0};
-	//SendCommand(pe_control, 2);
+	const u16 pe_control[] = {0x9302, 0};
+	//const u16 pe_control[] = {0x9302, C6273_PE_CR_FLSHI};
+	//const u16 pe_control[] = {0x9302, C6273_PE_CR_FLSHC};
+	SendCommand(pe_control, 2);
+	
+	// PE flash IC regisger
+	const u16 pe_flashic[] = {0x9802, 0x01c0};
+	SendCommand(pe_flashic, 2);
 
 	// PEクリアカラー 
 	const u16 clearColor[] = {0x9602, 0x0802};
@@ -475,13 +481,14 @@ void Core::TestDraw()
 
 #if 1
 
-#if 0
+#if 1
 	const u16 tri[] = {
 		0x2116,
 		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, 0x7fff,	// 正面向き
 		0x0fc1, (u16)-16384, (u16)-a, 0,  0x5a82, 0x0000, 0x5a82,	// 45度
 		0x0fc1, 16384,       (u16)-a, 0,  0x7fff, 0x0000, 0x0000,	// 横向き
 	};
+
 #else // 法線反転 
 
 #if 0

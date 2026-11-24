@@ -34,11 +34,12 @@ struct TRIANGLE {
 	uint	pixels;
 };
 
-// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。116バイト）
+// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。120バイト）
 //   kind=0 三角形。maskはPE mask register、peTargetはPE target register、
 //          peControlはPE control register、clearZはPE clear Z value register、
 //          dpctlはDisplay control register、icMaskはPE I-C mask register、
-//          teControlはTE control register、meshPatternはTE mesh pattern register（いずれも積んだ時点の値）
+//          teControlはTE control register、meshPatternはTE mesh pattern register、
+//          flashIcはPE flash IC value register（いずれも積んだ時点の値）
 //   kind=1 クリア。maskはPE clear mask register、clearColorはPE clear color value register（16bit）、
 //          clearZはPE clear Z value register
 //   kind=2 PVLD（ピクセルバリッドフラグ）を全画素「未描画」にする（Hidden clear）
@@ -55,6 +56,7 @@ struct PE_PROCESS {
 	uint		meshPattern;
 	uint		clearColor;
 	uint		clearZ;
+	uint		flashIc;
 	TRIANGLE	tri;
 };
 
@@ -85,7 +87,9 @@ struct PE_PROCESS {
 #define	TE_CONTROL_ICM		(1 << 0)	// I-Cカラーモード
 #define	TE_CONTROL_MSH		(1 << 8)	// メッシュ禁止
 
-// PE control registerのZCAT
+// PE control registerのFLSHC、FLSHI、ZCAT
+#define	PE_CONTROL_FLSHC	(1 << 0)	// フラッシュ（C）
+#define	PE_CONTROL_FLSHI	(1 << 1)	// フラッシュ（I）
 #define	PE_CONTROL_ZCAT		(1 << 9)	// Z比較を常に真にする
 
 StructuredBuffer<PE_PROCESS>	Processes : register(t0);
@@ -144,6 +148,30 @@ uint PixelColor(TRIANGLE tri, uint icMask, uint teControl, int e0, int e1, int e
 	float iv = (float)i0 + ((float)e2 * (float)(i1 - i0) + (float)e0 * (float)(i2 - i0)) / sum;
 	uint ip = min((uint)max(iv, 0.0f), iMax);
 	return ((last & cMask) | ((ip << sh) & iMask));
+}
+
+// フラッシュ。描く画素の色のI、またはCを、PE flash IC value registerの値に置き換える。
+// FLSHI=1でIを、FLSHC=1でCを置き換える。IとCの境界は、PE I-C mask registerの0のビット（PixelColorと同じ）。
+// CAUTION: フラッシュの対象（TRIANGLEの描画だけか）、I-Cカラーモード（ICM）との関係、
+//          I-C maskの0のビットがない（IとCに分けられない）ときの扱いは、マニュアルに記述がない。
+//          ICMに関わらずI-C maskで分け、分けられないときは、FLSHCで全体を置き換え、FLSHIは何もしない 
+uint FlashColor(uint color, uint peControl, uint icMask, uint flashIc)
+{
+	uint hole = ~icMask & 0xfff;
+	uint cMask = 0xfff;
+	uint iMask = 0;
+	if (hole != 0) {
+		cMask = (1u << firstbitlow(hole)) - 1;
+		iMask = icMask & 0xfff & ~cMask;
+	}
+	uint replace = 0;
+	if ((peControl & PE_CONTROL_FLSHC) != 0) {
+		replace |= cMask;
+	}
+	if ((peControl & PE_CONTROL_FLSHI) != 0) {
+		replace |= iMask;
+	}
+	return ((color & ~replace) | (flashIc & replace));
 }
 
 // メッシュ描画。画素が、メッシュのパターンで描く位置かどうか 
@@ -295,7 +323,9 @@ void main(
 					uint wval = 0;
 					if ((e.peTarget & PE_TARGET_WBEN_D) != 0) {
 						wbits |= 0xdfff;
-						wval |= 0xd000 | PixelColor(tri, e.icMask, e.teControl, e0, e1, e2);
+						uint col = PixelColor(tri, e.icMask, e.teControl, e0, e1, e2);
+						col = FlashColor(col, e.peControl, e.icMask, e.flashIc);
+						wval |= 0xd000 | col;
 					}
 					if ((e.peTarget & PE_TARGET_WBEN_Z) != 0) {
 						wbits |= PVLD_Z;
