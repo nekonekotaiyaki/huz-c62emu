@@ -90,7 +90,14 @@ struct PE_PROCESS {
 // PE control registerのFLSHC、FLSHI、ZCAT
 #define	PE_CONTROL_FLSHC	(1 << 0)	// フラッシュ（C）
 #define	PE_CONTROL_FLSHI	(1 << 1)	// フラッシュ（I）
+#define	PE_CONTROL_RFOG		(1 << 2)	// 逆フォグ
+#define	PE_CONTROL_FOG		(1 << 3)	// フォグモード
+#define	PE_CONTROL_DZD		(1 << 6)	// ディザ禁止
 #define	PE_CONTROL_ZCAT		(1 << 9)	// Z比較を常に真にする
+#define	PE_CONTROL_SDW		(1 << 12)	// シャドウモード
+#define	PE_CONTROL_RSDW		(1 << 13)	// シャドウの方向（1=明るく、0=暗く）
+#define	PE_CONTROL_FWOZ		(1 << 14)	// Zなしフォグ
+#define	PE_CONTROL_SSFT		(1 << 15)	// シャドウのシフト量（0=1bit、1=2bit）
 
 StructuredBuffer<PE_PROCESS>	Processes : register(t0);
 RWBuffer<uint> Buff0	: register(u0);	// Frame Buffer 0。256x256
@@ -172,6 +179,72 @@ uint FlashColor(uint color, uint peControl, uint icMask, uint flashIc)
 		replace |= iMask;
 	}
 	return ((color & ~replace) | (flashIc & replace));
+}
+
+// シャドウ。すでに書き込まれている画素のI成分（輝度）を、シフトして返す。
+// RSDW=0で右シフト（暗く）、RSDW=1で左シフト（明るく）。SSFT=0で1bit、SSFT=1で2bit。
+// IとCの境界は、PE I-C mask registerの0のビット（PixelColorと同じ）。Iの範囲を超えるときは最大値にする。
+// CAUTION: I-C maskにIがない（0のビットがない、またはIのビットがない）ときは、何もしない。
+//          左シフトであふれるときは、最大値で止める（マニュアルに記述がない）。
+//          ICM（TE controlのI-Cカラーモード）には関係なく、I-C maskでIを分ける 
+uint ShadowColor(uint color, uint peControl, uint icMask)
+{
+	uint hole = ~icMask & 0xfff;
+	if (hole == 0) {
+		return (color);
+	}
+	uint cMask = (1u << firstbitlow(hole)) - 1;
+	uint iMask = icMask & 0xfff & ~cMask;
+	if (iMask == 0) {
+		return (color);
+	}
+	uint sh = firstbitlow(iMask);
+	uint iMax = iMask >> sh;
+	uint amount = ((peControl & PE_CONTROL_SSFT) != 0) ? 2 : 1;
+	uint i = (color & iMask) >> sh;
+	if ((peControl & PE_CONTROL_RSDW) != 0) {
+		i = min(i << amount, iMax);
+	}
+	else {
+		i = i >> amount;
+	}
+	return ((color & ~iMask) | ((i << sh) & iMask));
+}
+
+// フォグ（1.6.3）、逆フォグ（1.6.4）。描く画素のIに、距離に比例した値と、ディザの乱数を足す（RFOG=1は引く）。
+//   FOG=1, RFOG=0: Id = Is + random + Zs（遠方ほど明るくなる）
+//   FOG=1, RFOG=1: Id = Is - (random + Zs)（遠方ほど暗くなる）
+// 距離は、デバイス座標のZ（0xffffが最も手前）を反転した値（0が最も手前）とする。FWOZ=1のときは常に0。
+// 乱数は、Display bufferのbit15:13（3bit）で、あらかじめバッファにロードしておく必要がある。DZD=1のときは0。
+// CAUTION: 距離のIへの足し方は、マニュアルに記述がない。Iのビット数（I-C maskで決まる）に合わせて、
+//          距離の上位ビットをIの単位に直して足す（距離0xffffでIが最大になる）。
+//          乱数（0..7）は、Iの1段の8分の1ずつの重みで、距離の端数に足す。足し込みの上限・下限は、Iの範囲で止める。
+//          距離は、Zの向きが、「遠方ほど明るい」「Z=0はフォグなし」という記述に合うように反転した 
+uint FogColor(uint color, uint peControl, uint icMask, uint zs, uint random)
+{
+	uint hole = ~icMask & 0xfff;
+	if (hole == 0) {
+		return (color);
+	}
+	uint cMask = (1u << firstbitlow(hole)) - 1;
+	uint iMask = icMask & 0xfff & ~cMask;
+	if (iMask == 0) {
+		return (color);
+	}
+	uint sh = firstbitlow(iMask);
+	uint iMax = iMask >> sh;
+	uint iBits = firstbithigh(iMax) + 1;
+	uint dist = ((peControl & PE_CONTROL_FWOZ) != 0) ? 0 : (0xffff - (zs & 0xffff));
+	uint step = 1u << (16 - iBits);
+	uint amount = (dist + ((random * step) >> 3)) >> (16 - iBits);
+	uint i = (color & iMask) >> sh;
+	if ((peControl & PE_CONTROL_RFOG) != 0) {
+		i = (i > amount) ? (i - amount) : 0;
+	}
+	else {
+		i = min(i + amount, iMax);
+	}
+	return ((color & ~iMask) | ((i << sh) & iMask));
 }
 
 // メッシュ描画。画素が、メッシュのパターンで描く位置かどうか 
@@ -321,15 +394,50 @@ void main(
 					// WBEN=11のときは、3D描画のピクセルの上位4bitが1111になる 
 					uint wbits = 0;
 					uint wval = 0;
+					bool ditherPlane = false;
 					if ((e.peTarget & PE_TARGET_WBEN_D) != 0) {
-						wbits |= 0xdfff;
-						uint col = PixelColor(tri, e.icMask, e.teControl, e0, e1, e2);
-						col = FlashColor(col, e.peControl, e.icMask, e.flashIc);
-						wval |= 0xd000 | col;
+						if ((e.peControl & PE_CONTROL_SDW) != 0) {
+
+							// シャドウモード。色は書き込まず、すでにある画素のIだけをシフトする。
+							// 上位4bit（オーバーレイ、PVLD）は変えない。
+							// CAUTION: Hidden clear（HCE=1）で、まだ描かれていない画素（PVLD[0]=0）は、
+							//          書き込まれたI成分がないので、何もしない 
+							bool written = ((e.dpctl & DPCTL_HCE) == 0) || ((color[t] & PVLD_D) != 0);
+							if (written) {
+								wbits |= 0x0fff;
+								wval |= ShadowColor(color[t] & 0xfff, e.peControl, e.icMask);
+							}
+						}
+						else {
+							uint col = PixelColor(tri, e.icMask, e.teControl, e0, e1, e2);
+							col = FlashColor(col, e.peControl, e.icMask, e.flashIc);
+							if ((e.peControl & PE_CONTROL_FOG) != 0) {
+
+								// フォグ。DZD=0のときは、Display bufferの上位3bitを、ディザの乱数として読む。
+								// このとき上位4bitは乱数面なので、書き換えない（オーバーレイ、PVLDとは排他）。
+								// CAUTION: フラッシュとフォグが同時に有効なときは、フラッシュのあとにフォグを掛ける 
+								uint random = 0;
+								if ((e.peControl & PE_CONTROL_DZD) == 0) {
+									random = (color[t] >> 13) & 7;
+									ditherPlane = true;
+								}
+								col = FogColor(col, e.peControl, e.icMask, zs, random);
+							}
+							if (ditherPlane) {
+								wbits |= 0x0fff;
+								wval |= col;
+							}
+							else {
+								wbits |= 0xdfff;
+								wval |= 0xd000 | col;
+							}
+						}
 					}
 					if ((e.peTarget & PE_TARGET_WBEN_Z) != 0) {
-						wbits |= PVLD_Z;
-						wval |= PVLD_Z;
+						if (!ditherPlane) {
+							wbits |= PVLD_Z;
+							wval |= PVLD_Z;
+						}
 						zbuf = zs;
 					}
 					wbits &= mask;

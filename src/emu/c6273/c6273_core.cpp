@@ -469,6 +469,10 @@ void Core::TestDraw()
 	sFlip ^= 1;
 	s16 a = sFlip ? 16384 : -16384;
 
+	const u16 pe_control[] = {0x9302, 0};
+	//const u16 pe_control[] = {0x9302, C6273_PE_CR_FOG | C6273_PE_CR_DZD};   // 0x0048
+	SendCommand(pe_control, 2);
+#if 1
 #if 0
 	const u16 tri[] = {
 		0x200d,
@@ -476,12 +480,20 @@ void Core::TestDraw()
 		0x0801, (u16)-16384, (u16)-a, 0,
 		0x0fc1, 16384,       (u16)-a, 0,
 	};
+#else
+	const u16 tri[] = {
+		0x200d,
+		0x0001, 0,            (u16)a,  0,        // 手前（z=0）
+		0x0001, (u16)-16384, (u16)-a, (u16)-16000, // 中間
+		0x0001, 16384,       (u16)-a, (u16)-32000, // 奥
+	};
+#endif
 	SendCommand(tri, 13);
 #else
 
 #if 1
 
-#if 1
+#if 0
 	const u16 tri[] = {
 		0x2116,
 		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, 0x7fff,	// 正面向き
@@ -530,6 +542,19 @@ void Core::TestDraw()
 	};
 	SendCommand(tri, 13);
 #endif
+
+
+	const u16 pe_control_shadow[] = {0x9302, C6273_PE_CR_SDW};
+	SendCommand(pe_control_shadow, 2);
+
+	const u16 shadow[] = {
+		0x200d,
+		0x0001, 0,           (u16)4096,  0,
+		0x0001, (u16)-4096,  (u16)-4096, 0,
+		0x0001, 4096,        (u16)-4096, 0,
+	};
+	SendCommand(shadow, 13);
+
 }
 #endif
 
