@@ -276,10 +276,11 @@ s32 AurRasterizer::readBack(u32 *out)
 //			: window clip register x4
 //			: window scale registger x4 
 //			: TE control register
+//			: TE mesh pattern register
 // Return	: 描画される画素数の見積もり。リジェクトなら0
 //--------------------------------------------------------------------------------------------------
 u32 AurRasterizer::drawTriangle(
-	const IAurRasterizer::VERTEX v[3], const s16 *clip, const s16 *st, u16 cr)
+	const IAurRasterizer::VERTEX v[3], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern)
 {
 	TRIANGLE tri;
 	if (!SetupTriangle(&tri, v, clip, st, cr)) {
@@ -301,7 +302,9 @@ u32 AurRasterizer::drawTriangle(
 		mPE->clearZ(),
 		mFrameReg.dpctl,
 		mPE->icMask(),
-		cr);
+		cr,
+		meshPattern,
+		mPE->flashIc());
 	if (!result) {
 		mDropped++;
 	}
@@ -545,6 +548,7 @@ bool AurRasterizer::SetupTriangle(
 			out->p[i].dy = ScaleFrac(st[2], v[i].y) + st[3];
 			out->p[i].z = 2 * v[i].z + 65535;
 			out->p[i].c = v[i].C;
+			out->p[i].light = v[i].I;
 		}
 
 		// リジェクト2: デバイス座標系の論理領域外 
@@ -562,8 +566,8 @@ bool AurRasterizer::SetupTriangle(
 	// 面積0。塗る画素がないので、通常は捨てる。
 	// ただし、頂点が重なっていてRJM=1のときは捨てない（シェーダーに渡す）。
 	// RJM=1で2頂点が重なった三角形は直線、3頂点が重なれば点として描かれ、
-	// ZとIは第1頂点の値になる（マニュアル）。ここでは捨てないことだけを実装し、
-	// 描画（線・点）はシェーダー側の仕事とする（未実装）。
+	// ZとIは第1頂点の値になる（マニュアル 注3）。ここでは捨てないことだけを行い、
+	// 直線や点の描画はシェーダー側の仕事とする。
 	// CAUTION: 重なりの判定はデバイス座標で行っているが、
 	//			マニュアルの「スクリーン座標系」がどちらかは未確認 
 	bool degenerate = (cross == 0);

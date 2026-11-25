@@ -34,7 +34,8 @@ public:
 	virtual s32 dispatch() override;
 
 	// IAurRasterizer
-	virtual u32 drawTriangle(const VERTEX v[3], const s16 *clip, const s16 *st, u16 cr) override;
+	virtual u32 drawTriangle(
+		const VERTEX v[3], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern) override;
 	virtual void swap(
 		u16 dpctl,
 		u16 peControl,

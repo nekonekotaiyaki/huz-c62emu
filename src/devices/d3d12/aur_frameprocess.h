@@ -46,7 +46,7 @@ public:
 			s32 dx, dy;	// デバイス座標 
 			s32 z;
 			u16 c;
-			u16 padding;
+			u16 light;	// ライトによる明るさの倍率（1.0.15）。C62EMU_AUR_LIGHT_NONEはライトなし
 		} p[3];
 		s32 minX, minY;	// バウンディングボックス（クリップ後） 
 		s32 maxX, maxY;
@@ -55,7 +55,7 @@ public:
 	};
 
 	// PEがバッファに対して順に行う処理 
-	// シェーダーのPE_PROCESSと同じ並び。104バイト
+	// シェーダーのPE_PROCESSと同じ並び。120バイト
 	struct PE_PROCESS {
 		u32	kind;			// PE_PROCESS_TRIANGLE / PE_PROCESS_CLEAR 
 		u32	buffer;			// 描き込み先のバッファ（積んだ時点のback）
@@ -65,8 +65,10 @@ public:
 		u32	dpctl;			// TRIANGLEのとき。Display control register（積んだ時点の値）
 		u32	icMask;			// TRIANGLEのとき。PE I-C mask register（積んだ時点の値）
 		u32	teControl;		// TRIANGLEのとき。TE control register（積んだ時点の値）
+		u32	meshPattern;	// TRIANGLEのとき。TE mesh pattern register（積んだ時点の値）
 		u32	clearColor;		// CLEARのとき。PE clear color value register（16bit）
 		u32	clearZ;			// TRIANGLE（Hidden clear中のZ比較）とCLEAR。PE clear Z value register（16bit）
+		u32	flashIc;		// TRIANGLEのとき。PE flash IC value register（積んだ時点の値）
 		TRIANGLE	tri;	// TRIANGLEのとき 
 	};
 
@@ -78,7 +80,16 @@ public:
 
 	// 処理を積む 
 	bool pushTriangle(
-		const TRIANGLE *tri, u16 peMask, u16 peTarget, u16 peControl, u16 peClearZ, u16 dpctl, u16 icMask, u16 teControl);
+		const TRIANGLE *tri,
+		u16 peMask,
+		u16 peTarget,
+		u16 peControl,
+		u16 peClearZ,
+		u16 dpctl,
+		u16 icMask,
+		u16 teControl,
+		u16 meshPattern,
+		u16 flashIc);
 	void swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden);
 
 	// 積んだ処理をGPUへ送る。draw()の前に1回呼ぶ 

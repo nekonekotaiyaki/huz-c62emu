@@ -394,13 +394,49 @@ void Core::TestInit()
 	const u16 clip[] = {0x8705, 0, 0, 255, 255};
 	SendCommand(clip, 5);
 
+#if 0
 	// TEコントロール。BCE、RJMとも0 
 	const u16 te_control[] = {0x8602, C6273_TE_CR_ICM};
 	SendCommand(te_control, 2);
+#else
+	// TEコントロール。I-Cカラーモード、ライト有効 
+	//const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN};
+	//const u16 te_control[] = {0x8602, C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN};
+	const u16 te_control[] = {
+		0x8602,
+		C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH | C6273_TE_CR_NNF
+		//C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH
+		//C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH | C6273_TE_CR_NNF | C6273_TE_CR_RJM
+	};
+	SendCommand(te_control, 2);
+#endif
+
+	// ノーマルマトリクス（単位行列）
+	const u16 nmtx[] = {0x810a, 0x7fff,0,0, 0,0x7fff,0, 0,0,0x7fff};
+	SendCommand(nmtx, 10);
+
+	// ライト1。-Z（奥）へ進む光。ライト2は使わない
+	const u16 light1[] = {0x8204, 0, 0, 0x8000};
+	SendCommand(light1, 4);
+
+	// ライト係数。ambient, diffuse1, diffuse2, specular1, specular2
+	//const u16 coef[] = {0x8406, 0x1000, 0x6000, 0, 0, 0};
+	const u16 coef[] = {0x8406, 0x1000, 0x4000, 0, 0x3000, 0};
+	SendCommand(coef, 6);
+
+	// すべて描く
+	const u16 mesh[] = {0x8902, 0xa5a5};
+	SendCommand(mesh, 2);	
 
 	// PEコントロール 
-	//const u16 pe_control[] = {0x9302, 0};
-	//SendCommand(pe_control, 2);
+	const u16 pe_control[] = {0x9302, 0};
+	//const u16 pe_control[] = {0x9302, C6273_PE_CR_FLSHI};
+	//const u16 pe_control[] = {0x9302, C6273_PE_CR_FLSHC};
+	SendCommand(pe_control, 2);
+	
+	// PE flash IC regisger
+	const u16 pe_flashic[] = {0x9802, 0x01c0};
+	SendCommand(pe_flashic, 2);
 
 	// PEクリアカラー 
 	const u16 clearColor[] = {0x9602, 0x0802};
@@ -428,16 +464,75 @@ void Core::TestDraw()
 
 	// Triangle list。[c,x,y,z] x3。色は12bitの白（I=8, C=1）
 #if 1
+
 	static u32 sFlip = 0;
 	sFlip ^= 1;
 	s16 a = sFlip ? 16384 : -16384;
+
+	const u16 pe_control[] = {0x9302, 0};
+	//const u16 pe_control[] = {0x9302, C6273_PE_CR_FOG | C6273_PE_CR_DZD};   // 0x0048
+	SendCommand(pe_control, 2);
+#if 1
+#if 0
 	const u16 tri[] = {
 		0x200d,
 		0x0001, 0,            (u16)a,  0,
 		0x0801, (u16)-16384, (u16)-a, 0,
 		0x0fc1, 16384,       (u16)-a, 0,
 	};
+#else
+	const u16 tri[] = {
+		0x200d,
+		0x0001, 0,            (u16)a,  0,        // 手前（z=0）
+		0x0001, (u16)-16384, (u16)-a, (u16)-16000, // 中間
+		0x0001, 16384,       (u16)-a, (u16)-32000, // 奥
+	};
+#endif
 	SendCommand(tri, 13);
+#else
+
+#if 1
+
+#if 0
+	const u16 tri[] = {
+		0x2116,
+		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, 0x7fff,	// 正面向き
+		0x0fc1, (u16)-16384, (u16)-a, 0,  0x5a82, 0x0000, 0x5a82,	// 45度
+		0x0fc1, 16384,       (u16)-a, 0,  0x7fff, 0x0000, 0x0000,	// 横向き
+	};
+
+#else // 法線反転 
+
+#if 0
+	const u16 tri[] = {
+		0x2116,
+		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, (u16)-0x7fff,	// 正面の裏
+		0x0fc1, (u16)-16384, (u16)-a, 0,  (u16)-0x5a82, 0x0000, (u16)-0x5a82,	// 135度（裏）
+		0x0fc1, 16384,       (u16)-a, 0,  0x7fff, 0x0000, 0x0000,	// 横向き（Z=0）
+	};
+#else	// 線
+	const u16 tri[] = {
+		0x2116,
+		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, (u16)-0x7fff,	// 正面の裏
+		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, (u16)-0x7fff,	// 正面の裏
+		0x0fc1, 16384,       (u16)-a, 0,  0x7fff, 0x0000, 0x0000,	// 横向き（Z=0）
+	};
+#endif
+#endif
+	SendCommand(tri, 22);	
+#else
+	const u16 tri[] = {
+		0x220e,
+		0,            (u16)a,  0,		// vertex 1
+		(u16)-16384, (u16)-a, 0,		// vertex 2
+		0x0fc1,					// 面の色
+		16384,       (u16)-a, 0,		// vertex 3
+		0x0000, 0x0000, 0x7fff,			// 面法線
+	};
+	SendCommand(tri, 14);
+#endif
+#endif
+
 #else
 	const u16 tri[] = {
 		0x200d,
@@ -447,6 +542,19 @@ void Core::TestDraw()
 	};
 	SendCommand(tri, 13);
 #endif
+
+
+	const u16 pe_control_shadow[] = {0x9302, C6273_PE_CR_SDW};
+	SendCommand(pe_control_shadow, 2);
+
+	const u16 shadow[] = {
+		0x200d,
+		0x0001, 0,           (u16)4096,  0,
+		0x0001, (u16)-4096,  (u16)-4096, 0,
+		0x0001, 4096,        (u16)-4096, 0,
+	};
+	SendCommand(shadow, 13);
+
 }
 #endif
 

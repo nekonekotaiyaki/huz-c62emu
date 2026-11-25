@@ -14,6 +14,7 @@ public:
 	IPEBus() { }
 	virtual ~IPEBus() { }
 	virtual u16 icMask() = 0;
+	virtual u16 flashIc() = 0;
 	virtual u16 clearZ() = 0;
 	virtual u16 clearColor() = 0;
 	virtual u16 clearMask() = 0;
