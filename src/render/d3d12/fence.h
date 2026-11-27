@@ -20,6 +20,7 @@ public:
 	s32 signal();
 	s32 wait();
 	s32 syncGpu();
+	bool isDone();
 
 private:
 	ID3D12CommandQueue	*mCmdQueue;

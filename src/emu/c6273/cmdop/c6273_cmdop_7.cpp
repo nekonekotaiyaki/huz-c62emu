@@ -7,18 +7,46 @@
 namespace c62emu {
 namespace c6273 {
 
+//--------------------------------------------------------------------------------------------------
+// CmdOp7
+// Desc		: コンストラクタ 
+// Param	: PE
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 CmdOp7::CmdOp7(ICmdDispatcher *pe)
 {
 	// 破棄しちゃダメ 
 	mPE = pe;
 }
+//--------------------------------------------------------------------------------------------------
+// ~CmdOp7
+// Desc		: デストラクタ 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 CmdOp7::~CmdOp7()
 {
 }
+//--------------------------------------------------------------------------------------------------
+// exec
+// Desc		: コマンドデコード処理 
+// Param	: 入力コマンドワード 
+// Return	: ステータス 
+//--------------------------------------------------------------------------------------------------
 s32 CmdOp7::exec(u16 word)
 {
-	(void)word;
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	// [x address][y address]。ヘッダのコマンド長は3（ヘッダ＋2ワード） 
+	mWordBuffer[mWordCounter++] = word;
+	if (mWordCounter >= 2) {
+		if (mPE) {
+			// ヘッダのオプション：0=D/Z bufferから、1=Texture bufferから（未実装）
+			u32 option = (mHeader & 0x0f00) >> 8;
+			u8 kind = (option == 0x1) ? C62EMU_ICMD_DISPATCH_KIND_FROM_TBUF : C62EMU_ICMD_DISPATCH_KIND_FROM_DZBUF;
+			mPE->readPixel(kind, mWordBuffer[0], mWordBuffer[1]);
+		}
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
+	}
+	return (C62EMU_CMD_OP_STAT_CONTINUE);
 }
 
 }	// c6273

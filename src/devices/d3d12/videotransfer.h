@@ -28,6 +28,10 @@ public:
 	s32 dispatchSync();
 	s32 sync();
 
+	// 待たない完了確認。dispatch()のあとにsignal()し、isDone()をポーリングする 
+	s32 signal();
+	bool isDone();
+
 protected:
 	virtual void BuildTables(RootSignature *rootSig) = 0;
 	virtual void BindResources(ID3D12GraphicsCommandList *list) = 0;

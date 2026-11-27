@@ -212,7 +212,6 @@ void PE::consumeClocks(u32 clocks)
 {
 	mCycles -= (s32)clocks;
 }
-
 //--------------------------------------------------------------------------------------------------
 // putImage
 // Desc		: 指定先にイメージを書き込む 
@@ -223,6 +222,38 @@ void PE::consumeClocks(u32 clocks)
 //--------------------------------------------------------------------------------------------------
 void PE::putImage(u8 kind, u16 *data, u16 size)
 {
+	// データの並び 
+	//   TO_DZBUF（0x60）   : [default Z][left][top][right][bottom][d]...
+	//   TO_DZBUF_DZ（0x62）: [left][top][right][bottom][d][z]...
+	// 座標は、x=9bit、y=8bit（下位のビットだけ使う）。
+	// TO_TBUF（0x61）は、Texture bufferが未実装のため捨てる 
+	bool withZ = false;
+	u32 head = 0;
+	u16 defaultZ = 0;
+	switch (kind) {
+	case C62EMU_ICMD_DISPATCH_KIND_TO_DZBUF:
+		if (size < 5) {
+			return;
+		}
+		defaultZ = data[0];
+		head = 1;
+		break;
+	case C62EMU_ICMD_DISPATCH_KIND_TO_DZBUF_DZ:
+		if (size < 4) {
+			return;
+		}
+		withZ = true;
+		break;
+	default:
+		return;
+	}
+	u16 left = data[head + 0] & 0x1ff;
+	u16 top = data[head + 1] & 0xff;
+	u16 right = data[head + 2] & 0x1ff;
+	u16 bottom = data[head + 3] & 0xff;
+	mRasterizer->putImage(left, top, right, bottom, &data[head + 4], size - (head + 4), withZ, defaultZ);
+
+	// TODO: Put imageのPEの時間（Busyと合わせる）。いまは消費しない 
 }
 //--------------------------------------------------------------------------------------------------
 // readPixel
@@ -234,6 +265,19 @@ void PE::putImage(u8 kind, u16 *data, u16 size)
 //--------------------------------------------------------------------------------------------------
 void PE::readPixel(u8 kind, u16 x, u16 y)
 {
+	// Texture buffer（0x71）は未実装のため捨てる。
+	// D/Z buffer（0x70）は、RBSEL（PE target register）で、DisplayかZかを選ぶ。
+	// 結果は、ラスタライザが、1フレーム後から、pullReadBack()で返す。CoreのreadReg()が、RDBKを読まれた時点で呼ぶ。
+	// 座標は、x=9bit、y=8bit（下位のビットだけ使う）
+	if (kind != C62EMU_ICMD_DISPATCH_KIND_FROM_DZBUF) {
+		return;
+	}
+	// 積む順序は、コマンドの順のまま（ラスタライザのFIFO）。結果は、次のフレームの先頭でRBDONEが立ち、
+	// RDBKを読んだ時点で返る。
+	mRasterizer->readPixel(x & 0x1ff, y & 0xff);
+
+	// TODO: Read pixelのPEの時間（1画素 C6273_CLK_READPIXEL。Busyと合わせる）。いまは消費しない 
+
 }
 //--------------------------------------------------------------------------------------------------
 // fillBuffer
@@ -248,6 +292,10 @@ void PE::readPixel(u8 kind, u16 x, u16 y)
 //--------------------------------------------------------------------------------------------------
 void PE::fillbuffer(u16 l, u16 t, u16 r, u16 b, u16 d, u16 z)
 {
+	// 座標は、x=9bit、y=8bit（下位のビットだけ使う）
+	mRasterizer->fillBuffer(l & 0x1ff, t & 0xff, r & 0x1ff, b & 0xff, d, z);
+
+	// TODO: Fill bufferの時間（1画素あたりのクロック）は、まだ消費しない 
 }
 //--------------------------------------------------------------------------------------------------
 // readReg

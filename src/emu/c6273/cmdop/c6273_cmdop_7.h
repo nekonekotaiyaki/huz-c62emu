@@ -22,6 +22,7 @@ public:
 
 private:
 	ICmdDispatcher	*mPE;
+	u16	mWordBuffer[2];
 };
 
 }	// c6273

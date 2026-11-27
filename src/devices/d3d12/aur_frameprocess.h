@@ -23,6 +23,19 @@
 // 三角形が使えない数。クリアのために空けておく 
 #define	AUR_QUEUE_RESERVE		(16)
 
+// Put imageのイメージを置くバッファの大きさ（ワード数）。
+// 1画面分に溜まるイメージの量より十分多くしておく 
+#define	AUR_IMAGE_MAX			(65536)
+
+// 1画面（ビデオ転送の間）に溜められるRead pixelの数 
+#define	AUR_READ_MAX			(320 * 240)
+
+// 物理バッファの画素数 
+#define	AUR_PIXELS				(AUR_BUFF_W * AUR_BUFF_H)
+
+// Read pixelの座標が、有効でないときの印（物理画素の位置の代わり）
+#define	AUR_READ_INVALID		(0xffffffff)
+
 // PE frame control registerのBSL（Buffer select）
 #define	AUR_FC_BSL_BUFFER0		(0)			// Buffer 0をfrontにする
 #define	AUR_FC_BSL_BUFFER1		(1)			// Buffer 1をfrontにする
@@ -36,7 +49,10 @@ public:
 	enum {
 		PE_PROCESS_TRIANGLE = 0,
 		PE_PROCESS_CLEAR = 1,
-		PE_PROCESS_INVALIDATE = 2	// PVLDを全画素「未描画」にする（Hidden clear）
+		PE_PROCESS_INVALIDATE = 2,	// PVLDを全画素「未描画」にする（Hidden clear）
+		PE_PROCESS_FILL = 3,		// Fill buffer
+		PE_PROCESS_PUT = 4,			// Put image
+		PE_PROCESS_READ = 5			// Read pixel
 	};
 
 	// TEが作ったセットアップ済み三角形 
@@ -55,7 +71,7 @@ public:
 	};
 
 	// PEがバッファに対して順に行う処理 
-	// シェーダーのPE_PROCESSと同じ並び。120バイト
+	// シェーダーのPE_PROCESSと同じ並び。148バイト
 	struct PE_PROCESS {
 		u32	kind;			// PE_PROCESS_TRIANGLE / PE_PROCESS_CLEAR 
 		u32	buffer;			// 描き込み先のバッファ（積んだ時点のback）
@@ -69,6 +85,13 @@ public:
 		u32	clearColor;		// CLEARのとき。PE clear color value register（16bit）
 		u32	clearZ;			// TRIANGLE（Hidden clear中のZ比較）とCLEAR。PE clear Z value register（16bit）
 		u32	flashIc;		// TRIANGLEのとき。PE flash IC value register（積んだ時点の値）
+		u32	left;			// FILL / PUTのとき。矩形（論理座標）
+		u32	top;
+		u32	right;
+		u32	bottom;
+		u32	imageOffset;	// PUTのとき。イメージバッファ内の先頭（ワード）
+		u32	imageCount;		// PUTのとき。イメージのワード数 
+		u32	imageMode;		// PUTのとき。0=[d]の並び（Zはclear Zの欄にdefault Z）、1=[d,z]の並び 
 		TRIANGLE	tri;	// TRIANGLEのとき 
 	};
 
@@ -90,6 +113,20 @@ public:
 		u16 teControl,
 		u16 meshPattern,
 		u16 flashIc);
+	bool pushFillBuffer(
+		u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z, u16 peMask, u16 peTarget);
+	bool pushPutImage(
+		u16 left, u16 top, u16 right, u16 bottom,
+		const u16 *data, u32 words, bool withZ, u16 defaultZ, u16 peTarget);
+	bool pushReadPixel(u32 pos);
+
+	// Read pixel。エントリの数と、結果の読み戻し 
+	// issueReadCopy()は、積んだエントリの結果を、読み戻し用バッファ（destIndex面）へコピーするよう命令する。
+	// dispatch()してsignal()するだけで、待たない。完了は、readDone()でポーリングする 
+	s32 issueReadCopy(u32 destIndex, u32 entryCount);
+	bool readDone();					// 待たない 
+	void waitRead();					// 終わるまで待つ 
+	bool fetchReadResults(u32 destIndex, u32 entryCount, u32 *out);	// 完了後に、各エントリの結果を読む 
 	void swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden);
 
 	// 積んだ処理をGPUへ送る。draw()の前に1回呼ぶ 
@@ -98,8 +135,22 @@ public:
 
 	inline void clearQueue() {
 		mQueue.clear();
+		mImageData.clear();
+		mReadEntries.clear();
 	}
 
+	inline u32 readEntryCount() {
+		return ((u32)mReadEntries.size());
+	}
+	inline u32 copyBytes() {
+		return (mCopyBytes);
+	}
+	inline ID3D12Resource *readback(u32 index) {
+		return (mReadback[index]);
+	}
+	inline u32 copyDest() {
+		return (mCopyDest);
+	}
 	inline u32 queued() {
 		return ((u32)mQueue.size());
 	}
@@ -118,6 +169,18 @@ public:
 	}
 	inline ComputeBuffer *processBuff() {
 		return (mProcessBuff);
+	}
+	inline ComputeBuffer *imageBuff() {
+		return (mImageBuff);
+	}
+	inline ComputeBuffer *readBuff() {
+		return (mReadBuff);
+	}
+	inline ComputeBuffer *pixStartBuff() {
+		return (mPixStart);
+	}
+	inline ComputeBuffer *pixListBuff() {
+		return (mPixList);
 	}
 	inline ConstantBuffer *control() {
 		return (mCtl);
@@ -148,12 +211,22 @@ private:
 	};
 	GraphicsContext	*mGfxContext;
 	Processor		*mCompute;
-	ComputeBuffer	*mFrameBuff[2];	
-	ComputeBuffer	*mZBuff;	
-	ComputeBuffer	*mProcessBuff;	
 	ConstantBuffer	*mCtl;
-	u32	mFrameBack;					// 描き込み先のバッファ。frontはその反対 
+	ComputeBuffer	*mProcessBuff;	
+	ComputeBuffer	*mPixStart;			// 画素ごとのエントリの先頭（u32 x (AUR_PIXELS+1)）
+	ComputeBuffer	*mPixList;			// 画素ごとにまとめたエントリ番号 
+	ComputeBuffer	*mImageBuff;		// Put imageのイメージ（u32/ワード）
+	ComputeBuffer	*mFrameBuff[2];		// Frame Buffer
+	ComputeBuffer	*mZBuff;			// Z Buffer
+	ComputeBuffer	*mReadBuff;			// Read pixelのエントリ（2 x u32/件）
+	ID3D12Resource	*mReadback[2];		// Read pixelの結果の読み戻し先（READBACKヒープ。エントリと同じ並び）
+	u32				mCopyBytes;			// dispatch()の最後にコピーするバイト数。0=コピーなし 
+	u32				mCopyDest;			// そのコピーの先の面 
+	bool			mReadInFlight;		// issueRead()したdispatchが、まだ完了を確認されていない 
+	u32	mFrameBack;						// 描き込み先のバッファ。frontはその反対 
 	std::vector<PE_PROCESS>	mQueue;
+	std::vector<u32>	mReadEntries;	// Read pixelのエントリ。物理画素の位置（AUR_READ_INVALIDは範囲外）
+	std::vector<u32>	mImageData;		// Put imageのイメージ。キューと同じ寿命 
 };
 }	// c62emu
 
