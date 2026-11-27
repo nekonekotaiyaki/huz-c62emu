@@ -43,6 +43,26 @@ public:
 	virtual void attachPE(IPEBus *pe) = 0;
 
 	virtual void latchRaster(s32 line) = 0;
+
+	// バッファ操作。PEのmask / target registerは、積む時点の値を使う。
+	// 座標は論理座標（320x200モードも256x256への変換は不要）。
+	// fillBuffer: 矩形をd（Display）、z（Z）で埋める。
+	// putImage: 矩形にイメージを書く。withZ=falseは[d]の並び（Zはdefault Z）、withZ=trueは[d,z]の並び 
+	// Read pixel。座標は論理座標。RBSEL（PE target register）で、Display bufferかZ bufferかを選ぶ。
+	// 積んだ順に、フレームの最後にGPUから読み戻しを発行する（待たない）。
+	virtual void readPixel(u16 x, u16 y) = 0;
+
+	// 読み戻した結果が、返す順に残っていれば真 
+	virtual bool hasReadBack() = 0;
+
+	// 結果を、積んだ順に1つ取り出す。GPUの読み戻しが、まだ終わっていなければ、ここで待つ（普通は終わっている）。
+	// 結果がなければ偽 
+	virtual bool pullReadBack(u16 *value) = 0;
+
+	virtual void fillBuffer(u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z) = 0;
+	virtual void putImage(
+		u16 left, u16 top, u16 right, u16 bottom,
+		const u16 *data, u32 words, bool withZ, u16 defaultZ) = 0;
 };
 
 }	// c62emu

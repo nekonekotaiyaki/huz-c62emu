@@ -14,6 +14,8 @@
 #include "render/d3d12/constantbuffer.h"
 #include "videotransfer.h"
 #include "aur_frameprocess.h"
+#include <deque>
+#include <vector>
 
 // 解像度 
 #define	AUR_VCE_VERTICAL_RESO	(240)
@@ -47,6 +49,13 @@ public:
 		s32 shiftY) override;
 	virtual void attachPE(IPEBus *pe) override;
 	virtual void latchRaster(s32 line) override;
+	virtual void readPixel(u16 x, u16 y) override;
+	virtual bool hasReadBack() override;
+	virtual bool pullReadBack(u16 *value) override;
+	virtual void fillBuffer(u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z) override;
+	virtual void putImage(
+		u16 left, u16 top, u16 right, u16 bottom,
+		const u16 *data, u32 words, bool withZ, u16 defaultZ) override;
 
 	s32 readBack(u32 *out);
 
@@ -112,6 +121,20 @@ private:
 		u16	icMask;			// PE I-C mask register
 		s32	shiftY;			// 垂直のずらし（EVB - VCE表示開始ラスター）
 	};
+	// Read pixelの結果は、FIFOで返す。FIFOの1つが、Read pixel 1つ。
+	// 結果の値は、GPUが書く。1フレームぶん（バッチ）まとめて、フレームの終わりに読み戻す 
+	struct READ_ENTRY {
+		u32		batch;		// 結果が入っているバッチの番号 
+		u32		index;		// バッチの中の位置 
+		bool	z;			// 真=Z buffer、偽=Display buffer（RBSEL）
+	};
+	struct READ_BATCH {
+		std::vector<u32>	results;	// 結果（D | Z<<16）。読み戻したあと 
+		u32		dest;					// 読み戻し用バッファの面 
+		u32		count;					// エントリの数 
+		u32		remaining;				// まだ返していないエントリの数 
+		bool	fetched;				// 結果を読み戻した 
+	};
 	struct RASTER {
 		u32	front;		// そのラスターで読むバッファ 
 		u32	pos;		// そのラスターの時点までに積まれたPE_PROCESSの数 
@@ -128,6 +151,8 @@ private:
 		const s16 *st,
 		u16 cr);
 	s32 TransferLines(const RASTER *r, u32 first, u32 end);
+	void IssueReadBatch();
+	void FetchBatch(READ_BATCH *b);
 	void LatchSlot(RASTER *r, u32 pos);
 
 	GraphicsContext	*mGfxContext;
@@ -137,7 +162,12 @@ private:
 	ComputeBuffer	*mDBuff[2];	
 	ConstantBuffer	*mCtl;
 	u32	mBack;
-	u32	mDropped;					// キュー満杯で捨てた三角形の数 
+	std::deque<READ_ENTRY>	mReadFifo;	// 返す順。フレームの終わりに、mReadCurから移す 
+	std::vector<READ_ENTRY>	mReadCur;	// いまのフレームで積んだエントリ 
+	std::deque<READ_BATCH>	mBatches;	// 読み戻しのバッチ。先頭の番号がmBatchBase 
+	u32	mBatchBase;						// mBatchesの先頭のバッチの番号 
+	u32	mDest;							// 次に使う、読み戻し用バッファの面 
+	u32	mDropped;						// キュー満杯で捨てた三角形の数 
 	FRAME	mFrameReg;
 	RASTER	mRaster[AUR_VCE_VERTICAL_RESO];
 };

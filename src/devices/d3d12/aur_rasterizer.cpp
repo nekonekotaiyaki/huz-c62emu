@@ -7,6 +7,10 @@
 #include "devices/d3d12/shader/devices_shader_generated.h"
 #include <stdio.h>
 
+// PE target registerのRBSEL（Z bufferを読む） 
+#define	AUR_PE_TARGET_RBSEL_Z	(1 << 0)
+
+
 // 正規スクリーン座標(xs, ys, zs)は 1.0.15（32768 = 1.0）。
 // 画面に映る範囲は -1.0 <= xs < 1.0（上端は限りなく1.0に近い値）。
 // 論理領域(-7.0 <= x < 8.0 など)は、16bitに切り詰める前の値に対する範囲と解釈している。
@@ -85,6 +89,8 @@ AurRasterizer::AurRasterizer(GraphicsContext *gfxContext)
 	mCtl = nullptr;
 	mBack = 0;
 	mDropped = 0;
+	mBatchBase = 0;
+	mDest = 0;
 
 	// リセット直後のPEレジスタ。swap()が呼ばれるまでの出力に使う 
 	mFrameReg.dpctl = 0;
@@ -243,6 +249,10 @@ s32 AurRasterizer::dispatch()
 			return (-1);
 		}
 	}
+
+	// Read pixelがあれば、結果の読み戻しを命令する（待たない）。結果は、1フレーム後から、pullReadBack()が返す。
+	// 値は、シェーダーが、PE_PROCESSの順序の位置で書いたもの。描画は、dispatchSyncで終わっている 
+	IssueReadBatch();
 	mFrame->clearQueue();
 
 	// 出力面を適用 
@@ -309,6 +319,120 @@ u32 AurRasterizer::drawTriangle(
 		mDropped++;
 	}
 	return (tri.pixels);
+}
+//--------------------------------------------------------------------------------------------------
+// fillBuffer
+// Desc		: Fill buffer。矩形をDisplay bufferとZ bufferへ、指定値で埋める 
+// Param	: left, top, right, bottom（論理座標）
+//			: Display bufferの値 
+//			: Z bufferの値 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::fillBuffer(u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z)
+{
+	bool result = mFrame->pushFillBuffer(
+		left, top, right, bottom, d, z, mPE->mask(), mPE->target());
+	if (!result) {
+		mDropped++;
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// putImage
+// Desc		: Put image。矩形にイメージを書く 
+// Param	: left, top, right, bottom（論理座標）
+//			: イメージ（withZ=falseは[d]の並び、withZ=trueは[d,z]の並び）
+//			: イメージのワード数 
+//			: 真=Z付き 
+//			: default Z（withZ=falseのとき、全画素のZになる）
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::putImage(
+	u16 left, u16 top, u16 right, u16 bottom,
+	const u16 *data, u32 words, bool withZ, u16 defaultZ)
+{
+	bool result = mFrame->pushPutImage(
+		left, top, right, bottom, data, words, withZ, defaultZ, mPE->target());
+	if (!result) {
+		mDropped++;
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// readPixel
+// Desc		: Read pixel。画素の値を読み出す要求を積む（結果は1フレーム後から）
+// Param	: x（論理座標）
+// 			: y（論理座標）
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::readPixel(u16 x, u16 y)
+{
+	// 論理座標から、物理の位置へ。AurFrameProcess.cshの、物理から論理への変換の逆。
+	// CAUTION: 座標が有効範囲の外のときの値は、マニュアルに記述がない。ここでは0を返す 
+	const bool wide = (mFrameReg.peControl & AUR_PE_CR_WDM) != 0;
+	u32 pos = AUR_READ_INVALID;
+	if (!wide) {
+		if ((x < 256) && (y < 240)) {
+			pos = (u32)y * AUR_BUFF_W + x;
+		}
+	}
+	else if ((x < 320) && (y < 200)) {
+		if (x < 256) {
+			pos = (u32)y * AUR_BUFF_W + x;
+		}
+		else {
+			pos = (u32)(200 + (y >> 2)) * AUR_BUFF_W + (u32)(y & 3) * 64 + (x - 256);
+		}
+	}
+
+	if (!mFrame->pushReadPixel(pos)) {
+		mDropped++;
+		return;
+	}
+	READ_ENTRY e;
+	e.batch = 0;
+	e.index = (u32)mReadCur.size();
+	e.z = (mPE->target() & AUR_PE_TARGET_RBSEL_Z) != 0;
+	mReadCur.push_back(e);
+}
+//--------------------------------------------------------------------------------------------------
+// hasReadBack
+// Desc		: 読み戻した結果が、返す順に残っているか 
+// Param	: なし 
+// Return	: 真=残っている 
+//--------------------------------------------------------------------------------------------------
+bool AurRasterizer::hasReadBack()
+{
+	return (!mReadFifo.empty());
+}
+//--------------------------------------------------------------------------------------------------
+// pullReadBack
+// Desc		: Read pixelの結果を、積んだ順に1つ取り出す。
+//			: GPUの読み戻しが、まだ終わっていなければ、ここで待つ（普通は、終わっている）
+// Param	: 結果の出力先（RDBKの値）
+// Return	: 真=取り出した 
+//			: 偽=結果がない 
+//--------------------------------------------------------------------------------------------------
+bool AurRasterizer::pullReadBack(u16 *value)
+{
+	if (mReadFifo.empty()) {
+		return (false);
+	}
+	const READ_ENTRY e = mReadFifo.front();
+	mReadFifo.pop_front();
+
+	READ_BATCH *b = &mBatches[e.batch - mBatchBase];
+	if (!b->fetched) {
+		FetchBatch(b);
+	}
+	const u32 r = b->results[e.index];
+	*value = e.z ? (u16)(r >> 16) : (u16)(r & 0xffff);
+
+	// 全部返したバッチは捨てる 
+	b->remaining--;
+	while (!mBatches.empty() && (mBatches.front().remaining == 0)) {
+		mBatches.pop_front();
+		mBatchBase++;
+	}
+	return (true);
 }
 //--------------------------------------------------------------------------------------------------
 // attachPE
@@ -435,6 +559,64 @@ s32 AurRasterizer::InitBuffers(ID3D12Device *dev)
 		return (-1);
 	}
 	return (0);
+}
+//--------------------------------------------------------------------------------------------------
+// IssueReadBatch
+// Desc		: いまのフレームのRead pixelの結果を、読み戻し用バッファへコピーするよう命令する（待たない）。
+//			: フレームの終わり（描画が終わったあと）で呼ぶ。バッチは、1フレーム後から返し始める 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::IssueReadBatch()
+{
+	const u32 n = mFrame->readEntryCount();
+	if ((n == 0) || (mReadCur.size() != n)) {
+		mReadCur.clear();
+		return;
+	}
+
+	// 同じ面を使っている前のバッチが、まだ読み戻されていなければ、先に読み戻す 
+	for (auto it = mBatches.begin(); it != mBatches.end(); ++it) {
+		if (!it->fetched && (it->dest == mDest)) {
+			FetchBatch(&(*it));
+		}
+	}
+
+	if (mFrame->issueReadCopy(mDest, n) < 0) {
+		C62EMU_LOG_ERROR("devices", "AurRasterizer::IssueReadBatch(): failed. Read pixel returns 0.");
+	}
+	mBatches.emplace_back();
+	READ_BATCH &b = mBatches.back();
+	b.dest = mDest;
+	b.count = n;
+	b.remaining = n;
+	b.fetched = false;
+	const u32 number = mBatchBase + (u32)mBatches.size() - 1;
+
+	// いまのフレームのエントリを、FIFOの後ろへ 
+	for (u32 i = 0; i < n; i++) {
+		mReadCur[i].batch = number;
+		mReadFifo.push_back(mReadCur[i]);
+	}
+	mReadCur.clear();
+	mDest ^= 1;
+}
+//--------------------------------------------------------------------------------------------------
+// FetchBatch
+// Desc		: バッチの結果を、読み戻し用バッファから読む。GPUが、まだ終わっていなければ待つ 
+// Param	: バッチ 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::FetchBatch(READ_BATCH *b)
+{
+	if (!mFrame->readDone()) {
+		mFrame->waitRead();
+	}
+	b->results.assign(b->count, 0);
+	if (!mFrame->fetchReadResults(b->dest, b->count, b->results.data())) {
+		C62EMU_LOG_ERROR("devices", "AurRasterizer::FetchBatch(): failed. Read pixel returns 0.");
+	}
+	b->fetched = true;
 }
 //--------------------------------------------------------------------------------------------------
 // TransferLines

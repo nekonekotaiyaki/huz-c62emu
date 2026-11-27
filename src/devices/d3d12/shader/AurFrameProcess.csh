@@ -34,7 +34,7 @@ struct TRIANGLE {
 	uint	pixels;
 };
 
-// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。120バイト）
+// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。148バイト）
 //   kind=0 三角形。maskはPE mask register、peTargetはPE target register、
 //          peControlはPE control register、clearZはPE clear Z value register、
 //          dpctlはDisplay control register、icMaskはPE I-C mask register、
@@ -43,6 +43,11 @@ struct TRIANGLE {
 //   kind=1 クリア。maskはPE clear mask register、clearColorはPE clear color value register（16bit）、
 //          clearZはPE clear Z value register
 //   kind=2 PVLD（ピクセルバリッドフラグ）を全画素「未描画」にする（Hidden clear）
+//   kind=3 Fill buffer。maskはPE mask register、peTargetはPE target register、left/top/right/bottomは矩形（論理座標）、
+//          clearColorがDisplay bufferの値、clearZがZ bufferの値
+//   kind=5 Read pixel。imageOffset/imageCountは、受け持つエントリの範囲（u3の件数）
+//   kind=4 Put image。peTargetはPE target register、矩形、imageOffset/imageCountはイメージ（t1）の範囲（ワード）、
+//          imageModeは0=[d]の並び（Zはclear Zの欄のdefault Z）、1=[d,z]の並び
 //   bufferは描き込み先のバッファ（0/1）
 struct PE_PROCESS {
 	uint		kind;
@@ -57,12 +62,22 @@ struct PE_PROCESS {
 	uint		clearColor;
 	uint		clearZ;
 	uint		flashIc;
+	uint		left;
+	uint		top;
+	uint		right;
+	uint		bottom;
+	uint		imageOffset;
+	uint		imageCount;
+	uint		imageMode;
 	TRIANGLE	tri;
 };
 
-#define	PE_PROCESS_TRIANGLE	(0)
-#define	PE_PROCESS_CLEAR	(1)
+#define	PE_PROCESS_TRIANGLE		(0)
+#define	PE_PROCESS_CLEAR		(1)
 #define	PE_PROCESS_INVALIDATE	(2)
+#define	PE_PROCESS_FILL			(3)
+#define	PE_PROCESS_PUT			(4)
+#define	PE_PROCESS_READ			(5)
 
 // Display bufferのPVLD（Pixel valid flag）。bit13:12
 // CAUTION: PVLDの2bitが何に対応するかは、マニュアルに記述がない。
@@ -75,6 +90,7 @@ struct PE_PROCESS {
 
 // PE target registerのWBEN（Write Buffer Enable）
 #define	PE_TARGET_WBEN_D	(1 << 1)	// WBEN[0]。Display bufferへの書き込み許可
+#define	PE_TARGET_RBSEL_Z	(1 << 0)	// RBSEL。Z bufferを読む
 #define	PE_TARGET_WBEN_Z	(1 << 2)	// WBEN[1]。Z bufferへの書き込み許可
 
 // Display control registerのHCE（Hidden Clear Enable）
@@ -99,9 +115,13 @@ struct PE_PROCESS {
 #define	PE_CONTROL_FWOZ		(1 << 14)	// Zなしフォグ
 #define	PE_CONTROL_SSFT		(1 << 15)	// シャドウのシフト量（0=1bit、1=2bit）
 
-StructuredBuffer<PE_PROCESS>	Processes : register(t0);
+StructuredBuffer<PE_PROCESS>	Processes	: register(t0);	// PE処理用パラメータ 
+StructuredBuffer<uint>	Image 				: register(t1);	// Put imageのイメージ（ワード）
+StructuredBuffer<uint> PixStart				: register(t2);	// 画素ごとのエントリの先頭（AUR_PIXELS+1個）。ReadListの範囲
+StructuredBuffer<uint> PixList 				: register(t3);	// 画素ごとにまとめたエントリ番号（エントリ順）
 RWBuffer<uint> Buff0	: register(u0);	// Frame Buffer 0。256x256
 RWBuffer<uint> Buff1	: register(u1);	// Frame Buffer 1。256x256
+RWBuffer<uint> ReadBuff : register(u3);	// Read pixelのエントリ。2ワード/件（[0]=物理画素の位置、[1]=結果 D | Z<<16）
 RWBuffer<uint> ZBuff	: register(u2);	// Z Buffer。256x256、16bit（単一バッファ。0x0000が最遠）
 
 cbuffer Control : register(b0) {
@@ -339,6 +359,70 @@ void main(
 
 			// Hidden clear。画素の色は触らず、PVLDだけを「未描画」にする 
 			color[t] = color[t] & ~PVLD_MASK;
+		}
+		else if (e.kind == PE_PROCESS_READ) {
+
+			// Read pixel（3.6.7）。この処理の順序の位置での画素の値を、エントリの結果へ書く。
+			// エントリは、CPUが画素ごとにまとめてある（PixStart/PixList）ので、自分の画素のエントリだけを見る。
+			// この処理が受け持つエントリは、imageOffsetからimageCount個。
+			// 値は、Display bufferの16bit（上位4bitを含む）を下位に、Z bufferの16bitを上位に詰める。
+			// DisplayとZのどちらを返すかは、RBSEL（PE target register）で、返す側が選ぶ 
+			uint k = PixStart[pos];
+			uint kEnd = PixStart[pos + 1];
+			for (; k < kEnd; k++) {
+				uint ent = PixList[k];
+				if ((ent >= e.imageOffset) && (ent < (e.imageOffset + e.imageCount))) {
+					ReadBuff[ent * 2 + 1] = (color[t] & 0xffff) | ((zbuf & 0xffff) << 16);
+				}
+			}
+		}
+		else if ((e.kind == PE_PROCESS_FILL) || (e.kind == PE_PROCESS_PUT)) {
+
+			// Fill buffer（3.6.10.1）、Put image（3.6.6）。矩形の中の画素に、値を書く。
+			// 書き込みはPE target registerのWBENに従う（Display bufferとZ bufferを別々に止められる）。
+			// Fill bufferは、PE mask registerもDisplay bufferに効く。
+			// Put imageは、イメージの16bitをそのままDisplay bufferに書く（上位4bitもデータの値。
+			// ディザの乱数面をロードするのに使う）。
+			// CAUTION: Put imageにPE mask registerが効くかは、マニュアルに記述がない（Fill bufferには明記）。ここでは効かせない。
+			// CAUTION: イメージは、矩形の左上から右へ、1行ずつ下へ並ぶものとする。イメージが矩形に足りないとき、
+			//          足りない画素は書かない。矩形がleft>rightまたはtop>bottomのときは、何も書かない。
+			// CAUTION: 矩形の座標がバッファの外（物理256x256に入らない）のときの動作は不明。ここでは、論理座標が
+			//          有効な画素だけを書く 
+			if (valid && (p.x >= (int)e.left) && (p.x <= (int)e.right) && (p.y >= (int)e.top) && (p.y <= (int)e.bottom)) {
+				uint wd = 0;
+				uint wz = e.clearZ & 0xffff;
+				bool have = true;
+				uint dmask = 0xffff;
+				if (e.kind == PE_PROCESS_FILL) {
+					wd = e.clearColor & 0xffff;
+					dmask = e.mask & 0xffff;
+				}
+				else {
+					uint w = e.right - e.left + 1;
+					uint idx = (uint)(p.y - (int)e.top) * w + (uint)(p.x - (int)e.left);
+					if (e.imageMode == 0) {
+						have = (idx < e.imageCount);
+						if (have) {
+							wd = Image[e.imageOffset + idx] & 0xffff;
+						}
+					}
+					else {
+						have = ((idx * 2 + 1) < e.imageCount);
+						if (have) {
+							wd = Image[e.imageOffset + idx * 2] & 0xffff;
+							wz = Image[e.imageOffset + idx * 2 + 1] & 0xffff;
+						}
+					}
+				}
+				if (have) {
+					if ((e.peTarget & PE_TARGET_WBEN_D) != 0) {
+						color[t] = (color[t] & ~dmask) | (wd & dmask);
+					}
+					if ((e.peTarget & PE_TARGET_WBEN_Z) != 0) {
+						zbuf = wz;
+					}
+				}
+			}
 		}
 		else if (valid) {
 			TRIANGLE tri = e.tri;

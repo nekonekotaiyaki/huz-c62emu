@@ -24,6 +24,15 @@ AurFrameProcess::AurFrameProcess(GraphicsContext *gfxContext)
 	mFrameBuff[1] = nullptr;
 	mZBuff = nullptr;
 	mProcessBuff = nullptr;
+	mImageBuff = nullptr;
+	mReadBuff = nullptr;
+	mPixStart = nullptr;
+	mPixList = nullptr;
+	mReadback[0] = nullptr;
+	mReadback[1] = nullptr;
+	mCopyBytes = 0;
+	mCopyDest = 0;
+	mReadInFlight = false;
 	mCtl = nullptr;
 	mFrameBack = 0;
 }
@@ -82,6 +91,28 @@ s32 AurFrameProcess::shutdown()
 	if (mProcessBuff) {
 		delete mProcessBuff;
 		mProcessBuff = nullptr;
+	}
+	if (mImageBuff) {
+		delete mImageBuff;
+		mImageBuff = nullptr;
+	}
+	for (s32 i = 0; i < 2; i++) {
+		if (mReadback[i]) {
+			mReadback[i]->Release();
+			mReadback[i] = nullptr;
+		}
+	}
+	if (mPixList) {
+		delete mPixList;
+		mPixList = nullptr;
+	}
+	if (mPixStart) {
+		delete mPixStart;
+		mPixStart = nullptr;
+	}
+	if (mReadBuff) {
+		delete mReadBuff;
+		mReadBuff = nullptr;
 	}
 	if (mZBuff) {
 		delete mZBuff;
@@ -142,6 +173,195 @@ bool AurFrameProcess::pushTriangle(
 	process.clearZ = peClearZ;
 	process.tri = *tri;
 	mQueue.push_back(process);
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// pushFillBuffer
+// Desc		: Fill bufferを積む。描き込み先は、いまのbackになる 
+// Param	: left, top, right, bottom（論理座標）
+//			: Display bufferの値 
+//			: Z bufferの値 
+//			: PE mask register（Display bufferへの書き込みマスク）
+//			: PE target register（WBEN：Display / Z bufferの書き込み許可）
+// Return	: 真=積んだ 
+//			: 偽=キューが満杯で捨てた 
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::pushFillBuffer(
+	u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z, u16 peMask, u16 peTarget)
+{
+	if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
+		return (false);
+	}
+	PE_PROCESS process = {};
+	process.kind = PE_PROCESS_FILL;
+	process.buffer = mFrameBack;
+	process.mask = peMask;
+	process.peTarget = peTarget;
+	process.left = left;
+	process.top = top;
+	process.right = right;
+	process.bottom = bottom;
+	process.clearColor = d;
+	process.clearZ = z;
+	mQueue.push_back(process);
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// pushPutImage
+// Desc		: Put imageを積む。描き込み先は、いまのbackになる 
+// Param	: left, top, right, bottom（論理座標）
+//			: イメージ（withZ=falseは[d]の並び、withZ=trueは[d,z]の並び）
+//			: イメージのワード数 
+//			: 真=Z付き 
+//			: default Z（withZ=falseのとき）
+//			: PE target register（WBEN：Display / Z bufferの書き込み許可）
+// Return	: 真=積んだ 
+//			: 偽=キューかイメージバッファが満杯で捨てた 
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::pushPutImage(
+	u16 left, u16 top, u16 right, u16 bottom,
+	const u16 *data, u32 words, bool withZ, u16 defaultZ, u16 peTarget)
+{
+	if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
+		return (false);
+	}
+	if ((mImageData.size() + words) > AUR_IMAGE_MAX) {
+		return (false);
+	}
+	PE_PROCESS process = {};
+	process.kind = PE_PROCESS_PUT;
+	process.buffer = mFrameBack;
+	process.peTarget = peTarget;
+	process.left = left;
+	process.top = top;
+	process.right = right;
+	process.bottom = bottom;
+	process.clearZ = defaultZ;
+	process.imageOffset = (u32)mImageData.size();
+	process.imageCount = words;
+	process.imageMode = withZ ? 1 : 0;
+	for (u32 i = 0; i < words; i++) {
+		mImageData.push_back(data[i]);
+	}
+	mQueue.push_back(process);
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// pushReadPixel
+// Desc		: Read pixelを積む。読む先は、いまのbackのバッファ。
+//			: 直前に積んだ処理が、同じbackのRead pixelなら、1つの処理にまとめる 
+// Param	: 物理画素の位置（範囲外はAUR_READ_INVALID）
+// Return	: 真=積んだ 
+//			: 偽=キューかエントリが満杯で捨てた 
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::pushReadPixel(u32 pos)
+{
+	if (mReadEntries.size() >= AUR_READ_MAX) {
+		return (false);
+	}
+	if (!mQueue.empty() &&
+		(mQueue.back().kind == PE_PROCESS_READ) && (mQueue.back().buffer == mFrameBack)) {
+		mQueue.back().imageCount++;
+	}
+	else {
+		if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
+			return (false);
+		}
+		PE_PROCESS process = {};
+		process.kind = PE_PROCESS_READ;
+		process.buffer = mFrameBack;
+		process.imageOffset = (u32)mReadEntries.size();		// 先頭のエントリ 
+		process.imageCount = 1;
+		mQueue.push_back(process);
+	}
+	mReadEntries.push_back(pos);
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// issueReadCopy
+// Desc		: Read pixelのエントリの結果を、読み戻し用バッファへコピーする。
+//			: 描画は済んでいる前提（count=0のdispatch()に、コピーを載せる）。待たない 
+// Param	: コピー先の面 
+//			: エントリの数 
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
+s32 AurFrameProcess::issueReadCopy(u32 destIndex, u32 entryCount)
+{
+	CONTROL ctl = {0, 0, 0, 0};
+	s32 result = mCtl->write(mGfxContext->transfer(), &ctl, sizeof(ctl));
+	if (result < 0) {
+		C62EMU_LOG_ERROR("devices", "AurFrameProcess::issueReadCopy(): failed to transfer.");
+		return (-1);
+	}
+
+	// BarrierResources()が、コピーを載せる 
+	mCopyDest = destIndex;
+	mCopyBytes = entryCount * sizeof(u32) * 2;
+	result = mCompute->dispatch();
+	mCopyBytes = 0;
+	if (result < 0) {
+		return (-1);
+	}
+	if (mCompute->signal() < 0) {
+		return (-1);
+	}
+	mReadInFlight = true;
+	return (0);
+}
+//--------------------------------------------------------------------------------------------------
+// readDone
+// Desc		: issueReadCopy()した処理が終わったか。待たない 
+// Param	: なし 
+// Return	: 真=終わった（または、issueReadCopy()していない）
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::readDone()
+{
+	if (!mReadInFlight) {
+		return (true);
+	}
+	if (!mCompute->isDone()) {
+		return (false);
+	}
+	mReadInFlight = false;
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// waitRead
+// Desc		: issueReadCopy()した処理の終わりを待つ。普通は、すでに終わっている 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurFrameProcess::waitRead()
+{
+	if (!mReadInFlight) {
+		return;
+	}
+	mCompute->sync();
+	mReadInFlight = false;
+}
+//--------------------------------------------------------------------------------------------------
+// fetchReadResults
+// Desc		: コピーされた結果を読む。readDone()が真になってから呼ぶ 
+// Param	: コピー先の面 
+//			: エントリの数 
+//			: 出力先（エントリごとの結果。D | Z<<16）
+// Return	: 真=成功 
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::fetchReadResults(u32 destIndex, u32 entryCount, u32 *out)
+{
+	D3D12_RANGE range = {0, sizeof(u32) * 2 * entryCount};
+	u32 *mapped = nullptr;
+	HRESULT hr = mReadback[destIndex]->Map(0, &range, (void**)&mapped);
+	if (FAILED(hr)) {
+		C62EMU_LOG_ERROR("devices", "AurFrameProcess::fetchReadResults(): failed to map.: 0x%x", hr);
+		return (false);
+	}
+	for (u32 i = 0; i < entryCount; i++) {
+		out[i] = mapped[i * 2 + 1];
+	}
+	D3D12_RANGE written = {0, 0};
+	mReadback[destIndex]->Unmap(0, &written);
 	return (true);
 }
 //--------------------------------------------------------------------------------------------------
@@ -226,6 +446,47 @@ s32 AurFrameProcess::upload()
 		C62EMU_LOG_ERROR("devices", "AurFrameProcess::upload(): failed to transfer.");
 		return (-1);
 	}
+	if (!mImageData.empty()) {
+		result = mImageBuff->write(
+			mGfxContext->transfer(), mImageData.data(), (u32)mImageData.size() * sizeof(u32));
+		if (result < 0) {
+			C62EMU_LOG_ERROR("devices", "AurFrameProcess::upload(): failed to transfer image.");
+			return (-1);
+		}
+	}
+
+	// Read pixel。エントリと、同じ画素を指すエントリをまとめる表（カウンティングソート）。
+	// シェーダーは、自分の画素のエントリだけを見る 
+	if (!mReadEntries.empty()) {
+		const u32 n = (u32)mReadEntries.size();
+		std::vector<u32> entries(n * 2, 0);
+		std::vector<u32> start(AUR_PIXELS + 1, 0);
+		for (u32 i = 0; i < n; i++) {
+			const u32 pos = mReadEntries[i];
+			entries[i * 2] = pos;
+			if (pos < AUR_PIXELS) {
+				start[pos + 1]++;
+			}
+		}
+		for (u32 p = 0; p < AUR_PIXELS; p++) {
+			start[p + 1] += start[p];
+		}
+		std::vector<u32> list(start[AUR_PIXELS] + 1, 0);
+		std::vector<u32> cursor(start.begin(), start.end() - 1);
+		for (u32 i = 0; i < n; i++) {
+			const u32 pos = mReadEntries[i];
+			if (pos < AUR_PIXELS) {
+				list[cursor[pos]++] = i;
+			}
+		}
+		Transfer *transfer = mGfxContext->transfer();
+		if ((mReadBuff->write(transfer, entries.data(), sizeof(u32) * entries.size()) < 0)
+			|| (mPixStart->write(transfer, start.data(), sizeof(u32) * start.size()) < 0)
+			|| (mPixList->write(transfer, list.data(), sizeof(u32) * list.size()) < 0)) {
+			C62EMU_LOG_ERROR("devices", "AurFrameProcess::upload(): failed to transfer read pixel tables.");
+			return (-1);
+		}
+	}
 	return (0);
 }
 //--------------------------------------------------------------------------------------------------
@@ -309,6 +570,78 @@ s32 AurFrameProcess::InitBuffers(ID3D12Device *dev)
 		return (-1);
 	}
 
+	// Put imageのイメージ。StructuredBuffer<uint>（t1）
+	mImageBuff = new ComputeBuffer(d);
+	result = mImageBuff->init(
+		dev,
+		DXGI_FORMAT_UNKNOWN,
+		ComputeBuffer::VIEW_TYPE_STRUCTURED_SRV,
+		AUR_IMAGE_MAX,
+		sizeof(u32),
+		D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	if (result < 0) {
+		return (-1);
+	}
+
+	// Read pixelのエントリ。RWBuffer<uint>（u3）。2ワード/件 
+	mReadBuff = new ComputeBuffer(d);
+	result = mReadBuff->init(
+		dev,
+		DXGI_FORMAT_R32_UINT,
+		ComputeBuffer::VIEW_TYPE_TYPED_UAV,
+		AUR_READ_MAX * 2,
+		sizeof(u32),
+		D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	if (result < 0) {
+		return (-1);
+	}
+
+	// 画素ごとのエントリの表。StructuredBuffer<uint>（t2、t3）
+	mPixStart = new ComputeBuffer(d);
+	result = mPixStart->init(
+		dev,
+		DXGI_FORMAT_UNKNOWN,
+		ComputeBuffer::VIEW_TYPE_STRUCTURED_SRV,
+		AUR_PIXELS + 1,
+		sizeof(u32),
+		D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	if (result < 0) {
+		return (-1);
+	}
+	mPixList = new ComputeBuffer(d);
+	result = mPixList->init(
+		dev,
+		DXGI_FORMAT_UNKNOWN,
+		ComputeBuffer::VIEW_TYPE_STRUCTURED_SRV,
+		AUR_READ_MAX + 1,
+		sizeof(u32),
+		D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	if (result < 0) {
+		return (-1);
+	}
+
+	// Read pixelの結果の読み戻し先。2面 
+	for (s32 i = 0; i < 2; i++) {
+		D3D12_HEAP_PROPERTIES hp = {};
+		hp.Type = D3D12_HEAP_TYPE_READBACK;
+		D3D12_RESOURCE_DESC rd = {};
+		rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		rd.Width = sizeof(u32) * 2 * AUR_READ_MAX;
+		rd.Height = 1;
+		rd.DepthOrArraySize = 1;
+		rd.MipLevels = 1;
+		rd.Format = DXGI_FORMAT_UNKNOWN;
+		rd.SampleDesc.Count = 1;
+		rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		HRESULT hr = dev->CreateCommittedResource(
+			&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST,
+			nullptr, IID_PPV_ARGS(&mReadback[i]));
+		if (FAILED(hr)) {
+			C62EMU_LOG_ERROR("devices", "AurFrameProcess::InitBuffers(): failed to create readback buffer.: 0x%x", hr);
+			return (-1);
+		}
+	}
+
 	// 定数バッファ。CBVは256バイト単位 
 	mCtl = new ConstantBuffer(d);
 	result = mCtl->init(dev, 256);
@@ -354,9 +687,13 @@ void AurFrameProcess::Processor::BuildTables(RootSignature *rootSig)
 {
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0, 1, 0);	// b0 Control 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, 1, 0);	// t0 PE_PROCESSのキュー 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 0);	// t1 Put imageのイメージ 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 1, 0);	// t2 画素ごとのエントリの先頭 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 1, 0);	// t3 画素ごとのエントリ番号 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1, 0);	// u0 Frame Buffer 0
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0);	// u1 Frame Buffer 1
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 1, 0);	// u2 Z Buffer 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 3, 1, 0);	// u3 Read pixelのエントリ 
 }
 //--------------------------------------------------------------------------------------------------
 // BindResources
@@ -368,9 +705,13 @@ void AurFrameProcess::Processor::BindResources(ID3D12GraphicsCommandList *list)
 {
 	list->SetComputeRootDescriptorTable(0, mOwner->control()->handleGpu());
 	list->SetComputeRootDescriptorTable(1, mOwner->processBuff()->handleGpu());
-	list->SetComputeRootDescriptorTable(2, mOwner->buff(0)->handleGpu());
-	list->SetComputeRootDescriptorTable(3, mOwner->buff(1)->handleGpu());
-	list->SetComputeRootDescriptorTable(4, mOwner->zbuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(2, mOwner->imageBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(3, mOwner->pixStartBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(4, mOwner->pixListBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(5, mOwner->buff(0)->handleGpu());
+	list->SetComputeRootDescriptorTable(6, mOwner->buff(1)->handleGpu());
+	list->SetComputeRootDescriptorTable(7, mOwner->zbuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(8, mOwner->readBuff()->handleGpu());
 }
 //--------------------------------------------------------------------------------------------------
 // BarrierResources
@@ -383,6 +724,19 @@ void AurFrameProcess::Processor::BarrierResources(CommandContext *cmd)
 	cmd->resourceBarrier(mOwner->buff(0)->get()->resource());
 	cmd->resourceBarrier(mOwner->buff(1)->get()->resource());
 	cmd->resourceBarrier(mOwner->zbuff()->get()->resource());
+	cmd->resourceBarrier(mOwner->readBuff()->get()->resource());
+
+	// Read pixelの結果を、読み戻し用バッファへコピーする。CPUは、完了後に、これを読む 
+	if (mOwner->copyBytes() > 0) {
+		GpuBuffer *src = mOwner->readBuff()->get();
+		if (!cmd->hasResource(src->resource())) {
+			cmd->initResourceState(src->resource(), src->state());
+		}
+		cmd->resourceBarrier(src->resource(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+		cmd->list()->CopyBufferRegion(
+			mOwner->readback(mOwner->copyDest()), 0, src->resource(), 0, mOwner->copyBytes());
+		cmd->resourceBarrier(src->resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	}
 }
 
 }	// c62emu

@@ -203,6 +203,11 @@ void Core::onVsync()
 	// ラスター0で読むfrontなどをラッチする 
 	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE);
 
+	// 前のフレームで積んだRead pixelの結果が読み戻してあれば、読み出しを促す 
+	if (mRasterizer->hasReadBack()) {
+		mReg->SET_IRQ(C6273_INT_RBDONE);
+	}
+
 #if C62EMU_DEBUG
 	TestDraw();
 #endif
@@ -266,6 +271,14 @@ void Core::writeReg(u8 no, u16 data)
 //--------------------------------------------------------------------------------------------------
 u16 Core::readReg(u8 no)
 {
+	// RDBKが読まれたら、Read pixelの結果を、積んだ順に1つ進める。結果がなければ、前の値のまま。
+	// CAUTION: 1回読むごとに1つ進むのは、CPUを作るときに、実機の動きに合わせて見直す 
+	if (no == C6273_REG_RDBK) {
+		u16 value;
+		if (mRasterizer->pullReadBack(&value)) {
+			mReg->setReg(C6273_REG_RDBK, value);
+		}
+	}
 	return (mReg->getReg(no));
 }
 //--------------------------------------------------------------------------------------------------
