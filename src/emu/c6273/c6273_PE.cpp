@@ -11,6 +11,47 @@ namespace c62emu {
 namespace c6273 {
 
 //--------------------------------------------------------------------------------------------------
+// PackColor / UnpackColor
+// Desc		: Texture bufferへの書き込み時の、12bitから9bitへのパックと、
+// 			: 読み出し時のアンパック（C12M=0）。
+//			: IとCの境界は、PE I-C mask registerの0のビット（IとCの間の3bit）。
+//			: パックは、Cのビットはそのまま、Iのビットを3bit下へ詰める。ビデオ出力のパックと同じ 
+// Param	: 色 
+//			: PE I-C mask register 
+// Return	: 変換した色 
+//--------------------------------------------------------------------------------------------------
+static u32 CMaskOf(u16 icMask)
+{
+	u32 hole = ~(u32)icMask & 0xfff;
+	if (hole == 0) {
+		return (0);
+	}
+	u32 shift = 0;
+	while ((hole & (1u << shift)) == 0) {
+		shift++;
+	}
+	return ((1u << shift) - 1);
+}
+static u16 PackColor(u16 c, u16 icMask)
+{
+	c &= 0xfff;
+	if ((~(u32)icMask & 0xfff) == 0) {
+		return (c & 0x1ff);
+	}
+	u32 low = CMaskOf(icMask);
+	return ((u16)((c & low) | ((c >> 3) & ~low & 0x1ff)));
+}
+static u16 UnpackColor(u16 v, u16 icMask)
+{
+	v &= 0x1ff;
+	if ((~(u32)icMask & 0xfff) == 0) {
+		return (v);
+	}
+	u32 low = CMaskOf(icMask);
+	return ((u16)((v & low) | ((v & ~low & 0x1ff) << 3)));
+}
+
+//--------------------------------------------------------------------------------------------------
 // PE
 // Desc		: コンストラクタ 
 // Param	: コマンドバス 
@@ -225,12 +266,15 @@ void PE::putImage(u8 kind, u16 *data, u16 size)
 	// データの並び 
 	//   TO_DZBUF（0x60）   : [default Z][left][top][right][bottom][d]...
 	//   TO_DZBUF_DZ（0x62）: [left][top][right][bottom][d][z]...
+	//	 TO_TBUF（0x61）	: [left][top][right][bottom][data]...
 	// 座標は、x=9bit、y=8bit（下位のビットだけ使う）。
-	// TO_TBUF（0x61）は、Texture bufferが未実装のため捨てる 
 	bool withZ = false;
 	u32 head = 0;
 	u16 defaultZ = 0;
 	switch (kind) {
+	case C62EMU_ICMD_DISPATCH_KIND_TO_TBUF:
+		PutImageToTBuf(data, size);
+		return;
 	case C62EMU_ICMD_DISPATCH_KIND_TO_DZBUF:
 		if (size < 5) {
 			return;
@@ -265,10 +309,15 @@ void PE::putImage(u8 kind, u16 *data, u16 size)
 //--------------------------------------------------------------------------------------------------
 void PE::readPixel(u8 kind, u16 x, u16 y)
 {
-	// Texture buffer（0x71）は未実装のため捨てる。
+	// Texture buffer（0x71）は、すぐに値が分かるので、同じFIFOに、確定した値で積む。
 	// D/Z buffer（0x70）は、RBSEL（PE target register）で、DisplayかZかを選ぶ。
-	// 結果は、ラスタライザが、1フレーム後から、pullReadBack()で返す。CoreのreadReg()が、RDBKを読まれた時点で呼ぶ。
+	// 結果は、ラスタライザが、1フレーム後から、pullReadBack()で返す。
+	// CoreのreadReg()が、RDBKを読まれた時点で呼ぶ。
 	// 座標は、x=9bit、y=8bit（下位のビットだけ使う）
+	if (kind == C62EMU_ICMD_DISPATCH_KIND_FROM_TBUF) {
+		ReadPixelFromTBuf(x & 0x1ff, y & 0xff);
+		return;
+	}
 	if (kind != C62EMU_ICMD_DISPATCH_KIND_FROM_DZBUF) {
 		return;
 	}
@@ -278,6 +327,81 @@ void PE::readPixel(u8 kind, u16 x, u16 y)
 
 	// TODO: Read pixelのPEの時間（1画素 C6273_CLK_READPIXEL。Busyと合わせる）。いまは消費しない 
 
+}
+//--------------------------------------------------------------------------------------------------
+// PutImageToTBuf
+// Desc		: Texture bufferにイメージを書き込む。バンクは、PE texture select registerのTXTSEL。
+//			: アドレスは、バンク内の1次元（n = x + 256y）で数える。nがバンクの終わり（64K）を超える、
+//			: またはバンクがTexture bufferのサイズの外なら、onError()を呼んで、残りは書かない。
+//			: C12M=0のときは、12bitの色をPE I-C mask registerに従って9bitにパックして書く。
+//			: C12M=1のときは、下位9bitをそのまま書く。
+// Param	: データ [left][top][right][bottom][data]...
+//			: ワード数 
+// Return	: なし 
+// CAUTION	: イメージは、矩形の左上から右へ、1行ずつ下へ並ぶものとする。イメージが矩形に足りないとき、
+//			: 足りない画素は書かない（D/Z bufferのPut imageと同じ）。
+//			: C12M=1のとき、9bitを超える上位ビットの扱いはマニュアルに記述がない。下位9bitだけを書く 
+//--------------------------------------------------------------------------------------------------
+void PE::PutImageToTBuf(u16 *data, u16 size)
+{
+	if (!mReceiver || (size < 4)) {
+		return;
+	}
+	const u32 bank = mReg->getReg(C6273_PE_REG_TEXTURE) & 0x1f;
+	const u32 left = data[0] & 0x1ff;
+	const u32 top = data[1] & 0xff;
+	const u32 right = data[2] & 0x1ff;
+	const u32 bottom = data[3] & 0xff;
+	const u16 *image = &data[4];
+	const u32 count = size - 4;
+	const bool pack = (mReg->getReg(C6273_PE_REG_CONTROL) & C6273_PE_CR_C12M) == 0;
+	const u16 icMask = mReg->getReg(C6273_PE_REG_IC_MASK);
+
+	u32 index = 0;
+	for (u32 y = top; y <= bottom; y++) {
+		for (u32 x = left; x <= right; x++) {
+			if (index >= count) {
+				return;
+			}
+			u16 d = pack ? PackColor(image[index], icMask) : image[index];
+			if (!mReceiver->writeTexel(bank, x, y, d)) {
+				mBus->onError();
+				return;
+			}
+			index++;
+		}
+	}
+
+	// TODO: Put imageのPEの時間（Busyと合わせる）。いまは消費しない 
+}
+//--------------------------------------------------------------------------------------------------
+// ReadPixelFromTBuf
+// Desc		: Texture bufferからピクセルを読み、Read back registerへ返す値として、読み戻しのFIFOに積む。
+//			: バンクは、PE texture select registerのTXTSEL。範囲外は、onError()を呼ぶ。
+//			: C12M=0のときは、9bitを12bitにアンパックして返す。
+// Param	: X座標 
+//			: Y座標 
+// Return	: なし 
+// CAUTION	: Texture bufferから読むとき、Read back registerの上位ビットは不定値（マニュアル）。
+//			: ここでは0にする 
+//--------------------------------------------------------------------------------------------------
+void PE::ReadPixelFromTBuf(u16 x, u16 y)
+{
+	if (!mReceiver) {
+		return;
+	}
+	const u32 bank = mReg->getReg(C6273_PE_REG_TEXTURE) & 0x1f;
+	u16 value;
+	if (!mReceiver->readTexel(bank, x, y, &value)) {
+		mBus->onError();
+		return;
+	}
+	if ((mReg->getReg(C6273_PE_REG_CONTROL) & C6273_PE_CR_C12M) == 0) {
+		value = UnpackColor(value, mReg->getReg(C6273_PE_REG_IC_MASK));
+	}
+	mRasterizer->pushReadValue(value);
+
+	// TODO: Read pixelのPEの時間（Busyと合わせる）。いまは消費しない 
 }
 //--------------------------------------------------------------------------------------------------
 // fillBuffer

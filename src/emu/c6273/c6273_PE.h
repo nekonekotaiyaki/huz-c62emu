@@ -99,6 +99,9 @@ public:
 	}
 
 private:
+	void PutImageToTBuf(u16 *data, u16 size);
+	void ReadPixelFromTBuf(u16 x, u16 y);
+
 	ICmdBus			*mBus;
 	IAurRasterizer	*mRasterizer;
 	CmdProcessor	*mCmdProcessor;

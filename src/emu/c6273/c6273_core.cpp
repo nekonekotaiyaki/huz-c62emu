@@ -33,7 +33,9 @@ Core::Core(IAurRasterizer *r)
 	mReg = new Register();
 	mCmdFifo = new CmdFifo(mReg);
 	mPixelFifo = new PixelFifo();
+	mTexBuff = new TextureBuffer();
 	mMemCtrl = new MemoryController(mRasterizer);
+	mMemCtrl->attachTextureBuffer(mTexBuff);
 	mCmdBus = new CmdBus(mReg, mCmdFifo, mPixelFifo, mRasterizer, mMemCtrl);
 	
 	// 内部カウンタ 
@@ -51,6 +53,7 @@ Core::~Core()
 {
 	delete mCmdBus;
 	delete mMemCtrl;
+	delete mTexBuff;
 	delete mPixelFifo;
 	delete mCmdFifo;
 	delete mReg;
@@ -77,10 +80,16 @@ void Core::reset()
 	mReg->setReg(C6273_REG_ESTAT, 0x0000);	// 0x00XXと記述あり。不明 
 	mReg->setReg(C6273_REG_DPCTL, 0x1200);
 	mReg->setReg(C6273_REG_SCTL, 0x0000);
-	mReg->setReg(C6273_REG_CFG, 0x0000);
+	mReg->setReg(C6273_REG_CFG, C6273_CFG_TSZ1);
 	mReg->setReg(C6273_REG_TECC, 0x0000);
 	mReg->setReg(C6273_REG_RHIT, 0x0000);
 	mReg->setReg(C6273_REG_MTST, 0x0000);
+
+	// Texture bufferは16枚（TSZ=01）。
+	// バッファは常に最大（32枚）を確保してあり、
+	// サイズの外へのアクセスは、Texture bufferがエラーにする 
+	mTexBuff->setBankCount(16);
+
 
 	// 内部カウンタはクリアする。HTIM、VTIMのラッチはレジスタに従う 
 	mDot = 0;
@@ -280,6 +289,37 @@ u16 Core::readReg(u8 no)
 		}
 	}
 	return (mReg->getReg(no));
+}
+//--------------------------------------------------------------------------------------------------
+// writeToTBuff
+// Desc		: Texture bufferへのCPUダイレクトアクセス（書き込み）。
+//			: バンクは、CMT bank selectレジスタ（CMTBK[4..0]）で、アクセスのたびに決まる。
+//			: メモリコントローラーを通る。PEと同じ口なので、先に呼ばれたほうが先に実行される 
+// Param	: パックモードか否か 
+//			: 領域内のオフセット（パック: 0000〜FFFE、アンパック: 00000〜1FFFE） 
+//			: データ 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Core::writeToTBuff(bool packed, u32 offset, u16 data)
+{
+	u16 bank = mReg->getReg(C6273_REG_CMTBK) & 0x1f;
+	mMemCtrl->directWrite(bank, packed, offset, data);
+}
+//--------------------------------------------------------------------------------------------------
+// readFromTBuff
+// Desc		: Texture bufferへのCPUダイレクトアクセス（読み出し）。条件はwriteToTBuff()と同じ 
+// Param	: パックモードか否か 
+//			: 領域内のオフセット 
+// Return	: データ。Texture bufferの範囲外は0 
+//--------------------------------------------------------------------------------------------------
+u16 Core::readFromTBuff(bool packed, u32 offset)
+{
+	u16 bank = mReg->getReg(C6273_REG_CMTBK) & 0x1f;
+	u16 value = 0;
+	if (!mMemCtrl->directRead(bank, packed, offset, &value)) {
+		value = 0;
+	}
+	return (value);
 }
 //--------------------------------------------------------------------------------------------------
 // private

@@ -90,6 +90,7 @@ AurRasterizer::AurRasterizer(GraphicsContext *gfxContext)
 	mBack = 0;
 	mDropped = 0;
 	mBatchBase = 0;
+	mReadGpu = 0;
 	mDest = 0;
 
 	// リセット直後のPEレジスタ。swap()が呼ばれるまでの出力に使う 
@@ -389,8 +390,27 @@ void AurRasterizer::readPixel(u16 x, u16 y)
 	}
 	READ_ENTRY e;
 	e.batch = 0;
-	e.index = (u32)mReadCur.size();
+	e.index = mReadGpu++;
+	e.fixed = false;
+	e.value = 0;
 	e.z = (mPE->target() & AUR_PE_TARGET_RBSEL_Z) != 0;
+	mReadCur.push_back(e);
+}
+//--------------------------------------------------------------------------------------------------
+// pushReadValue
+// Desc		: 値が分かっているRead pixelの結果を、FIFOに積む（Texture bufferから読んだ値）。
+//			: GPUを使わない。D/Z bufferの結果と、積んだ順に返る 
+// Param	: 結果（RDBKの値）
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::pushReadValue(u16 value)
+{
+	READ_ENTRY e;
+	e.batch = 0;
+	e.index = 0;
+	e.z = false;
+	e.fixed = true;
+	e.value = value;
 	mReadCur.push_back(e);
 }
 //--------------------------------------------------------------------------------------------------
@@ -418,6 +438,10 @@ bool AurRasterizer::pullReadBack(u16 *value)
 	}
 	const READ_ENTRY e = mReadFifo.front();
 	mReadFifo.pop_front();
+	if (e.fixed) {
+		*value = e.value;
+		return (true);
+	}
 
 	READ_BATCH *b = &mBatches[e.batch - mBatchBase];
 	if (!b->fetched) {
@@ -569,37 +593,47 @@ s32 AurRasterizer::InitBuffers(ID3D12Device *dev)
 //--------------------------------------------------------------------------------------------------
 void AurRasterizer::IssueReadBatch()
 {
+	// GPUが結果を書くエントリの数が合わないときは捨てる 
 	const u32 n = mFrame->readEntryCount();
-	if ((n == 0) || (mReadCur.size() != n)) {
+	if (mReadGpu != n) {
 		mReadCur.clear();
+		mReadGpu = 0;
 		return;
 	}
 
-	// 同じ面を使っている前のバッチが、まだ読み戻されていなければ、先に読み戻す 
-	for (auto it = mBatches.begin(); it != mBatches.end(); ++it) {
-		if (!it->fetched && (it->dest == mDest)) {
-			FetchBatch(&(*it));
+	// GPUが結果を書くエントリがあれば、読み戻しを命令する 
+	u32 number = 0;
+	if (n > 0) {
+
+		// 同じ面を使っている前のバッチが、まだ読み戻されていなければ、先に読み戻す 
+		for (auto it = mBatches.begin(); it != mBatches.end(); ++it) {
+			if (!it->fetched && (it->dest == mDest)) {
+				FetchBatch(&(*it));
+			}
 		}
+
+		if (mFrame->issueReadCopy(mDest, n) < 0) {
+			C62EMU_LOG_ERROR("devices", "AurRasterizer::IssueReadBatch(): failed. Read pixel returns 0.");
+		}
+		mBatches.emplace_back();
+		READ_BATCH &b = mBatches.back();
+		b.dest = mDest;
+		b.count = n;
+		b.remaining = n;
+		b.fetched = false;
+		number = mBatchBase + (u32)mBatches.size() - 1;
+		mDest ^= 1;
 	}
 
-	if (mFrame->issueReadCopy(mDest, n) < 0) {
-		C62EMU_LOG_ERROR("devices", "AurRasterizer::IssueReadBatch(): failed. Read pixel returns 0.");
-	}
-	mBatches.emplace_back();
-	READ_BATCH &b = mBatches.back();
-	b.dest = mDest;
-	b.count = n;
-	b.remaining = n;
-	b.fetched = false;
-	const u32 number = mBatchBase + (u32)mBatches.size() - 1;
-
-	// いまのフレームのエントリを、FIFOの後ろへ 
-	for (u32 i = 0; i < n; i++) {
-		mReadCur[i].batch = number;
+	// いまのフレームのエントリを、積んだ順に、FIFOの後ろへ 
+	for (size_t i = 0; i < mReadCur.size(); i++) {
+		if (!mReadCur[i].fixed) {
+			mReadCur[i].batch = number;
+		}
 		mReadFifo.push_back(mReadCur[i]);
 	}
 	mReadCur.clear();
-	mDest ^= 1;
+	mReadGpu = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // FetchBatch
