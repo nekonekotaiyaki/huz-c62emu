@@ -50,6 +50,7 @@ public:
 	virtual void attachPE(IPEBus *pe) override;
 	virtual void latchRaster(s32 line) override;
 	virtual void readPixel(u16 x, u16 y) override;
+	virtual void pushReadValue(u16 value) override;
 	virtual bool hasReadBack() override;
 	virtual bool pullReadBack(u16 *value) override;
 	virtual void fillBuffer(u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z) override;
@@ -127,6 +128,8 @@ private:
 		u32		batch;		// 結果が入っているバッチの番号 
 		u32		index;		// バッチの中の位置 
 		bool	z;			// 真=Z buffer、偽=Display buffer（RBSEL）
+		bool	fixed;		// 真=値が分かっている（GPUを使わない）
+		u16		value;		// fixedのときの値 
 	};
 	struct READ_BATCH {
 		std::vector<u32>	results;	// 結果（D | Z<<16）。読み戻したあと 
@@ -164,6 +167,7 @@ private:
 	u32	mBack;
 	std::deque<READ_ENTRY>	mReadFifo;	// 返す順。フレームの終わりに、mReadCurから移す 
 	std::vector<READ_ENTRY>	mReadCur;	// いまのフレームで積んだエントリ 
+	u32	mReadGpu;						// そのうち、GPUが結果を書くエントリの数 
 	std::deque<READ_BATCH>	mBatches;	// 読み戻しのバッチ。先頭の番号がmBatchBase 
 	u32	mBatchBase;						// mBatchesの先頭のバッチの番号 
 	u32	mDest;							// 次に使う、読み戻し用バッファの面 

@@ -4,7 +4,7 @@
 //--------------------------------------------------------------------------------------------------
 #include "c6273_memctrl.h"
 #include "c6273_reg.h"
-#include "c6273_pe_reg.h"
+#include "c6273_PE_reg.h"
 #include "c6273_timing.h"
 #include "common/logger.h"
 
@@ -22,6 +22,7 @@ MemoryController::MemoryController(IAurRasterizer *r)
 	// 破棄しちゃダメ 
 	mRasterizer = r;
 	mPE = nullptr;
+	mTexBuff = nullptr;
 	mFrameControl = C6273_PE_FC_RESET;	// ハードリセット時の値 
 }
 //--------------------------------------------------------------------------------------------------
@@ -102,6 +103,96 @@ void MemoryController::onHblank(u16 dpctl, s32 shiftY)
 		mFrameControl &= ~C6273_PE_FC_SWP;
 	}
 }
+//--------------------------------------------------------------------------------------------------
+// directWrite
+// Desc		: Texture bufferへ書く。CPUバスからのダイレクトアクセス。
+//			: アンパックモードは、1アクセスで1テクセル（下位9bit）。
+//			: パックモードは、1アクセスで2テクセルの下位8bit（偶数番地が下位バイト、奇数番地が上位バイト）。
+// Param	: バンク（CMT bank select register）
+//			: 真=パックモード 
+//			: 窓の先頭からのバイトオフセット 
+//			: データ 
+// Return	: 真=書いた 
+//			: 偽=範囲外 
+// CAUTION	: パックモードで書くとき、2つのテクセルのbit8は変えない（マニュアルに記述がない）
+//--------------------------------------------------------------------------------------------------
+bool MemoryController::directWrite(u32 bank, bool packed, u32 offset, u16 data)
+{
+	if (!packed) {
+		u32 n = (offset >> 1) & 0xffff;
+		return (writeTexel(bank, n & 0xff, n >> 8, data & 0x1ff));
+	}
+	u32 n = ((offset >> 1) & 0x7fff) * 2;
+	for (u32 i = 0; i < 2; i++) {
+		u16 cur;
+		if (!readTexel(bank, (n + i) & 0xff, (n + i) >> 8, &cur)) {
+			return (false);
+		}
+		u16 v = (cur & 0x100) | ((data >> (8 * i)) & 0xff);
+		if (!writeTexel(bank, (n + i) & 0xff, (n + i) >> 8, v)) {
+			return (false);
+		}
+	}
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// directRead
+// Desc		: Texture bufferから読む。CPUバスからのダイレクトアクセス 
+// Param	: バンク（CMT bank select register）
+//			: 真=パックモード 
+//			: 窓の先頭からのバイトオフセット 
+//			: 読んだデータの出力先 
+// Return	: 真=読んだ 
+//			: 偽=範囲外 
+//--------------------------------------------------------------------------------------------------
+bool MemoryController::directRead(u32 bank, bool packed, u32 offset, u16 *data)
+{
+	if (!packed) {
+		u32 n = (offset >> 1) & 0xffff;
+		return (readTexel(bank, n & 0xff, n >> 8, data));
+	}
+	u32 n = ((offset >> 1) & 0x7fff) * 2;
+	u16 lo, hi;
+	if (!readTexel(bank, n & 0xff, n >> 8, &lo) || !readTexel(bank, (n + 1) & 0xff, (n + 1) >> 8, &hi)) {
+		return (false);
+	}
+	*data = (lo & 0xff) | ((hi & 0xff) << 8);
+	return (true);
+}//--------------------------------------------------------------------------------------------------
+// writeTexel
+// Desc		: Texture bufferへ書く。PEからのアクセス 
+// Param	: バンク 
+//			: X座標 
+//			: Y座標 
+//			: データ（下位9bitを書く）
+// Return	: 真=書いた 
+//			: 偽=範囲外 
+// TODO		: CPUのアクセスとの調停、Busyは、CPUを作るときにここに入れる 
+//--------------------------------------------------------------------------------------------------
+bool MemoryController::writeTexel(u32 bank, u32 x, u32 y, u16 data)
+{
+	return (mTexBuff->writePixel(bank, x, y, data));
+}
+//--------------------------------------------------------------------------------------------------
+// readTexel
+// Desc		: Texture bufferから読む。PEからのアクセス 
+// Param	: バンク 
+//			: X座標 
+//			: Y座標 
+//			: 読んだデータの出力先（9bit）
+// Return	: 真=読んだ 
+//			: 偽=範囲外 
+//--------------------------------------------------------------------------------------------------
+bool MemoryController::readTexel(u32 bank, u32 x, u32 y, u16 *data)
+{
+	const u16 *p = mTexBuff->readPixel(bank, x, y);
+	if (!p) {
+		return (false);
+	}
+	*data = *p & 0x1ff;
+	return (true);
+}
+
 //--------------------------------------------------------------------------------------------------
 // onFrameControl
 // Desc		: PE frame control registerが書かれた

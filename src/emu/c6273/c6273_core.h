@@ -15,6 +15,7 @@
 #include "c6273_cmdbus.h"
 #include "c6273_pixelfifo.h"
 #include "c6273_memctrl.h"
+#include "c6273_texbuff.h"
 
 namespace c62emu {
 namespace c6273 {
@@ -46,6 +47,10 @@ public:
 	void writeReg(u8 no, u16 data);
 	u16 readReg(u8 no);
 
+	// Texture bufferへのCPUダイレクトアクセス。バンクはCMTBKで決まる 
+	void writeToTBuff(bool packed, u32 offset, u16 data);
+	u16 readFromTBuff(bool packed, u32 offset);
+
 private:
 	void UpdateVblank();
 	void OnVblankStart();
@@ -59,6 +64,7 @@ private:
 	CmdBus				*mCmdBus;
 	IAurRasterizer		*mRasterizer;
 	MemoryController	*mMemCtrl;
+	TextureBuffer		*mTexBuff;
 
 	// ビデオタイミング 
 	u32		mDot;		// 水平カウンタ。HSYNC立ち下がりからのドット数 

@@ -52,6 +52,10 @@ public:
 	// 積んだ順に、フレームの最後にGPUから読み戻しを発行する（待たない）。
 	virtual void readPixel(u16 x, u16 y) = 0;
 
+	// Read pixelの結果が、GPUを使わずに、すでに分かっているとき（Texture bufferから読んだ値）。
+	// readPixel()と同じFIFOに、積んだ順で積む 
+	virtual void pushReadValue(u16 value) = 0;
+
 	// 読み戻した結果が、返す順に残っていれば真 
 	virtual bool hasReadBack() = 0;
 
