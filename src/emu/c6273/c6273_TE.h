@@ -85,6 +85,7 @@ public:
 
 private:
 	void TransformV(IAurRasterizer::VERTEX *out, const u16 *p);
+	void TransformT(IAurRasterizer::VERTEX *out, const u16 *p);
 	u16 LightFactor(const u16 *normal);
 	void PushStrip(const IAurRasterizer::VERTEX &curr, u8 index, bool facetColor);
 	u32 KickTriangle(const IAurRasterizer::VERTEX v[3]);

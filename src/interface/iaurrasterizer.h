@@ -22,7 +22,8 @@ public:
 		s32	rw;
 		s16	u, v;
 		u16	I;		// ライトによる明るさの倍率（1.0.15）。C62EMU_AUR_LIGHT_NONEはライトなし
-		u16 C;
+		u16 C;		// 色（12bit）。テクスチャ付きのときは、TE default color register
+		u8	tex;	// 1=テクスチャ付き（u、vが有効）。0=なし
 	};
 
 	IAurRasterizer() { }

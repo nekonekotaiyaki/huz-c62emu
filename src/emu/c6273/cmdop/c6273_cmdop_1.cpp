@@ -72,6 +72,9 @@ s32 CmdOp1::Decode(u16 word)
 	case 0x0:	// 頂点カラー、法線なし 
 	case 0x1:	// 頂点カラー、頂点法線 
 	case 0x2:	// 面カラー、面法線 
+	case 0x4:	// テクスチャ、法線なし 
+	case 0x5:	// テクスチャ、頂点法線 
+	case 0x6:	// テクスチャ、面法線 
 		result = DecodeVertex(option, word);
 		break;
 	}
@@ -92,6 +95,12 @@ u32 CmdOp1::VertexWords(u8 option) const
 		return (7);
 	case 0x2:	// 最初の2頂点は[x,y,z]。3頂点目から[c,x,y,z,fnx,fny,fnz]（面の色と法線は三角形の最後の頂点に付く）
 		return ((mVertexIndex < 2) ? 3 : 7);
+	case 0x4:	// [u,v,x,y,z]
+		return (5);
+	case 0x5:	// [u,v,x,y,z,nx,ny,nz]
+		return (8);
+	case 0x6:	// 最初の2頂点は[u,v,x,y,z]。3頂点目から[u,v,x,y,z,fnx,fny,fnz]
+		return ((mVertexIndex < 2) ? 5 : 8);
 	}
 	return (4);
 }
@@ -118,6 +127,15 @@ s32 CmdOp1::DecodeVertex(u8 option, u16 word)
 			break;
 		case 0x2:
 			mTE->pushStripVF(mWordBuffer, (u8)mVertexIndex);
+			break;
+		case 0x4:
+			mTE->pushStripT(mWordBuffer, (u8)mVertexIndex);
+			break;
+		case 0x5:
+			mTE->pushStripTG(mWordBuffer, (u8)mVertexIndex);
+			break;
+		case 0x6:
+			mTE->pushStripTF(mWordBuffer, (u8)mVertexIndex);
 			break;
 		}
 		mVertexIndex++;
