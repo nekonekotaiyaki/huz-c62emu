@@ -105,6 +105,10 @@
 #define C6273_MSTAT_TEBSY			(1 << 4)	// TE Busy
 #define C6273_MSTAT_PBSY			(1 << 3)	// PE Busy
 #define C6273_MSTAT_NTRM			(1 << 0)	// No Termination word
+// R/Oのビット（CPUからは書き込めない）
+#define C6273_MSTAT_RO_MASK			(C6273_MSTAT_CMBSY | C6273_MSTAT_BCBSY | C6273_MSTAT_VBL | C6273_MSTAT_VSY | \
+									 C6273_MSTAT_CMPND | C6273_MSTAT_RZBSY | C6273_MSTAT_MBSY | C6273_MSTAT_SBSY | \
+									 C6273_MSTAT_TEBSY | C6273_MSTAT_PBSY)
  
 // ステータス制御  
 #define C6273_SCTL_HRST				(1 << 1)	// Hard reset

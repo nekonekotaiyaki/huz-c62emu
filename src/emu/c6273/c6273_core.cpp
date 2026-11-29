@@ -3,6 +3,7 @@
 // Desc		: AURORA コア 
 //--------------------------------------------------------------------------------------------------
 #include "c6273_core.h"
+#include <stdio.h>
 
 // タイミングレジスタのフィールド（HTIMとVTIMは同じ配置）
 #define	TIM_SBLANK(r)	(((r) & C6273_HTIM_SHB_MASK) >> 7)	// SHB / SVB
@@ -36,6 +37,7 @@ Core::Core(IAurRasterizer *r)
 	mTexBuff = new TextureBuffer();
 	mMemCtrl = new MemoryController(mRasterizer);
 	mMemCtrl->attachTextureBuffer(mTexBuff);
+	mMemCtrl->attachCommandMacro(mReg, mCmdFifo);
 	mCmdBus = new CmdBus(mReg, mCmdFifo, mPixelFifo, mRasterizer, mMemCtrl);
 	
 	// 内部カウンタ 
@@ -101,6 +103,7 @@ void Core::reset()
 	// デバイスリセット 
 	mCmdFifo->reset();
 	mCmdBus->reset();
+	mMemCtrl->reset();
 
 	// test: 当時のライブラリの初期化値
 	mReg->setReg(C6273_REG_SCTL, C6273_SCTL_HRST);
@@ -129,7 +132,8 @@ void Core::reset()
 //--------------------------------------------------------------------------------------------------
 void Core::onClock(u32 cycles)
 {
-	// 時間を渡して、あとはバスに任せる 
+	// コマンドマクロの転送（FIFOへ積む）が先。そのあと、時間を渡して、あとはバスに任せる 
+	mMemCtrl->process();
 	mCmdBus->onReceiveClock(cycles);
 	mCmdBus->process();
 }
@@ -218,6 +222,7 @@ void Core::onVsync()
 	}
 
 #if C62EMU_DEBUG
+	//TestDrawDirect();
 	TestDraw();
 #endif
 }
@@ -240,13 +245,33 @@ void Core::kickVideo()
 //--------------------------------------------------------------------------------------------------
 void Core::writeReg(u8 no, u16 data)
 {
+	// 書き込めないビットは、変えない。CMTのレジスタは、使わないビットが読み出し時に常に0 
+	switch (no) {
+	case C6273_REG_MSTAT:
+		data = (u16)((data & ~C6273_MSTAT_RO_MASK) | (mReg->getReg(no) & C6273_MSTAT_RO_MASK));
+		break;
+	case C6273_REG_CMTBK:
+		data &= C6273_CMTBK_MASK;
+		break;
+	case C6273_REG_CMTSA:
+	case C6273_REG_CMTCNT:
+		data &= 0xfffe;
+		break;
+	}
 	mReg->setReg(no, data);
 
 	switch (no) {
 
-	// command fifo port 
+	// command fifo port。コマンドマクロ実行中の書き込みは、無視される 
 	case C6273_REG_CFIFO:
-		mCmdFifo->push(data);
+		if (!(mReg->getReg(C6273_REG_MSTAT) & C6273_MSTAT_CMBSY)) {
+			mCmdFifo->push(data);
+		}
+		break;
+
+	// CMT byte count。書き込みで、コマンドマクロが起動する 
+	case C6273_REG_CMTCNT:
+		mMemCtrl->onCmtKick();
 		break;
 
 	// status control reg
@@ -268,6 +293,7 @@ void Core::writeReg(u8 no, u16 data)
 			// 実際にこの待ち時間が生じる点に留意すること 
 			mCmdFifo->reset();
 			mCmdBus->reset();
+			mMemCtrl->abortCmt();
 		}
 		break;
 	}
@@ -286,6 +312,12 @@ u16 Core::readReg(u8 no)
 		u16 value;
 		if (mRasterizer->pullReadBack(&value)) {
 			mReg->setReg(C6273_REG_RDBK, value);
+		}
+	}
+	// コマンドマクロ実行中は、Command FIFOの空きは常に0 
+	if (no == C6273_REG_CFST) {
+		if (mReg->getReg(C6273_REG_MSTAT) & C6273_MSTAT_CMBSY) {
+			return ((u16)(mReg->getReg(no) & ~C6273_CFST_AFW_MASK));
 		}
 	}
 	return (mReg->getReg(no));
@@ -428,6 +460,22 @@ void Core::SendCommand(const u16 *words, u32 count)
 		onClock(1000);
 	}
 }
+// コマンド列を、Texture bufferのバンクbank、バンク内のバイトアドレスaddrに置く。
+// 置くのはCPUダイレクトアクセス（パックモード）。バンクは、CMTBKで決まる 
+void Core::PlaceMacro(u16 bank, u32 addr, const u16 *words, u32 count)
+{
+	writeReg(C6273_REG_CMTBK, bank);
+	for (u32 i = 0; i < count; i++) {
+		writeToTBuff(true, addr + i * 2, words[i]);
+	}
+}
+// 置いてあるコマンド列を、コマンドマクロ（CMT）で実行する。CMTCNTへの書き込みで起動する 
+void Core::KickMacro(u16 bank, u32 addr, u32 count)
+{
+	writeReg(C6273_REG_CMTBK, bank);
+	writeReg(C6273_REG_CMTSA, (u16)addr);
+	writeReg(C6273_REG_CMTCNT, (u16)(count * 2));
+}
 void Core::TestInit()
 {
 	// 表示制御。自動スワップ、BCM=01、FSC=1 
@@ -505,8 +553,39 @@ void Core::TestInit()
 		mtx[1 + i * 4 + i] = 0x0080;
 	}
 	SendCommand(mtx, 17);
+
+	// TestDrawのコマンド列を、Texture bufferに置く。三角形の向きが違う2本（a=±16384）。
+	// 毎フレーム、どちらかをCMTで起動するだけにする 
+	for (u32 k = 0; k < 2; k++) {
+		const u16 a = (k == 0) ? (u16)-16384 : (u16)16384;
+		const u16 list[] = {
+			// PE control 
+			0x9302, 0,
+			// Triangle list（法線つき。ライトで I が変わる）。[c,x,y,z,nx,ny,nz] x3
+			0x2116,
+			0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, 0x7fff,	// 正面向き
+			0x0fc1, (u16)-16384, (u16)-a, 0,  0x5a82, 0x0000, 0x5a82,	// 45度
+			0x0fc1, 16384,       (u16)-a, 0,  0x7fff, 0x0000, 0x0000,	// 横向き
+			// PE control（シャドウ）
+			0x9302, C6273_PE_CR_SDW,
+			0x200d,
+			0x0001, 0,           (u16)4096,  0,
+			0x0001, (u16)-4096,  (u16)-4096, 0,
+			0x0001, 4096,        (u16)-4096, 0,
+		};
+		PlaceMacro(TEST_MACRO_BANK, k * TEST_MACRO_STRIDE, list, sizeof(list) / sizeof(list[0]));
+		mTestMacroWords = sizeof(list) / sizeof(list[0]);
+	}
 }
 void Core::TestDraw()
+{
+	// 置いてあるコマンド列を起動する。前のCMTが残っていれば、ペンディングになる 
+	static u32 sFlip = 0;
+	sFlip ^= 1;
+	KickMacro(TEST_MACRO_BANK, sFlip * TEST_MACRO_STRIDE, mTestMacroWords);
+}
+// 以前のTestDraw（コマンドを毎フレームFIFOへ直接書く。各種の形の三角形を試す）
+void Core::TestDrawDirect()
 {
 	// TEフレームコントロール 
 	//const u16 frameControl[] = {0x9502, 0x000d};
@@ -525,7 +604,7 @@ void Core::TestDraw()
 	const u16 pe_control[] = {0x9302, 0};
 	//const u16 pe_control[] = {0x9302, C6273_PE_CR_FOG | C6273_PE_CR_DZD};   // 0x0048
 	SendCommand(pe_control, 2);
-#if 1
+#if 0
 #if 0
 	const u16 tri[] = {
 		0x200d,
@@ -556,7 +635,7 @@ void Core::TestDraw()
 
 #else // 法線反転 
 
-#if 0
+#if 1
 	const u16 tri[] = {
 		0x2116,
 		0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, (u16)-0x7fff,	// 正面の裏

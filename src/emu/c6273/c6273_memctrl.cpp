@@ -7,6 +7,7 @@
 #include "c6273_PE_reg.h"
 #include "c6273_timing.h"
 #include "common/logger.h"
+#include <stdio.h>
 
 namespace c62emu {
 namespace c6273 {
@@ -24,6 +25,13 @@ MemoryController::MemoryController(IAurRasterizer *r)
 	mPE = nullptr;
 	mTexBuff = nullptr;
 	mFrameControl = C6273_PE_FC_RESET;	// ハードリセット時の値 
+	mReg = nullptr;
+	mCmdFifo = nullptr;
+	mCmtBusy = false;
+	mCmtPending = false;
+	mCmtBank = 0;
+	mCmtAddr = 0;
+	mCmtRemain = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // ~MemoryController
@@ -49,16 +57,8 @@ bool MemoryController::isWideMode()
 	}
 	return (false);
 }
-//--------------------------------------------------------------------------------------------------
-// reset
-// Desc		: リセット 
-// Param	: なし
-// Return	: なし
-//--------------------------------------------------------------------------------------------------
-void MemoryController::reset()
-{
-	mFrameControl = C6273_PE_FC_RESET;
-}
+
+
 //--------------------------------------------------------------------------------------------------
 // onFrameSync
 // Desc		: Frame syncでのバッファスワップとクリア（固定フレームレートモード）
@@ -158,7 +158,85 @@ bool MemoryController::directRead(u32 bank, bool packed, u32 offset, u16 *data)
 	}
 	*data = (lo & 0xff) | ((hi & 0xff) << 8);
 	return (true);
-}//--------------------------------------------------------------------------------------------------
+}
+//--------------------------------------------------------------------------------------------------
+// onCmtKick
+// Desc		: CMT byte count registerへの書き込み。コマンドマクロを起動する。
+//			: 実行中なら、先行する動作が終わった直後に起動する（ペンディング）。
+//			: ペンディング中に書いても、1回分にまとまる 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::onCmtKick()
+{
+	if (mCmtBusy) {
+		mCmtPending = true;
+		mReg->setReg(C6273_REG_MSTAT, mReg->getReg(C6273_REG_MSTAT) | C6273_MSTAT_CMPND);
+		return;
+	}
+	StartCmt();
+}
+//--------------------------------------------------------------------------------------------------
+// abortCmt
+// Desc		: コマンドマクロの転送を中断する。ペンディングも消える。割り込み（CMDONE）は立てない 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::abortCmt()
+{
+	mCmtBusy = false;
+	mCmtPending = false;
+	mCmtRemain = 0;
+	if (mReg) {
+		mReg->setReg(C6273_REG_MSTAT, mReg->getReg(C6273_REG_MSTAT) & ~(C6273_MSTAT_CMBSY | C6273_MSTAT_CMPND));
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// reset
+// Desc		: リセット 
+// Param	: なし
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void MemoryController::reset()
+{
+	mFrameControl = C6273_PE_FC_RESET;
+	abortCmt();
+}
+//--------------------------------------------------------------------------------------------------
+// process
+// Desc		: 定期処理。コマンドマクロ（CMT）の転送を進める。
+//			: テクスチャバッファのコマンド列を、Command FIFOへ1wordずつ積む。FIFOが満杯の間は待つ 
+// Param	: なし 
+// Return	: なし 
+// CAUTION	: 1wordあたりの転送時間は、まだない（FIFOの空き待ちだけ）。PEの時間やBusyと合わせて決める 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::process()
+{
+	while (mCmtBusy) {
+
+		// 最後まで転送した 
+		if (mCmtRemain == 0) {
+			FinishCmt();
+			continue;
+		}
+
+		// FIFOが満杯の間は待つ 
+		if (mCmdFifo->isFull()) {
+			return;
+		}
+
+		u16 word;
+		if (!ReadCmtWord(&word)) {
+			// CAUTION: Texture bufferの範囲外を読んだときの動作は、マニュアルに記述がない。
+			// ここでは、そこで転送を終える 
+			mCmtRemain = 0;
+			continue;
+		}
+		mCmdFifo->push(word);
+		mCmtRemain -= 2;
+	}
+}
+//--------------------------------------------------------------------------------------------------
 // writeTexel
 // Desc		: Texture bufferへ書く。PEからのアクセス 
 // Param	: バンク 
@@ -201,7 +279,6 @@ bool MemoryController::readTexel(u32 bank, u32 x, u32 y, u16 *data)
 //--------------------------------------------------------------------------------------------------
 void MemoryController::onFrameControl(u16 value)
 {
-	fprintf(stderr, "fc write %04x\n", value);
 	// SWPが1なら、切替え要求。実行するまで保持する。
 	// CAUTION: 実機はMCがビジーのときFrame control registerの書き込みを待たせる（Appendix A）が、未実装 
 	mFrameControl = value;
@@ -242,8 +319,71 @@ void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 		mPE->consumeClocks(C6273_CLK_BUFFER_CLEAR);
 	}
 }
+//--------------------------------------------------------------------------------------------------
+// private
+//--------------------------------------------------------------------------------------------------
+// StartCmt
+// Desc		: コマンドマクロの動作を始める。バンク、先頭アドレス、バイト数は、この時点のレジスタ値 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::StartCmt()
+{
+	mCmtBank = mReg->getReg(C6273_REG_CMTBK) & C6273_CMTBK_MASK;
+	mCmtAddr = mReg->getReg(C6273_REG_CMTSA);
+	mCmtRemain = mReg->getReg(C6273_REG_CMTCNT);
+	mCmtBusy = true;
+	mReg->setReg(C6273_REG_MSTAT, mReg->getReg(C6273_REG_MSTAT) | C6273_MSTAT_CMBSY);
+}
+//--------------------------------------------------------------------------------------------------
+// FinishCmt
+// Desc		: コマンドマクロの動作を終える。CMDONEを立て、ペンディングがあれば、続けて起動する 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::FinishCmt()
+{
+	mCmtBusy = false;
+	u16 mstat = mReg->getReg(C6273_REG_MSTAT) & ~C6273_MSTAT_CMBSY;
+	mReg->SET_IRQ(C6273_INT_CMDONE);
 
+	if (mCmtPending) {
+		mCmtPending = false;
+		mstat &= ~C6273_MSTAT_CMPND;
+		mReg->setReg(C6273_REG_MSTAT, mstat);
+		StartCmt();
+		return;
+	}
+	mReg->setReg(C6273_REG_MSTAT, mstat);
+}
+//--------------------------------------------------------------------------------------------------
+// ReadCmtWord
+// Desc		: Texture bufferから、コマンド列の1wordを読む。
+//			: 下位8bitのみを使い、2番地で1word（リトルエンディアン）。バンク境界をまたげる 
+// Param	: 読んだデータの出力先 
+// Return	: 真=読んだ 
+//			: 偽=範囲外 
+//--------------------------------------------------------------------------------------------------
+bool MemoryController::ReadCmtWord(u16 *word)
+{
+	u16 v = 0;
+	for (u32 i = 0; i < 2; i++) {
+		u16 d;
+		if (!readTexel(mCmtBank, mCmtAddr & 0xff, mCmtAddr >> 8, &d)) {
+			return (false);
+		}
+		v |= (u16)((d & 0xff) << (8 * i));
 
+		// バンク境界（64K）をまたぐ 
+		mCmtAddr++;
+		if (mCmtAddr >= 0x10000) {
+			mCmtAddr = 0;
+			mCmtBank++;
+		}
+	}
+	*word = v;
+	return (true);
+}
 }	// c6273
 }	// c62emu
 
