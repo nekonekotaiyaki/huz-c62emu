@@ -11,6 +11,8 @@
 #include "interface/ipebus.h"
 #include "interface/ipebusreceiver.h"
 #include "c6273_texbuff.h"
+#include "c6273_cmdfifo.h"
+#include "c6273_reg.h"
 
 namespace c62emu {
 namespace c6273 {
@@ -26,13 +28,20 @@ public:
 	void onHblank(u16 dpctl, s32 shiftY);
 	bool directWrite(u32 bank, bool packed, u32 offset, u16 data);
 	bool directRead(u32 bank, bool packed, u32 offset, u16 *data);
+	void onCmtKick();
+	void abortCmt();
+
 
 	// IDevice
 	virtual void reset() override;
-	virtual void process() override { }
+	virtual void process() override;
 
 	inline void attachTextureBuffer(TextureBuffer *t) {
 		mTexBuff = t;
+	}
+	inline void attachCommandMacro(Register *reg, CmdFifo *fifo) {
+		mReg = reg;
+		mCmdFifo = fifo;
 	}
 	inline void attachPE(IPEBus *pe) {
 		mPE = pe;
@@ -47,11 +56,23 @@ public:
 
 private:
 	void Swap(u16 dpctl, s32 shiftY, u16 frameControl);
+	void StartCmt();
+	void FinishCmt();
+	bool ReadCmtWord(u16 *word);
 
 	IAurRasterizer	*mRasterizer;
 	IPEBus	*mPE;
 	TextureBuffer	*mTexBuff;	// PEと、CPUのアクセスを、ここで受ける。CWT、DTTでも使う
 	u16		mFrameControl;	// PE frame control register
+
+	// コマンドマクロ（CMT）
+	Register	*mReg;
+	CmdFifo		*mCmdFifo;
+	bool	mCmtBusy;		// 転送中（MSTAT: CMBSY）
+	bool	mCmtPending;	// 起動要求あり（MSTAT: CMPND）。値は、起動するときにレジスタから取る 
+	u32		mCmtBank;		// 次に読むバンク 
+	u32		mCmtAddr;		// 次に読むバンク内アドレス（バイト）
+	u32		mCmtRemain;		// 残りバイト数 
 };
 
 }	// c6273
