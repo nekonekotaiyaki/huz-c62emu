@@ -216,6 +216,16 @@ u16 PE::icMask()
 	return (mReg->getReg(C6273_PE_REG_IC_MASK));
 }
 //--------------------------------------------------------------------------------------------------
+// textureSelect
+// Desc		: PE texture select registerを返す 
+// Param	: なし 
+// Return	: レジスタの値（TXTSEL。下位5bit）
+//--------------------------------------------------------------------------------------------------
+u16 PE::textureSelect()
+{
+	return (mReg->getReg(C6273_PE_REG_TEXTURE) & 0x1f);
+}
+//--------------------------------------------------------------------------------------------------
 // flashIc
 // Desc		: PE flash IC value registerを返す 
 // Param	: なし 

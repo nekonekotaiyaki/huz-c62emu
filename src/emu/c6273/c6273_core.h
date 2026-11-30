@@ -77,6 +77,7 @@ private:
 	void SendCommand(const u16 *words, u32 count);
 	void PlaceMacro(u16 bank, u32 addr, const u16 *words, u32 count);
 	void KickMacro(u16 bank, u32 addr, u32 count);
+	void TestTextureInit();
 	void TestDrawDirect();
 	static const u16 TEST_MACRO_BANK = 1;
 	static const u32 TEST_MACRO_STRIDE = 0x100;	// コマンド列を置く間隔（バイト）

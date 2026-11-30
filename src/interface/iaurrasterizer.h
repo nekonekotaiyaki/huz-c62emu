@@ -8,6 +8,7 @@
 #include "common/types.h"
 #include "irasterizer.h"
 #include "ipebus.h"
+#include "itexturesource.h"
 
 // VERTEX::I の「ライトなし」の印。ライト計算を行わなかったことを示す。
 // ライト計算を行ったときのI（明るさの倍率）は、1.0.15（0〜0x7fff）
@@ -42,6 +43,12 @@ public:
 
 	// メモリコントローラがPEを参照する口。三角形を積む時点で、PE mask / target / control registerを読む 
 	virtual void attachPE(IPEBus *pe) = 0;
+
+	// テクスチャバッファの読み出し口。テクスチャ付き三角形を積む時点で、そのバンクのスナップショットを取る 
+	virtual void attachTexture(ITextureSource *t) = 0;
+
+	// テクスチャバッファのバンクが書き換わった（PE、CPUのどちらからでも呼ぶ）
+	virtual void onTextureWrite(u32 bank) = 0;
 
 	virtual void latchRaster(s32 line) = 0;
 

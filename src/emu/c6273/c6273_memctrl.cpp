@@ -22,6 +22,7 @@ MemoryController::MemoryController(IAurRasterizer *r)
 {
 	// 破棄しちゃダメ 
 	mRasterizer = r;
+	
 	mPE = nullptr;
 	mTexBuff = nullptr;
 	mFrameControl = C6273_PE_FC_RESET;	// ハードリセット時の値 
@@ -32,6 +33,7 @@ MemoryController::MemoryController(IAurRasterizer *r)
 	mCmtBank = 0;
 	mCmtAddr = 0;
 	mCmtRemain = 0;
+	mRasterizer->attachTexture(this);
 }
 //--------------------------------------------------------------------------------------------------
 // ~MemoryController
@@ -249,7 +251,22 @@ void MemoryController::process()
 //--------------------------------------------------------------------------------------------------
 bool MemoryController::writeTexel(u32 bank, u32 x, u32 y, u16 data)
 {
-	return (mTexBuff->writePixel(bank, x, y, data));
+	if (!mTexBuff->writePixel(bank, x, y, data)) {
+		return (false);
+	}
+	mRasterizer->onTextureWrite(bank);
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// buffer
+// Desc		: バンクのテクスチャバッファの先頭を返す。
+// 			: ラスタライザーが、テクスチャのスナップショットを取るときに使う 
+// Param	: バンク 
+// Return	: バッファの先頭。実機のサイズの外のバンクはnullptr 
+//--------------------------------------------------------------------------------------------------
+const u16 *MemoryController::buffer(u32 bank)
+{
+	return (mTexBuff->bankData(bank));
 }
 //--------------------------------------------------------------------------------------------------
 // readTexel

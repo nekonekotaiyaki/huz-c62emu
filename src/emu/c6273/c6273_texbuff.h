@@ -32,6 +32,11 @@ public:
 	u16 *readPixel(u32 bank, u32 x, u32 y);
 	bool writePixel(u32 bank, u32 x, u32 y, u16 data);
 
+	// バンクの先頭。実機のサイズの外はnullptr 
+	inline const u16 *bankData(u32 bank) {
+		return ((bank < mBankCount) ? mTBuff[bank][0] : nullptr);
+	}
+
 	// 1ラスター（256テクセル）の先頭 
 	inline u16 *getScanline(u32 bank, u32 y) {
 		return (mTBuff[bank & 0x1f][y & 0xff]);

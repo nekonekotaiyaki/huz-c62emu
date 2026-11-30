@@ -17,7 +17,7 @@
 namespace c62emu {
 namespace c6273 {
 
-class MemoryController : public IDevice, public IPEBusReceiver {
+class MemoryController : public IDevice, public IPEBusReceiver, public ITextureSource {
 public:
 	MemoryController(IAurRasterizer *r);
 	virtual ~MemoryController();
@@ -48,6 +48,9 @@ public:
 		mRasterizer->attachPE(pe);
 	}
 
+
+	// ITextureSource
+	virtual const u16 *buffer(u32 bank) override;
 
 	// IPEBusReceiver
 	virtual void onFrameControl(u16 value) override;

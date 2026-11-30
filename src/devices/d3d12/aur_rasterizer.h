@@ -48,6 +48,8 @@ public:
 		u16 frameControl,
 		s32 shiftY) override;
 	virtual void attachPE(IPEBus *pe) override;
+	virtual void attachTexture(ITextureSource *t) override;
+	virtual void onTextureWrite(u32 bank) override;
 	virtual void latchRaster(s32 line) override;
 	virtual void readPixel(u16 x, u16 y) override;
 	virtual void pushReadValue(u16 value) override;
@@ -157,11 +159,13 @@ private:
 	void IssueReadBatch();
 	void FetchBatch(READ_BATCH *b);
 	void LatchSlot(RASTER *r, u32 pos);
+	u32 TextureSlot(u32 bank);
 
 	GraphicsContext	*mGfxContext;
 	Rasterizer		*mCompute;
 	AurFrameProcess	*mFrame;
 	IPEBus			*mPE;
+	ITextureSource	*mTexSrc;
 	ComputeBuffer	*mDBuff[2];	
 	ConstantBuffer	*mCtl;
 	u32	mBack;
@@ -172,6 +176,12 @@ private:
 	u32	mBatchBase;						// mBatchesの先頭のバッチの番号 
 	u32	mDest;							// 次に使う、読み戻し用バッファの面 
 	u32	mDropped;						// キュー満杯で捨てた三角形の数 
+	// テクスチャのスナップショット。バンクごとの版数は、書き込みのたびに進む。
+	// スナップショットは、版数が変わっていれば、三角形を積む時点でバンクから取る。
+	// 取ったスナップショットの番号は、バンクごとに、1フレーム（dispatch()）の間だけ覚える 
+	u32	mTexVersion[32];				// バンクの版数 
+	s32	mTexSlot[32];					// いまのフレームで取った最新のスナップショットの番号。-1=なし 
+	u32	mTexSlotVersion[32];			// そのスナップショットを取ったときの版数 
 	FRAME	mFrameReg;
 	RASTER	mRaster[AUR_VCE_VERTICAL_RESO];
 };

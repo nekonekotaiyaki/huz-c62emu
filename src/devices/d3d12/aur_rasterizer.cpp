@@ -84,6 +84,12 @@ AurRasterizer::AurRasterizer(GraphicsContext *gfxContext)
 	mCompute = nullptr;
 	mFrame = nullptr;
 	mPE = nullptr;
+	mTexSrc = nullptr;
+	for (s32 i = 0; i < 32; i++) {
+		mTexVersion[i] = 0;
+		mTexSlot[i] = -1;
+		mTexSlotVersion[i] = 0;
+	}
 	mDBuff[0] = nullptr;
 	mDBuff[1] = nullptr;
 	mCtl = nullptr;
@@ -255,6 +261,9 @@ s32 AurRasterizer::dispatch()
 	// 値は、シェーダーが、PE_PROCESSの順序の位置で書いたもの。描画は、dispatchSyncで終わっている 
 	IssueReadBatch();
 	mFrame->clearQueue();
+	for (s32 i = 0; i < 32; i++) {
+		mTexSlot[i] = -1;
+	}
 
 	// 出力面を適用 
 	swapDBuff();
@@ -298,6 +307,17 @@ u32 AurRasterizer::drawTriangle(
 		return (0);
 	}
 
+	// テクスチャ。三角形を積む時点（コマンドを実行した時点）のバンクの内容を使う。
+	// 描画中のバッファの書き換えも、積んだ順の通りに再現される 
+	u32 texture = AUR_TEXTURE_NONE;
+	if (v[0].tex) {
+		texture = TextureSlot(mPE->textureSelect() & 0x1f);
+		if (texture == AUR_TEXTURE_FULL) {
+			mDropped++;
+			return (0);
+		}
+	}
+
 	// PE_PROCESSとして積む。描き込み先は、積んだ時点のback。
 	// PE mask / target / control registerも、積んだ時点の値を使う。
 	// 実機は、Pixel FIFOがPEの前段なので、FIFOに残っている画素（直前の三角形の最後の部分、
@@ -315,7 +335,8 @@ u32 AurRasterizer::drawTriangle(
 		mPE->icMask(),
 		cr,
 		meshPattern,
-		mPE->flashIc());
+		mPE->flashIc(),
+		texture);
 	if (!result) {
 		mDropped++;
 	}
@@ -468,6 +489,54 @@ void AurRasterizer::attachPE(IPEBus *pe)
 {
 	// 破棄してはならない 
 	mPE = pe;
+}
+//--------------------------------------------------------------------------------------------------
+// attachTexture
+// Desc		: テクスチャバッファの読み出し口を設定する 
+// Param	: テクスチャバッファ 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::attachTexture(ITextureSource *t)
+{
+	// 破棄してはならない 
+	mTexSrc = t;
+}
+//--------------------------------------------------------------------------------------------------
+// onTextureWrite
+// Desc		: テクスチャバッファのバンクが書き換わった。版数を進める 
+// Param	: バンク 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::onTextureWrite(u32 bank)
+{
+	mTexVersion[bank & 0x1f]++;
+}
+//--------------------------------------------------------------------------------------------------
+// TextureSlot
+// Desc		: バンクのスナップショットの番号を返す。このフレームですでに取った最新のものが、
+//			: いまの版数と同じなら、それを使う。違えば、バンクから取る 
+// Param	: バンク 
+// Return	: スナップショットの番号 
+//			: AUR_TEXTURE_MISSING=バンクが実機のサイズの外（全テクセルが透明）
+//			: AUR_TEXTURE_FULL=スナップショットの置き場が満杯 
+// CAUTION	: バンクが実機のサイズの外のときの動作は、マニュアルに記述がない 
+//--------------------------------------------------------------------------------------------------
+u32 AurRasterizer::TextureSlot(u32 bank)
+{
+	if (mTexSlot[bank] >= 0 && mTexSlotVersion[bank] == mTexVersion[bank]) {
+		return ((u32)mTexSlot[bank]);
+	}
+	const u16 *data = mTexSrc ? mTexSrc->buffer(bank) : nullptr;
+	if (!data) {
+		return (AUR_TEXTURE_MISSING);
+	}
+	s32 slot = mFrame->addTexture(data);
+	if (slot < 0) {
+		return (AUR_TEXTURE_FULL);
+	}
+	mTexSlot[bank] = slot;
+	mTexSlotVersion[bank] = mTexVersion[bank];
+	return ((u32)slot);
 }
 //--------------------------------------------------------------------------------------------------
 // swap
@@ -765,6 +834,8 @@ bool AurRasterizer::SetupTriangle(
 			out->p[i].z = 2 * v[i].z + 65535;
 			out->p[i].c = v[i].C;
 			out->p[i].light = v[i].I;
+			out->p[i].rw = v[i].rw;
+			out->p[i].uv = ((u32)v[i].u & 0xff) | (((u32)v[i].v & 0xff) << 8);
 		}
 
 		// リジェクト2: デバイス座標系の論理領域外 

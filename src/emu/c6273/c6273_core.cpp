@@ -576,6 +576,11 @@ void Core::TestInit()
 		PlaceMacro(TEST_MACRO_BANK, k * TEST_MACRO_STRIDE, list, sizeof(list) / sizeof(list[0]));
 		mTestMacroWords = sizeof(list) / sizeof(list[0]);
 	}
+
+#if 1
+	// テクスチャのテスト。上のコマンド列を、テクスチャ付きの四角形に置き換える 
+	TestTextureInit();
+#endif
 }
 void Core::TestDraw()
 {
@@ -687,6 +692,168 @@ void Core::TestDrawDirect()
 	};
 	SendCommand(shadow, 13);
 
+}
+void Core::TestTextureInit()
+{
+	// 透視。真なら、オブジェクト行列の4行目で、W = 0.875 + 0.25 * y にする（1.8.7）。
+	// 上辺（y=+0.5）はW=1.0、下辺（y=-0.5）はW=0.75。下辺が手前になり、台形で下が広がる 
+	const bool perspective = true;
+	{
+		u16 mtx[1 + 16] = {0x8011};
+		for (s32 i = 0; i < 4; i++) {
+			mtx[1 + i * 4 + i] = 0x0080;
+		}
+		if (perspective) {
+			mtx[1 + 3 * 4 + 1] = 0x0020;	// M31 = 0.25
+			mtx[1 + 3 * 4 + 3] = 0x0070;	// M33 = 0.875
+		}
+		SendCommand(mtx, 17);
+	}
+
+	// TE uv offset register（初期値は不定）と、TE default color register（I最大、C=1）
+	const u16 uvOffset[] = {0x8c03, 0, 0};
+	SendCommand(uvOffset, 3);
+	const u16 defColor[] = {0x8d02, 0x0fc1};
+	SendCommand(defColor, 2);
+
+	// イメージを置くコマンド列（Put imageはFIFOより長いので、CMTで送る）。
+	// 4x4のチェッカー。(1,1)と(2,2)のブロックは透明（0）。
+	// 1つのPut imageは250画素以下なので、16x8を2つ 
+	static const u32 TEX_BANK = 2;
+	static const u32 TEX_PUT_ADDR = 0x200;
+	u16 image[2 + 2 * (5 + 128) + 1];
+	u32 n = 0;
+	image[n++] = 0x9002;
+	image[n++] = (u16)TEX_BANK;
+	for (u32 half = 0; half < 2; half++) {
+		image[n++] = (u16)(0x6100 | (4 + 128 + 1));
+		image[n++] = 0;
+		image[n++] = (u16)(half * 8);
+		image[n++] = 15;
+		image[n++] = (u16)(half * 8 + 7);
+		for (u32 y = half * 8; y < half * 8 + 8; y++) {
+			for (u32 x = 0; x < 16; x++) {
+				const u32 bx = x / 4;
+				const u32 by = y / 4;
+				u16 c = ((bx ^ by) & 1) ? 0x0e01 : 0x0801;
+				if (((bx == 1) && (by == 1)) || ((bx == 2) && (by == 2))) {
+					c = 0;
+				}
+				image[n++] = c;
+			}
+		}
+	}
+	PlaceMacro(TEST_MACRO_BANK, TEX_PUT_ADDR, image, n);
+	KickMacro(TEST_MACRO_BANK, TEX_PUT_ADDR, n);
+	for (s32 i = 0; i < 1024; i++) {
+		onClock(1000);
+	}
+
+	// 四角形（三角形2つ）。TestDrawが、2つのコマンド列を交互に起動する 
+	const s16 s = 16384;
+	const s16 px[4] = { -s, s, s, -s };
+	const s16 py[4] = { s, s, -s, -s };
+	const u16 pu[4] = { 0, 15, 15, 0 };
+	const u16 pv[4] = { 0, 0, 15, 15 };
+	const u16 nrm[4][3] = {
+		{ 0x0000, 0x0000, 0x7fff },
+		{ 0x5a82, 0x0000, 0x5a82 },
+		{ 0x7fff, 0x0000, 0x0000 },
+		{ 0x0000, 0x0000, 0x7fff },
+	};
+#if 0
+	const u32 tri[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+	u16 words[2][64];
+	u32 count[2];
+	for (u32 k = 0; k < 2; k++) {
+		const u32 kind = 2;
+		u32 w = 0;
+		words[k][w++] = 0x9002;						// texture select
+		words[k][w++] = (u16)TEX_BANK;
+		words[k][w++] = 0x9302;						// PE control
+		words[k][w++] = (kind == 0) ? 0
+					  : (kind == 1) ? C6273_PE_CR_TLEN
+					  : (C6273_PE_CR_TLEN | C6273_PE_CR_TLM);
+		words[k][w++] = (kind == 0) ? 0x241f : 0x2531;	// 三角形リスト option4 / option5
+		for (u32 t = 0; t < 2; t++) {
+			for (u32 j = 0; j < 3; j++) {
+				const u32 i = tri[t][j];
+				words[k][w++] = pu[i];
+				words[k][w++] = pv[i];
+				words[k][w++] = (u16)px[i];
+				words[k][w++] = (u16)py[i];
+				words[k][w++] = 0;
+				if (kind != 0) {
+					words[k][w++] = nrm[i][0];
+					words[k][w++] = nrm[i][1];
+					words[k][w++] = nrm[i][2];
+				}
+			}
+		}
+		count[k] = w;
+	}
+#else
+	const u32 tri[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+	const u32 stripOrder[4] = { 0, 1, 3, 2 };		// ストリップの頂点の順（三角形 0,1,3 と 1,3,2）
+	const u16 fnor[3] = { 0x5a82, 0x0000, 0x5a82 };	// 面法線
+
+	// 0=ライト無し(option4)、1=TLEN(option5)、2=TLEN+TLM(option5)、3=TLEN(option6。面法線)
+	// strip: 真=三角形ストリップ、偽=三角形リスト
+	const u32 kind = 3;
+	const bool strip = false;
+
+	u16 words[2][64];
+	u32 count[2];
+	for (u32 k = 0; k < 2; k++) {
+		u32 w = 0;
+		words[k][w++] = 0x9002;						// texture select
+		words[k][w++] = (u16)TEX_BANK;
+		words[k][w++] = 0x9302;						// PE control
+		words[k][w++] = (kind == 0) ? 0
+			: (kind == 1 || kind == 3) ? C6273_PE_CR_TLEN
+			: (C6273_PE_CR_TLEN | C6273_PE_CR_TLM);
+		const u32 header = w++;						// 三角形コマンドのヘッダ（あとで長さを入れる）
+		const u32 option = (kind == 0) ? 4 : (kind == 3) ? 6 : 5;
+		const u32 vtx = strip ? 4 : 6;
+		for (u32 j = 0; j < vtx; j++) {
+			const u32 i = strip ? stripOrder[j] : tri[j / 3][j % 3];
+			words[k][w++] = pu[i];
+			words[k][w++] = pv[i];
+			words[k][w++] = (u16)px[i];
+			words[k][w++] = (u16)py[i];
+			words[k][w++] = 0;
+			if (option == 5) {			// 頂点法線
+				words[k][w++] = nrm[i][0];
+				words[k][w++] = nrm[i][1];
+				words[k][w++] = nrm[i][2];
+			}
+			// option6の面法線。ストリップは3頂点目以降に付く 
+			if (option == 6 && strip && j >= 2) {
+				words[k][w++] = fnor[0];
+				words[k][w++] = fnor[1];
+				words[k][w++] = fnor[2];
+			}
+			// リストは、三角形の3頂点分のあとに付く（[u,v,x,y,z]x3,[fn]）
+			if (option == 6 && !strip && (j % 3) == 2) {
+				words[k][w++] = fnor[0];
+				words[k][w++] = fnor[1];
+				words[k][w++] = fnor[2];
+			}
+		}
+		words[k][header] = (u16)(((strip ? 0x1000 : 0x2000) | (option << 8)) | (w - header));
+		count[k] = w;
+	}
+#endif
+
+	// 長さを揃える（余りはNOP）
+	const u32 total = (count[0] > count[1]) ? count[0] : count[1];
+	for (u32 k = 0; k < 2; k++) {
+		for (u32 w = count[k]; w < total; w++) {
+			words[k][w] = 0x0000;
+		}
+		PlaceMacro(TEST_MACRO_BANK, k * TEST_MACRO_STRIDE, words[k], total);
+	}
+	mTestMacroWords = total;
 }
 #endif
 

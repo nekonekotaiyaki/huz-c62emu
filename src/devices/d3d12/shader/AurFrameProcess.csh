@@ -9,7 +9,6 @@
 //   x>255: x'=(x-256)+(y%4)*64, y'=y/4+200
 //   描画は、物理1ピクセルを1スレッドとし、論理座標へ逆変換して判定する。
 //
-// TODO: 色のI成分は、ライトなしの頂点色のIを補間する。ライト計算の結果（VG/VF）は未実装
 // TODO: 面積0（RJM=1）の線・点描画
 //
 // Dispatch(1,256,1) numthreads(256,1,1)
@@ -21,9 +20,11 @@ struct POINT {
 	int	dy;
 	int z;
 	uint c;
+	int rw;		// 1/W。テクスチャのu、vの透視補正に使う 
+	uint uv;	// テクスチャ座標。u | v<<8 
 };
 
-// 三角形（C++のAurFrameProcess::TRIANGLEと同じ並び。72バイト）
+// 三角形（C++のAurFrameProcess::TRIANGLEと同じ並び。96バイト）
 struct TRIANGLE {
 	POINT	p[3];
 	int		minX;
@@ -34,7 +35,7 @@ struct TRIANGLE {
 	uint	pixels;
 };
 
-// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。148バイト）
+// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。176バイト）
 //   kind=0 三角形。maskはPE mask register、peTargetはPE target register、
 //          peControlはPE control register、clearZはPE clear Z value register、
 //          dpctlはDisplay control register、icMaskはPE I-C mask register、
@@ -43,11 +44,13 @@ struct TRIANGLE {
 //   kind=1 クリア。maskはPE clear mask register、clearColorはPE clear color value register（16bit）、
 //          clearZはPE clear Z value register
 //   kind=2 PVLD（ピクセルバリッドフラグ）を全画素「未描画」にする（Hidden clear）
-//   kind=3 Fill buffer。maskはPE mask register、peTargetはPE target register、left/top/right/bottomは矩形（論理座標）、
-//          clearColorがDisplay bufferの値、clearZがZ bufferの値
+//   kind=3 Fill buffer。maskはPE mask register、peTargetはPE target register、
+//			left/top/right/bottomは矩形（論理座標）、clearColorがDisplay bufferの値、clearZがZ bufferの値
 //   kind=5 Read pixel。imageOffset/imageCountは、受け持つエントリの範囲（u3の件数）
 //   kind=4 Put image。peTargetはPE target register、矩形、imageOffset/imageCountはイメージ（t1）の範囲（ワード）、
 //          imageModeは0=[d]の並び（Zはclear Zの欄のdefault Z）、1=[d,z]の並び
+//          textureは、テクスチャのスナップショットの番号（Textures）。TEXTURE_NONEはテクスチャなし、
+//          TEXTURE_MISSINGはバンクが実機のサイズの外（全テクセルが透明）
 //   bufferは描き込み先のバッファ（0/1）
 struct PE_PROCESS {
 	uint		kind;
@@ -69,6 +72,7 @@ struct PE_PROCESS {
 	uint		imageOffset;
 	uint		imageCount;
 	uint		imageMode;
+	uint		texSlot;
 	TRIANGLE	tri;
 };
 
@@ -103,22 +107,31 @@ struct PE_PROCESS {
 #define	TE_CONTROL_ICM		(1 << 0)	// I-Cカラーモード
 #define	TE_CONTROL_MSH		(1 << 8)	// メッシュ禁止
 
+// テクスチャのスナップショット（1枚 = 256x256テクセル、2テクセル/ワード。C++のAUR_TEXTURE_*と同じ）
+#define	TEXTURE_WORDS		(256 * 256 / 2)
+#define	TEXTURE_NONE		(0xfffffffe)
+#define	TEXTURE_MISSING		(0xffffffff)
+
 // PE control registerのFLSHC、FLSHI、ZCAT
 #define	PE_CONTROL_FLSHC	(1 << 0)	// フラッシュ（C）
 #define	PE_CONTROL_FLSHI	(1 << 1)	// フラッシュ（I）
 #define	PE_CONTROL_RFOG		(1 << 2)	// 逆フォグ
 #define	PE_CONTROL_FOG		(1 << 3)	// フォグモード
+#define	PE_CONTROL_TLM		(1 << 4)	// テクスチャのライトモード
+#define	PE_CONTROL_TLEN		(1 << 5)	// テクスチャのライト有効
 #define	PE_CONTROL_DZD		(1 << 6)	// ディザ禁止
 #define	PE_CONTROL_ZCAT		(1 << 9)	// Z比較を常に真にする
+#define	PE_CONTROL_C12M		(1 << 10)	// 12bitカラーモード（インデックスカラー）
 #define	PE_CONTROL_SDW		(1 << 12)	// シャドウモード
 #define	PE_CONTROL_RSDW		(1 << 13)	// シャドウの方向（1=明るく、0=暗く）
 #define	PE_CONTROL_FWOZ		(1 << 14)	// Zなしフォグ
 #define	PE_CONTROL_SSFT		(1 << 15)	// シャドウのシフト量（0=1bit、1=2bit）
 
 StructuredBuffer<PE_PROCESS>	Processes	: register(t0);	// PE処理用パラメータ 
-StructuredBuffer<uint>	Image 				: register(t1);	// Put imageのイメージ（ワード）
-StructuredBuffer<uint> PixStart				: register(t2);	// 画素ごとのエントリの先頭（AUR_PIXELS+1個）。ReadListの範囲
-StructuredBuffer<uint> PixList 				: register(t3);	// 画素ごとにまとめたエントリ番号（エントリ順）
+StructuredBuffer<uint>	Image 				: register(t1);	// Put imageのとめたエントリ番号（エントリ順）
+StructuredBuffer<uint> Textures				: register(t2);	// テクスチャのイメージ（ワード）
+StructuredBuffer<uint> PixStart				: register(t3);	// 画素ごとのエントリの先頭（AUR_PIXELS+1個）。ReadListの範囲
+StructuredBuffer<uint> PixList 				: register(t4);	// 画素ごとにまスナップショット（TEXTURE_WORDSワード/枚）
 RWBuffer<uint> Buff0	: register(u0);	// Frame Buffer 0。256x256
 RWBuffer<uint> Buff1	: register(u1);	// Frame Buffer 1。256x256
 RWBuffer<uint> ReadBuff : register(u3);	// Read pixelのエントリ。2ワード/件（[0]=物理画素の位置、[1]=結果 D | Z<<16）
@@ -175,6 +188,93 @@ uint PixelColor(TRIANGLE tri, uint icMask, uint teControl, int e0, int e1, int e
 	float iv = (float)i0 + ((float)e2 * (float)(i1 - i0) + (float)e0 * (float)(i2 - i0)) / sum;
 	uint ip = min((uint)max(iv, 0.0f), iMax);
 	return ((last & cMask) | ((ip << sh) & iMask));
+}
+
+// テクスチャの画素の色（12bit）。テクスチャバッファの9bitを、PE I-C mask registerで12bitに戻す（C12M=0）。
+// C12M=1（インデックスカラー）は、9bitをそのまま使う。PEのUnpackColorと同じ 
+uint UnpackTexel(uint v, uint icMask)
+{
+	v &= 0x1ff;
+	uint hole = ~icMask & 0xfff;
+	if (hole == 0) {
+		return (v);
+	}
+	uint low = (1u << firstbitlow(hole)) - 1;
+	return ((v & low) | ((v & ~low & 0x1ff) << 3));
+}
+
+// テクスチャの画素の色と、透明の判定（1.6.5）。透明（色コード0、I=0）のときは偽を返す（D、Zとも書かない）。
+// u、vは、頂点のu、vを、1/Wを重みにして補間する（透視補正）。テクセルは最近傍（補間なし）。
+// CAUTION: u、vの補間が、透視補正か、画面上の線形補間かは、マニュアルに記述がない。
+//          1/Wがあることから、透視補正とした。小数部は切り捨てる 
+// ライト（PE controlのTLEN、TLM）。I-Cカラーモード（ICM=1）で、IとCを分けられるときだけ働く。
+//   TLEN=0: テクセルをそのまま使う。
+//   TLEN=1, TLM=0: テクセルのIに、頂点カラーのときと同じライト計算（LitI）で倍率を掛ける。
+//                  倍率は、頂点の倍率を画素で補間したもの。ライトなしなら、テクセルのまま。
+//   TLEN=1, TLM=1: テクセルのIを、ラスタライザーのI（default colorのIにライト計算をした、
+//                  頂点カラーのときのI。PixelColorと同じ）に置き換える。Cはテクセルのまま 
+// CAUTION: 頂点の倍率の補間の方法、掛けたあとの丸めは、マニュアルに記述がない 
+bool TextureColor(PE_PROCESS e, TRIANGLE tri, int e0, int e1, int e2, out uint col)
+{
+	col = 0;
+	if (e.texSlot == TEXTURE_MISSING) {
+		return (false);
+	}
+
+	// 重み。頂点0はe1、頂点1はe2、頂点2はe0 
+	float w0 = (float)e1;
+	float w1 = (float)e2;
+	float w2 = (float)e0;
+	float a0 = w0 * (float)tri.p[0].rw;
+	float a1 = w1 * (float)tri.p[1].rw;
+	float a2 = w2 * (float)tri.p[2].rw;
+	float asum = a0 + a1 + a2;
+	if (asum <= 0.0f) {
+		a0 = w0;
+		a1 = w1;
+		a2 = w2;
+		asum = w0 + w1 + w2;
+	}
+	float u = (a0 * (float)(tri.p[0].uv & 0xff) + a1 * (float)(tri.p[1].uv & 0xff) + a2 * (float)(tri.p[2].uv & 0xff)) / asum;
+	float v = (a0 * (float)((tri.p[0].uv >> 8) & 0xff) + a1 * (float)((tri.p[1].uv >> 8) & 0xff) + a2 * (float)((tri.p[2].uv >> 8) & 0xff)) / asum;
+	uint iu = (uint)clamp(u, 0.0f, 255.0f);
+	uint iv = (uint)clamp(v, 0.0f, 255.0f);
+
+	uint n = iv * 256 + iu;
+	uint pair = Textures[e.texSlot * TEXTURE_WORDS + (n >> 1)];
+	uint raw = (((n & 1) != 0) ? (pair >> 16) : pair) & 0x1ff;
+	uint texel = ((e.peControl & PE_CONTROL_C12M) != 0) ? raw : UnpackTexel(raw, e.icMask);
+	if (texel == 0) {
+		return (false);
+	}
+
+	uint hole = ~e.icMask & 0xfff;
+	if (((e.peControl & PE_CONTROL_TLEN) != 0) && ((e.teControl & TE_CONTROL_ICM) != 0) && (hole != 0)) {
+		uint cMask = (1u << firstbitlow(hole)) - 1;
+		uint iMask = e.icMask & 0xfff & ~cMask;
+		if (iMask != 0) {
+			uint sh = firstbitlow(iMask);
+			uint iMax = iMask >> sh;
+			if ((e.peControl & PE_CONTROL_TLM) != 0) {
+				uint litCol = PixelColor(tri, e.icMask, e.teControl, e0, e1, e2);
+				texel = (texel & ~iMask) | (litCol & iMask);
+			}
+			else {
+				uint l0 = (tri.p[0].c >> 16) & 0xffff;
+				if (l0 != LIGHT_NONE) {
+					uint l1 = (tri.p[1].c >> 16) & 0xffff;
+					uint l2 = (tri.p[2].c >> 16) & 0xffff;
+					float sum = (float)(e0 + e1 + e2);
+					float lf = (float)l0 + ((float)e2 * (float)((int)l1 - (int)l0) + (float)e0 * (float)((int)l2 - (int)l0)) / sum;
+					uint light = min((uint)max(lf, 0.0f), 0x7fffu);
+					uint ti = LitI((texel & iMask) >> sh, light, iMax);
+					texel = (texel & ~iMask) | ((ti << sh) & iMask);
+				}
+			}
+		}
+	}
+	col = texel & 0xfff;
+	return (true);
 }
 
 // フラッシュ。描く画素の色のI、またはCを、PE flash IC value registerの値に置き換える。
@@ -471,6 +571,13 @@ void main(
 					zd = e.clearZ & 0xffff;
 				}
 				bool zPass = ((e.peControl & PE_CONTROL_ZCAT) != 0) || (zd <= zs);
+
+				// テクスチャ。透明な画素は、D、Zとも書かない 
+				bool textured = (e.texSlot != TEXTURE_NONE);
+				uint texCol = 0;
+				if (textured && !TextureColor(e, tri, e0, e1, e2, texCol)) {
+					zPass = false;
+				}
 				if (zPass) {
 					// 書き込むビットと値。PE mask registerでビットごとにマスクされる。
 					// Display bufferへの書き込み：色（下位12bit）、上位4bitの1111のうち、オーバーレイ（bit15:14）と
@@ -493,7 +600,7 @@ void main(
 							}
 						}
 						else {
-							uint col = PixelColor(tri, e.icMask, e.teControl, e0, e1, e2);
+							uint col = textured ? texCol : PixelColor(tri, e.icMask, e.teControl, e0, e1, e2);
 							col = FlashColor(col, e.peControl, e.icMask, e.flashIc);
 							if ((e.peControl & PE_CONTROL_FOG) != 0) {
 
