@@ -25,6 +25,7 @@ AurFrameProcess::AurFrameProcess(GraphicsContext *gfxContext)
 	mZBuff = nullptr;
 	mProcessBuff = nullptr;
 	mImageBuff = nullptr;
+	mTextureBuff = nullptr;
 	mReadBuff = nullptr;
 	mPixStart = nullptr;
 	mPixList = nullptr;
@@ -92,6 +93,10 @@ s32 AurFrameProcess::shutdown()
 		delete mProcessBuff;
 		mProcessBuff = nullptr;
 	}
+	if (mTextureBuff) {
+		delete mTextureBuff;
+		mTextureBuff = nullptr;
+	}
 	if (mImageBuff) {
 		delete mImageBuff;
 		mImageBuff = nullptr;
@@ -139,6 +144,7 @@ s32 AurFrameProcess::shutdown()
 //			: TE control register（ICM：I-Cカラーモード、MSH：メッシュ禁止）
 //			: TE mesh pattern register
 //			: PE flash IC value register
+//			: テクスチャのスナップショットの番号（AUR_TEXTURE_NONE/MISSINGもある）
 // Return	: 真=積んだ 
 //			: 偽=キューが満杯で捨てた 
 //--------------------------------------------------------------------------------------------------
@@ -152,7 +158,8 @@ bool AurFrameProcess::pushTriangle(
 	u16 icMask,
 	u16 teControl,
 	u16 meshPattern,
-	u16 flashIc)
+	u16 flashIc,
+	u32 texture)
 {
 	// クリアのために、少し空けておく 
 	if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
@@ -171,9 +178,29 @@ bool AurFrameProcess::pushTriangle(
 	process.meshPattern = meshPattern;
 	process.flashIc = flashIc;
 	process.clearZ = peClearZ;
+	process.texSlot = texture;
 	process.tri = *tri;
 	mQueue.push_back(process);
 	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// addTexture
+// Desc		: テクスチャのスナップショットを追加する。2テクセルを1ワードに詰める（下位が偶数番） 
+// Param	: バンクの先頭（256x256テクセル）
+// Return	: スナップショットの番号。置き場が満杯なら-1 
+//--------------------------------------------------------------------------------------------------
+s32 AurFrameProcess::addTexture(const u16 *bank)
+{
+	const u32 count = (u32)(mTextureData.size() / AUR_TEXTURE_WORDS);
+	if (count >= AUR_TEXTURE_SLOTS) {
+		return (-1);
+	}
+	mTextureData.resize(mTextureData.size() + AUR_TEXTURE_WORDS);
+	u32 *dst = &mTextureData[(size_t)count * AUR_TEXTURE_WORDS];
+	for (u32 i = 0; i < AUR_TEXTURE_WORDS; i++) {
+		dst[i] = (u32)(bank[i * 2] & 0x1ff) | ((u32)(bank[i * 2 + 1] & 0x1ff) << 16);
+	}
+	return ((s32)count);
 }
 //--------------------------------------------------------------------------------------------------
 // pushFillBuffer
@@ -455,6 +482,15 @@ s32 AurFrameProcess::upload()
 		}
 	}
 
+	if (!mTextureData.empty()) {
+		result = mTextureBuff->write(
+			mGfxContext->transfer(), mTextureData.data(), (u32)mTextureData.size() * sizeof(u32));
+		if (result < 0) {
+			C62EMU_LOG_ERROR("devices", "AurFrameProcess::upload(): failed to transfer texture.");
+			return (-1);
+		}
+	}
+
 	// Read pixel。エントリと、同じ画素を指すエントリをまとめる表（カウンティングソート）。
 	// シェーダーは、自分の画素のエントリだけを見る 
 	if (!mReadEntries.empty()) {
@@ -554,12 +590,24 @@ s32 AurFrameProcess::InitBuffers(ID3D12Device *dev)
 			return (-1);
 		}
 	}
+	// Read pixelのエントリ。RWBuffer<uint>（u3）。2ワード/件 
+	mReadBuff = new ComputeBuffer(d);
+	s32 result = mReadBuff->init(
+		dev,
+		DXGI_FORMAT_R32_UINT,
+		ComputeBuffer::VIEW_TYPE_TYPED_UAV,
+		AUR_READ_MAX * 2,
+		sizeof(u32),
+		D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	if (result < 0) {
+		return (-1);
+	}
 
 	// PE_PROCESSのキュー 
 	// 確認: StructuredBufferのリソースステートは、このクラスで初めて使うため
 	//		NON_PIXEL_SHADER_RESOURCEにしているが、write()での遷移は未確認 
 	mProcessBuff = new ComputeBuffer(d);
-	s32 result = mProcessBuff->init(
+	result = mProcessBuff->init(
 		dev,
 		DXGI_FORMAT_UNKNOWN,
 		ComputeBuffer::VIEW_TYPE_STRUCTURED_SRV,
@@ -583,20 +631,20 @@ s32 AurFrameProcess::InitBuffers(ID3D12Device *dev)
 		return (-1);
 	}
 
-	// Read pixelのエントリ。RWBuffer<uint>（u3）。2ワード/件 
-	mReadBuff = new ComputeBuffer(d);
-	result = mReadBuff->init(
+	// テクスチャのスナップショット。StructuredBuffer<uint>（t2）
+	mTextureBuff = new ComputeBuffer(d);
+	result = mTextureBuff->init(
 		dev,
-		DXGI_FORMAT_R32_UINT,
-		ComputeBuffer::VIEW_TYPE_TYPED_UAV,
-		AUR_READ_MAX * 2,
+		DXGI_FORMAT_UNKNOWN,
+		ComputeBuffer::VIEW_TYPE_STRUCTURED_SRV,
+		AUR_TEXTURE_SLOTS * AUR_TEXTURE_WORDS,
 		sizeof(u32),
-		D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 	if (result < 0) {
 		return (-1);
 	}
 
-	// 画素ごとのエントリの表。StructuredBuffer<uint>（t2、t3）
+	// 画素ごとのエントリの表。StructuredBuffer<uint>（t3、t4）
 	mPixStart = new ComputeBuffer(d);
 	result = mPixStart->init(
 		dev,
@@ -688,8 +736,9 @@ void AurFrameProcess::Processor::BuildTables(RootSignature *rootSig)
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 0, 1, 0);	// b0 Control 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, 1, 0);	// t0 PE_PROCESSのキュー 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1, 0);	// t1 Put imageのイメージ 
-	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 1, 0);	// t2 画素ごとのエントリの先頭 
-	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 1, 0);	// t3 画素ごとのエントリ番号 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 1, 0);	// t2 テクスチャのスナップショット 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 1, 0);	// t3 画素ごとのエントリの先頭 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 1, 0);	// t4 画素ごとのエントリ番号 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1, 0);	// u0 Frame Buffer 0
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0);	// u1 Frame Buffer 1
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 1, 0);	// u2 Z Buffer 
@@ -706,12 +755,13 @@ void AurFrameProcess::Processor::BindResources(ID3D12GraphicsCommandList *list)
 	list->SetComputeRootDescriptorTable(0, mOwner->control()->handleGpu());
 	list->SetComputeRootDescriptorTable(1, mOwner->processBuff()->handleGpu());
 	list->SetComputeRootDescriptorTable(2, mOwner->imageBuff()->handleGpu());
-	list->SetComputeRootDescriptorTable(3, mOwner->pixStartBuff()->handleGpu());
-	list->SetComputeRootDescriptorTable(4, mOwner->pixListBuff()->handleGpu());
-	list->SetComputeRootDescriptorTable(5, mOwner->buff(0)->handleGpu());
-	list->SetComputeRootDescriptorTable(6, mOwner->buff(1)->handleGpu());
-	list->SetComputeRootDescriptorTable(7, mOwner->zbuff()->handleGpu());
-	list->SetComputeRootDescriptorTable(8, mOwner->readBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(3, mOwner->textureBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(4, mOwner->pixStartBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(5, mOwner->pixListBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(6, mOwner->buff(0)->handleGpu());
+	list->SetComputeRootDescriptorTable(7, mOwner->buff(1)->handleGpu());
+	list->SetComputeRootDescriptorTable(8, mOwner->zbuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(9, mOwner->readBuff()->handleGpu());
 }
 //--------------------------------------------------------------------------------------------------
 // BarrierResources

@@ -76,6 +76,9 @@ s32 CmdOp2::Decode(u16 word)
 	case 0x0:	// 頂点カラー、法線なし 
 	case 0x1:	// 頂点カラー、頂点法線 
 	case 0x2:	// 面カラー、面法線 
+	case 0x4:	// テクスチャ、法線なし 
+	case 0x5:	// テクスチャ、頂点法線 
+	case 0x6:	// テクスチャ、面法線 
 		result = DecodeTriangle(option, word);
 		break;
 	}
@@ -96,6 +99,12 @@ u32 CmdOp2::TriangleWords(u8 option) const
 		return (7 * 3);
 	case 0x2:	// [x,y,z][x,y,z][c][x,y,z][fnx,fny,fnz]（面の色と法線は最後の頂点に付く）
 		return (3 + 3 + 1 + 3 + 3);
+	case 0x4:	// [u,v,x,y,z] x3
+		return (5 * 3);
+	case 0x5:	// [u,v,x,y,z,nx,ny,nz] x3
+		return (8 * 3);
+	case 0x6:	// [u,v,x,y,z] x3, [fnx,fny,fnz]
+		return (5 * 3 + 3);
 	}
 	return (4 * 3);
 }
@@ -122,6 +131,15 @@ s32 CmdOp2::DecodeTriangle(u8 option, u16 word)
 			break;
 		case 0x2:
 			mTE->pushTriangleVF(mWordBuffer);
+			break;
+		case 0x4:
+			mTE->pushTriangleT(mWordBuffer);
+			break;
+		case 0x5:
+			mTE->pushTriangleTG(mWordBuffer);
+			break;
+		case 0x6:
+			mTE->pushTriangleTF(mWordBuffer);
 			break;
 		}
 		mGroupCounter = 0;

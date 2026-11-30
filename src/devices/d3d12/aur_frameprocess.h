@@ -30,6 +30,16 @@
 // 1画面（ビデオ転送の間）に溜められるRead pixelの数 
 #define	AUR_READ_MAX			(320 * 240)
 
+// テクスチャのスナップショットを置くバッファ。1スナップショット = 1バンク（256x256テクセル、2テクセル/ワード）。
+// 1画面分に溜まる、書き換え後のバンクの数より十分多くしておく 
+#define	AUR_TEXTURE_SLOTS		(64)
+#define	AUR_TEXTURE_WORDS		(256 * 256 / 2)
+
+// PE_PROCESS::texSlotの特別な値 
+#define	AUR_TEXTURE_NONE		(0xfffffffe)	// テクスチャなし 
+#define	AUR_TEXTURE_FULL		(0xfffffffd)	// スナップショットの置き場が満杯（シェーダーには渡さない）
+#define	AUR_TEXTURE_MISSING		(0xffffffff)	// テクスチャ付きだが、バンクが実機のサイズの外（全テクセルが透明）
+
 // 物理バッファの画素数 
 #define	AUR_PIXELS				(AUR_BUFF_W * AUR_BUFF_H)
 
@@ -56,13 +66,15 @@ public:
 	};
 
 	// TEが作ったセットアップ済み三角形 
-	// シェーダー（AurFrameProcess.csh）のTRIANGLEと同じ並び。72バイト
+	// シェーダー（AurFrameProcess.csh）のTRIANGLEと同じ並び。96バイト
 	struct TRIANGLE {
 		struct POINT {
 			s32 dx, dy;	// デバイス座標 
 			s32 z;
 			u16 c;
 			u16 light;	// ライトによる明るさの倍率（1.0.15）。C62EMU_AUR_LIGHT_NONEはライトなし
+			s32 rw;		// 1/W。テクスチャのu、vの透視補正に使う 
+			u32 uv;		// テクスチャ座標。u | v<<8 
 		} p[3];
 		s32 minX, minY;	// バウンディングボックス（クリップ後） 
 		s32 maxX, maxY;
@@ -71,7 +83,7 @@ public:
 	};
 
 	// PEがバッファに対して順に行う処理 
-	// シェーダーのPE_PROCESSと同じ並び。148バイト
+	// シェーダーのPE_PROCESSと同じ並び。176バイト
 	struct PE_PROCESS {
 		u32	kind;			// PE_PROCESS_TRIANGLE / PE_PROCESS_CLEAR 
 		u32	buffer;			// 描き込み先のバッファ（積んだ時点のback）
@@ -92,6 +104,7 @@ public:
 		u32	imageOffset;	// PUTのとき。イメージバッファ内の先頭（ワード）
 		u32	imageCount;		// PUTのとき。イメージのワード数 
 		u32	imageMode;		// PUTのとき。0=[d]の並び（Zはclear Zの欄にdefault Z）、1=[d,z]の並び 
+		u32	texSlot;		// TRIANGLEのとき。テクスチャのスナップショットの番号。AUR_TEXTURE_NONE/MISSINGもある 
 		TRIANGLE	tri;	// TRIANGLEのとき 
 	};
 
@@ -112,13 +125,18 @@ public:
 		u16 icMask,
 		u16 teControl,
 		u16 meshPattern,
-		u16 flashIc);
+		u16 flashIc,
+		u32 texture);
 	bool pushFillBuffer(
 		u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z, u16 peMask, u16 peTarget);
 	bool pushPutImage(
 		u16 left, u16 top, u16 right, u16 bottom,
 		const u16 *data, u32 words, bool withZ, u16 defaultZ, u16 peTarget);
 	bool pushReadPixel(u32 pos);
+
+	// テクスチャのスナップショットを追加する（バンクの256x256テクセル）。
+	// 戻り値は、スナップショットの番号。置き場が満杯なら-1 
+	s32 addTexture(const u16 *bank);
 
 	// Read pixel。エントリの数と、結果の読み戻し 
 	// issueReadCopy()は、積んだエントリの結果を、読み戻し用バッファ（destIndex面）へコピーするよう命令する。
@@ -137,6 +155,7 @@ public:
 		mQueue.clear();
 		mImageData.clear();
 		mReadEntries.clear();
+		mTextureData.clear();
 	}
 
 	inline u32 readEntryCount() {
@@ -169,6 +188,9 @@ public:
 	}
 	inline ComputeBuffer *processBuff() {
 		return (mProcessBuff);
+	}
+	inline ComputeBuffer *textureBuff() {
+		return (mTextureBuff);
 	}
 	inline ComputeBuffer *imageBuff() {
 		return (mImageBuff);
@@ -216,6 +238,7 @@ private:
 	ComputeBuffer	*mPixStart;			// 画素ごとのエントリの先頭（u32 x (AUR_PIXELS+1)）
 	ComputeBuffer	*mPixList;			// 画素ごとにまとめたエントリ番号 
 	ComputeBuffer	*mImageBuff;		// Put imageのイメージ（u32/ワード）
+	ComputeBuffer	*mTextureBuff;		// テクスチャのスナップショット（u32/2テクセル）
 	ComputeBuffer	*mFrameBuff[2];		// Frame Buffer
 	ComputeBuffer	*mZBuff;			// Z Buffer
 	ComputeBuffer	*mReadBuff;			// Read pixelのエントリ（2 x u32/件）
@@ -227,6 +250,7 @@ private:
 	std::vector<PE_PROCESS>	mQueue;
 	std::vector<u32>	mReadEntries;	// Read pixelのエントリ。物理画素の位置（AUR_READ_INVALIDは範囲外）
 	std::vector<u32>	mImageData;		// Put imageのイメージ。キューと同じ寿命 
+	std::vector<u32>	mTextureData;	// テクスチャのスナップショット。キューと同じ寿命。AUR_TEXTURE_WORDS/件
 };
 }	// c62emu
 
