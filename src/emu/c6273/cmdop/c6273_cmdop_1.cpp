@@ -75,6 +75,9 @@ s32 CmdOp1::Decode(u16 word)
 	case 0x4:	// テクスチャ、法線なし 
 	case 0x5:	// テクスチャ、頂点法線 
 	case 0x6:	// テクスチャ、面法線 
+	case 0x8:	// default color、法線なし 
+	case 0x9:	// default color、頂点法線 
+	case 0xa:	// default color、面法線
 		result = DecodeVertex(option, word);
 		break;
 	}
@@ -101,6 +104,12 @@ u32 CmdOp1::VertexWords(u8 option) const
 		return (8);
 	case 0x6:	// 最初の2頂点は[u,v,x,y,z]。3頂点目から[u,v,x,y,z,fnx,fny,fnz]
 		return ((mVertexIndex < 2) ? 5 : 8);
+	case 0x8:	// [x,y,z]
+		return (3);
+	case 0x9:	// [x,y,z,nx,ny,nz]
+		return (6);
+	case 0xa:	// 最初の2頂点は[x,y,z]。3頂点目から[x,y,z,fnx,fny,fnz]
+		return ((mVertexIndex < 2) ? 3 : 6);		
 	}
 	return (4);
 }
@@ -136,6 +145,15 @@ s32 CmdOp1::DecodeVertex(u8 option, u16 word)
 			break;
 		case 0x6:
 			mTE->pushStripTF(mWordBuffer, (u8)mVertexIndex);
+			break;
+		case 0x8:
+			mTE->pushStripD(mWordBuffer, (u8)mVertexIndex);
+			break;
+		case 0x9:
+			mTE->pushStripDG(mWordBuffer, (u8)mVertexIndex);
+			break;
+		case 0xa:
+			mTE->pushStripDF(mWordBuffer, (u8)mVertexIndex);
 			break;
 		}
 		mVertexIndex++;

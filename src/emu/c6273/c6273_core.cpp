@@ -769,6 +769,7 @@ void Core::TestTextureInit()
 		const u32 kind = 2;
 		u32 w = 0;
 		words[k][w++] = 0x9002;						// texture select
+
 		words[k][w++] = (u16)TEX_BANK;
 		words[k][w++] = 0x9302;						// PE control
 		words[k][w++] = (kind == 0) ? 0
@@ -797,6 +798,63 @@ void Core::TestTextureInit()
 	const u32 stripOrder[4] = { 0, 1, 3, 2 };		// ストリップの頂点の順（三角形 0,1,3 と 1,3,2）
 	const u16 fnor[3] = { 0x5a82, 0x0000, 0x5a82 };	// 面法線
 
+#if 1
+	// テクスチャ付き
+	//   0=ライト無し(option4)、1=TLEN(option5)、2=TLEN+TLM(option5)、3=TLEN(option6。面法線)
+	// default color（テクスチャなし。TE default color registerの色）
+	//   4=法線なし(option8)、5=頂点法線(option9)、6=面法線(optionA)
+	// strip: 真=三角形ストリップ、偽=三角形リスト
+	const u32 kind = 6;
+	const bool strip = true;
+
+	u16 words[2][64];
+	u32 count[2];
+	for (u32 k = 0; k < 2; k++) {
+		u32 w = 0;
+		words[k][w++] = 0x9002;						// texture select
+		words[k][w++] = (u16)TEX_BANK;
+		words[k][w++] = 0x9302;						// PE control（TLEN、TLMはテクスチャ付きだけに効く）
+		words[k][w++] = (kind == 1 || kind == 3) ? C6273_PE_CR_TLEN
+			: (kind == 2) ? (C6273_PE_CR_TLEN | C6273_PE_CR_TLM)
+			: 0;
+		const u32 header = w++;						// 三角形コマンドのヘッダ（あとで長さを入れる）
+		static const u32 optionOf[7] = { 0x4, 0x5, 0x5, 0x6, 0x8, 0x9, 0xa };
+		const u32 option = optionOf[kind];
+		const bool textured = (option <= 0x6);
+		const bool vnor = (option == 0x5 || option == 0x9);	// 頂点法線
+		const bool fnorm = (option == 0x6 || option == 0xa);	// 面法線
+		const u32 vtx = strip ? 4 : 6;
+		for (u32 j = 0; j < vtx; j++) {
+			const u32 i = strip ? stripOrder[j] : tri[j / 3][j % 3];
+			if (textured) {
+				words[k][w++] = pu[i];
+				words[k][w++] = pv[i];
+			}
+			words[k][w++] = (u16)px[i];
+			words[k][w++] = (u16)py[i];
+			words[k][w++] = 0;
+			if (vnor) {
+				words[k][w++] = nrm[i][0];
+				words[k][w++] = nrm[i][1];
+				words[k][w++] = nrm[i][2];
+			}
+			// 面法線。ストリップは3頂点目以降に付く 
+			if (fnorm && strip && j >= 2) {
+				words[k][w++] = fnor[0];
+				words[k][w++] = fnor[1];
+				words[k][w++] = fnor[2];
+			}
+			// リストは、三角形の3頂点分のあとに付く（[頂点]x3,[fn]）
+			if (fnorm && !strip && (j % 3) == 2) {
+				words[k][w++] = fnor[0];
+				words[k][w++] = fnor[1];
+				words[k][w++] = fnor[2];
+			}
+		}
+		words[k][header] = (u16)(((strip ? 0x1000 : 0x2000) | (option << 8)) | (w - header));
+		count[k] = w;
+	}
+#else
 	// 0=ライト無し(option4)、1=TLEN(option5)、2=TLEN+TLM(option5)、3=TLEN(option6。面法線)
 	// strip: 真=三角形ストリップ、偽=三角形リスト
 	const u32 kind = 3;
@@ -843,6 +901,7 @@ void Core::TestTextureInit()
 		words[k][header] = (u16)(((strip ? 0x1000 : 0x2000) | (option << 8)) | (w - header));
 		count[k] = w;
 	}
+#endif
 #endif
 
 	// 長さを揃える（余りはNOP）

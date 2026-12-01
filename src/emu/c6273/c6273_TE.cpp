@@ -171,14 +171,52 @@ void TE::pushStripTF(u16 *cmd, u8 index)
 	}
 	PushStrip(curr, index, true);
 }
+//--------------------------------------------------------------------------------------------------
+// pushStripD
+// Desc		: プリミティブキック （トライアングルストリップ。デフォルトカラー、法線なし）
+// Param	: 頂点 [x,y,z]
+//			: 頂点の番号 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushStripD(u16 *cmd, u8 index)
 {
+	// [x,y,z]
+	IAurRasterizer::VERTEX curr;
+	TransformD(&curr, cmd);
+	PushStrip(curr, index, false);
 }
+//--------------------------------------------------------------------------------------------------
+// pushStripDG
+// Desc		: プリミティブキック （トライアングルストリップ。デフォルトカラー、頂点法線）
+// Param	: 頂点 [x,y,z,nx,ny,nz]
+//			: 頂点の番号 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushStripDG(u16 *cmd, u8 index)
 {
+	// [x,y,z,nx,ny,nz]
+	IAurRasterizer::VERTEX curr;
+	TransformD(&curr, cmd);
+	curr.I = LightFactor(&cmd[3]);
+	PushStrip(curr, index, false);
 }
+//--------------------------------------------------------------------------------------------------
+// pushStripDF
+// Desc		: プリミティブキック （トライアングルストリップ。デフォルトカラー、面法線）
+// Param	: 頂点の番号が0、1のとき [x,y,z]。2以降のとき [x,y,z,fnx,fny,fnz]
+//			: 頂点の番号 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushStripDF(u16 *cmd, u8 index)
 {
+	// 最初の2頂点は[x,y,z]。2以降は[x,y,z,fnx,fny,fnz]
+	IAurRasterizer::VERTEX curr;
+	TransformD(&curr, cmd);
+	if (index >= 2) {
+		// 面法線は、三角形の最後の頂点に付いている 
+		curr.I = LightFactor(&cmd[3]);
+	}
+	PushStrip(curr, index, true);
 }
 //--------------------------------------------------------------------------------------------------
 // pushTriangleV
@@ -285,14 +323,53 @@ void TE::pushTriangleTF(u16 *cmd)
 	}
 	KickTriangle(v);
 }
+//--------------------------------------------------------------------------------------------------
+// pushTriangleD
+// Desc		: プリミティブキック （トライアングルリスト。デフォルトカラー、法線なし）
+// Param	: 三角形 [x,y,z] x3
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushTriangleD(u16 *cmd)
 {
+	// [x,y,z] x3
+	IAurRasterizer::VERTEX v[3];
+	for (s32 i = 0; i < 3; i++) {
+		TransformD(&v[i], &cmd[i * 3]);
+	}
+	KickTriangle(v);
 }
+//--------------------------------------------------------------------------------------------------
+// pushTriangleDG
+// Desc		: プリミティブキック （トライアングルリスト。デフォルトカラー、頂点法線）
+// Param	: 三角形 [x,y,z,nx,ny,nz] x3
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushTriangleDG(u16 *cmd)
 {
+	// [x,y,z,nx,ny,nz] x3
+	IAurRasterizer::VERTEX v[3];
+	for (s32 i = 0; i < 3; i++) {
+		TransformD(&v[i], &cmd[i * 6]);
+		v[i].I = LightFactor(&cmd[i * 6 + 3]);
+	}
+	KickTriangle(v);
 }
+//--------------------------------------------------------------------------------------------------
+// pushTriangleDF
+// Desc		: プリミティブキック （トライアングルリスト。デフォルトカラー、面法線）
+// Param	: 三角形 [x,y,z][x,y,z][x,y,z][fnx,fny,fnz]
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 void TE::pushTriangleDF(u16 *cmd)
 {
+	// [x,y,z] x3、[fnx,fny,fnz]。面法線から求めた倍率を、3頂点に使う（フラットシェーディング）
+	const u16 light = LightFactor(&cmd[9]);
+	IAurRasterizer::VERTEX v[3];
+	for (s32 i = 0; i < 3; i++) {
+		TransformD(&v[i], &cmd[i * 3]);
+		v[i].I = light;
+	}
+	KickTriangle(v);	
 }
 //--------------------------------------------------------------------------------------------------
 // writeReg
@@ -542,6 +619,24 @@ void TE::TransformV(IAurRasterizer::VERTEX *out, const u16 *p)
 	out->tex = 0;
 }
 //--------------------------------------------------------------------------------------------------
+// TransformD
+// Desc		: デフォルトカラープリミティブの頂点の座標変換 
+// Param	: 出力先 
+//			: 入力 [x,y,z]
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void TE::TransformD(IAurRasterizer::VERTEX *out, const u16 *p)
+{
+	// 色は、TE default color register。そのうちのI成分が、ライト計算時の輝度に使われる 
+	const u16 w[4] = {
+		(u16)(mReg->readDefaultColor() & 0xfff),
+		p[0],
+		p[1],
+		p[2]
+	};
+	TransformV(out, w);
+}
+//--------------------------------------------------------------------------------------------------
 // TransformT
 // Desc		: テクスチャ付きプリミティブの頂点の座標変換 
 // Param	: 出力先 
@@ -552,8 +647,7 @@ void TE::TransformV(IAurRasterizer::VERTEX *out, const u16 *p)
 //--------------------------------------------------------------------------------------------------
 void TE::TransformT(IAurRasterizer::VERTEX *out, const u16 *p)
 {
-	const u16 w[4] = { (u16)(mReg->readDefaultColor() & 0xfff), p[2], p[3], p[4] };
-	TransformV(out, w);
+	TransformD(out, &p[2]);
 
 	s16 offset[2];
 	mReg->readUVOffset(offset);
