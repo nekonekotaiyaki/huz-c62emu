@@ -56,7 +56,7 @@ public:
 
 	// IClockReceiver
 	virtual void onReceiveClock(u32 cycles) override {
-		mCycles += cycles;
+		mCycles += (s32)cycles;
 	}
 
 	// IPEBus
@@ -69,7 +69,7 @@ public:
 	virtual u16 clearMask() override;
 	virtual u16 mask() override;
 	virtual u16 target() override;
-	virtual void consumeClocks(u32 clocks) override;
+	virtual void consumeClocks(PEClockKind kind, u32 clocks) override;
 
 	// TE only
 	virtual void pushStripV(u16 *cmd, u8 index) override { }
@@ -109,7 +109,7 @@ private:
 	PixelFifo		*mPixelFifo;
 	IPEBusReceiver	*mReceiver;
 	PERegister		*mReg;
-	u32	mCycles;
+	s32	mCycles;
 };
 
 }	// c6273

@@ -29,6 +29,7 @@ MemoryController::MemoryController(IAurRasterizer *r)
 	mReg = nullptr;
 	mCmdFifo = nullptr;
 	mCmtBusy = false;
+	mCmtCycles = 0;
 	mCmtPending = false;
 	mCmtBank = 0;
 	mCmtAddr = 0;
@@ -189,6 +190,7 @@ void MemoryController::abortCmt()
 	mCmtBusy = false;
 	mCmtPending = false;
 	mCmtRemain = 0;
+	mCmtCycles = 0;
 	if (mReg) {
 		mReg->setReg(C6273_REG_MSTAT, mReg->getReg(C6273_REG_MSTAT) & ~(C6273_MSTAT_CMBSY | C6273_MSTAT_CMPND));
 	}
@@ -205,12 +207,23 @@ void MemoryController::reset()
 	abortCmt();
 }
 //--------------------------------------------------------------------------------------------------
+// onReceiveClock
+// Desc		: 使える時間を受け取る。CMTの転送が使う 
+// Param	: クロック数 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::onReceiveClock(u32 cycles)
+{
+	mCmtCycles += (s32)cycles;
+}
+//--------------------------------------------------------------------------------------------------
 // process
 // Desc		: 定期処理。コマンドマクロ（CMT）の転送を進める。
-//			: テクスチャバッファのコマンド列を、Command FIFOへ1wordずつ積む。FIFOが満杯の間は待つ 
+//			: テクスチャバッファのコマンド列を、Command FIFOへ1wordずつ積む。
+//			: 1wordにつきC6273_CLK_CMT_WORDの時間がかかる。時間が足りなければ、次のクロックまで待つ。
+//			: FIFOが満杯の間も待つ。待った時間と、転送がない間の時間は貯めない 
 // Param	: なし 
 // Return	: なし 
-// CAUTION	: 1wordあたりの転送時間は、まだない（FIFOの空き待ちだけ）。PEの時間やBusyと合わせて決める 
 //--------------------------------------------------------------------------------------------------
 void MemoryController::process()
 {
@@ -224,6 +237,12 @@ void MemoryController::process()
 
 		// FIFOが満杯の間は待つ 
 		if (mCmdFifo->isFull()) {
+			mCmtCycles = 0;
+			return;
+		}
+
+		// 時間が足りない。端数は次に持ち越す 
+		if (mCmtCycles < (s32)C6273_CLK_CMT_WORD) {
 			return;
 		}
 
@@ -235,8 +254,12 @@ void MemoryController::process()
 			continue;
 		}
 		mCmdFifo->push(word);
+		mCmtCycles -= (s32)C6273_CLK_CMT_WORD;
 		mCmtRemain -= 2;
 	}
+
+	// 転送がない間の時間は貯めない 
+	mCmtCycles = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // writeTexel
@@ -333,7 +356,7 @@ void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 	// Hidden clear（BCM=0、HCE=1）は、クリア動作の時間が0（Appendix B）。ここでは引かない。
 	// TODO: BCM=10（テクスチャからのコピー）とDTTの時間 
 	if (((dpctl & C6273_DPCTL_BCM_MASK) == C6273_DPCTL_BCM1)) {
-		mPE->consumeClocks(C6273_CLK_BUFFER_CLEAR);
+		mPE->consumeClocks(PEClockKind::BufferClear, C6273_CLK_BUFFER_CLEAR);
 	}
 }
 //--------------------------------------------------------------------------------------------------

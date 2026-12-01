@@ -73,6 +73,8 @@ CmdBus::CmdBus(
 	mCurrentDev = nullptr;
 	mState = State::Idle;
 	mCycles = 0;
+	mTeDebt = 0;
+	mRzDebt = 0;
 
 	// コマンドを登録 
 	mCmdProcessor->entry(0x0, new CmdOp0());				// NOP
@@ -113,6 +115,8 @@ void CmdBus::reset()
 	mCurrentDev = nullptr;
 	mState = State::Idle;
 	mCycles = 0;
+	mTeDebt = 0;
+	mRzDebt = 0;
 
 	mCmdProcessor->reset();
 	mTE->reset();
@@ -126,29 +130,8 @@ void CmdBus::reset()
 //--------------------------------------------------------------------------------------------------
 void CmdBus::process()
 {
-	// PEの別の段として自分の時間で進む 
-	mPE->process();
-
-	while (mCycles > 0) {
-
-		// ピクセルFIFOが詰まっているあいだは次のコマンドを取らない。
-		// TEに入るとラスタライザまで止められないため、取り出す前に止める。
-		// 待っていた時間は戻らない（貯めない）
-		if (!mPixelFifo->hasSpace()) {
-			mCycles = 0;
-			return;
-		}
-
-		u16 word;
-		if (!mCmdFifo->pop(&word)) {
-			mCycles = 0;	// 仕事がなかった時間は貯めない 
-			return;
-		}
-
-		// FIFOから１ワード取り出す時間 
-		mCycles -= C6273_CLK_CMD_WORD;
-		DispatchWord(word);
-	}
+	RunCommands();
+	PayDebt();
 }
 //--------------------------------------------------------------------------------------------------
 // onResult
@@ -188,12 +171,19 @@ void CmdBus::onIrqRequest(u16 kind)
 //--------------------------------------------------------------------------------------------------
 // onCost
 // Desc		: 転送先デバイスの処理時間を加算 
-// Param	: クロック数 
+// Param	: 時間の出どころ 
+//			: クロック数 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void CmdBus::onCost(u32 clocks)
+void CmdBus::onCost(CmdCostKind kind, u32 clocks)
 {
 	mCycles -= (s32)clocks;
+	if (kind == CmdCostKind::TE) {
+		mTeDebt += clocks;
+	}
+	else {
+		mRzDebt += clocks;
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // onReceiveClock
@@ -205,9 +195,64 @@ void CmdBus::onReceiveClock(u32 cycles)
 {
 	mCycles += (s32)cycles;
 	mPE->onReceiveClock(cycles);
+	PayDebt();
 }
 //--------------------------------------------------------------------------------------------------
 // private
+//--------------------------------------------------------------------------------------------------
+// RunCommands
+// Desc		: PEを進め、持ち時間のあるかぎり、コマンドを実行する 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void CmdBus::RunCommands()
+{
+	// PEの別の段として自分の時間で進む 
+	mPE->process();
+
+	while (mCycles > 0) {
+
+		// ピクセルFIFOが詰まっているあいだは次のコマンドを取らない。
+		// TEに入るとラスタライザまで止められないため、取り出す前に止める。
+		// 待っていた時間は戻らない（貯めない）
+		if (!mPixelFifo->hasSpace()) {
+			mCycles = 0;
+			return;
+		}
+
+		u16 word;
+		if (!mCmdFifo->pop(&word)) {
+			mCycles = 0;	// 仕事がなかった時間は貯めない 
+			return;
+		}
+
+		// FIFOから１ワード取り出す時間 
+		mCycles -= C6273_CLK_CMD_WORD;
+		DispatchWord(word);
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// PayDebt
+// Desc		: 経過した時間の分、課金された時間を減らす。バスの持ち時間（mCycles）が負の間は、
+//			: その分だけ時間が残っている。古い順（TE、ラスタライザ）に払う。
+// Param	: なし 
+// Return	: なし 
+// CAUTION	: コマンドを取り出す時間（C6273_CLK_CMD_WORD）も、mCyclesから引かれる。
+//			: その分は、TEとラスタライザのどちらにも数えないので、課金の内訳は、数クロックずれる 
+//--------------------------------------------------------------------------------------------------
+void CmdBus::PayDebt()
+{
+	u32 total = (mCycles < 0) ? (u32)(-mCycles) : 0;
+	u32 debt = mTeDebt + mRzDebt;
+	if (debt <= total) {
+		return;
+	}
+	u32 pay = debt - total;
+	u32 te = (pay < mTeDebt) ? pay : mTeDebt;
+	mTeDebt -= te;
+	pay -= te;
+	mRzDebt -= pay;
+}
 //--------------------------------------------------------------------------------------------------
 // RouteDevice
 // Desc		: コマンドパケットの送り先を決める 

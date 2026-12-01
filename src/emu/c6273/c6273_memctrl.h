@@ -31,6 +31,16 @@ public:
 	void onCmtKick();
 	void abortCmt();
 
+	// 使える時間を受け取る（CMTの転送用）。IDevice::process()はパラメータを取れないので、専用 
+	void onReceiveClock(u32 cycles);
+
+	// メモリコントローラがバッファにアクセス中か（MSTAT: MBSY）。
+	// いまは、コマンドマクロの転送中。SCTの実行を実装したら、その間も含める。
+	// PEの描画やバッファクリアは、PEの仕事の列から判断する 
+	inline bool isBusy() {
+		return (mCmtBusy);
+	}
+
 
 	// IDevice
 	virtual void reset() override;
@@ -76,6 +86,7 @@ private:
 	u32		mCmtBank;		// 次に読むバンク 
 	u32		mCmtAddr;		// 次に読むバンク内アドレス（バイト）
 	u32		mCmtRemain;		// 残りバイト数 
+	s32		mCmtCycles;		// 転送に使える時間（クロック）。仕事がない間は貯めない 
 };
 
 }	// c6273

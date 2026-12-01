@@ -599,6 +599,9 @@ void TE::PushStrip(const IAurRasterizer::VERTEX &curr, u8 index, bool facetColor
 //--------------------------------------------------------------------------------------------------
 void TE::TransformV(IAurRasterizer::VERTEX *out, const u16 *p)
 {
+	// 頂点1個の変換にかかる時間。ストリップもリストも、変換する頂点の数だけかかる 
+	mBus->onCost(CmdCostKind::TE, C6273_CLK_VERTEX);
+
 	VEC3 in = {
 		(s16)p[1],
 		(s16)p[2],
@@ -680,7 +683,7 @@ u32 TE::KickTriangle(const IAurRasterizer::VERTEX *v)
 	u32 pixels = mRasterizer->drawTriangle(v, clip, st, cr, meshPattern);
 
 	// 段1: ラスタライザは1フラグメント/クロックでピクセルFIFOへ出力する。
-	mBus->onCost(pixels * C6273_CLK_RASTER_PIXEL);
+	mBus->onCost(CmdCostKind::Raster, pixels * C6273_CLK_RASTER_PIXEL);
 
 	// 段2: PEが処理する画素をピクセルFIFOに積む。
 	// 1画素あたりのクロックはPEが自分の設定（Z比較など）から決める 
