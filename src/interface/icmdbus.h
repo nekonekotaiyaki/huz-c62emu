@@ -9,6 +9,12 @@
 
 namespace c62emu {
 
+// 処理時間の出どころ 
+enum class CmdCostKind : u8 {
+	TE,			// TE（頂点の変換など）
+	Raster,		// ラスタライザ（画素の出力）
+};
+
 class ICmdBus {
 public:
 	ICmdBus() { }
@@ -16,7 +22,7 @@ public:
 	virtual void onResult(u8 no, u16 data) = 0;
 	virtual void onError() = 0;
 	virtual void onIrqRequest(u16 kind) = 0;
-	virtual void onCost(u32 clocks) = 0;
+	virtual void onCost(CmdCostKind kind, u32 clocks) = 0;
 };
 
 }	// c62emu

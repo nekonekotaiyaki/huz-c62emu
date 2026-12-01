@@ -52,6 +52,20 @@ static u16 UnpackColor(u16 v, u16 icMask)
 }
 
 //--------------------------------------------------------------------------------------------------
+// RectPixels
+// Desc		: 矩形の画素数。右が左より小さい、下が上より小さいときは0 
+// Param	: left, top, right, bottom 
+// Return	: 画素数 
+//--------------------------------------------------------------------------------------------------
+static u32 RectPixels(u32 l, u32 t, u32 r, u32 b)
+{
+	if ((r < l) || (b < t)) {
+		return (0);
+	}
+	return ((r - l + 1) * (b - t + 1));
+}
+
+//--------------------------------------------------------------------------------------------------
 // PE
 // Desc		: コンストラクタ 
 // Param	: コマンドバス 
@@ -103,27 +117,62 @@ void PE::reset()
 	mReg->setReg(C6273_PE_REG_CLEAR_MASK, 0xffff);
 	mReg->setReg(C6273_PE_REG_CWT_X_OFFSET, 0x0000);
 	mReg->setReg(C6273_PE_REG_CWT_Y_OFFSET, 0x0000);
+	mPixelFifo->reset();
 	mCycles = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // process
-// Desc		: ピクセルFIFOの画素を、PEの処理速度で消費する
+// Desc		: 仕事の列（ピクセルFIFO）を、積まれた順に、PEの持ち時間で処理する。
+//			: 画素は、処理する時点のPEの設定のクロック数で消費する。
+//			: 決まったクロックの仕事（Fill、Put、Read、バッファクリア）は、その時間をかけて終わる。
+//			: PE syncは、時間がかからず、先頭に来た時点でPESYNCを立てる 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 void PE::process()
 {
-	// 貯まった時間で処理できる画素数 
-	u32 clocks = clocksPerPixel();
-	u32 pixels = mCycles / clocks;
-	u32 popped = mPixelFifo->pop(pixels);
+	for (;;) {
+		PixelFifo::ITEM *item = mPixelFifo->front();
 
-	// FIFOが空になった。仕事がなかった時間は貯めない 
-	if (popped < pixels) {
-		mCycles = 0;
-		return;
+		// 仕事がなかった時間は貯めない 
+		if (!item) {
+			mCycles = 0;
+			return;
+		}
+
+		// PE sync。ここまでの仕事は全部終わっている 
+		if (item->kind == PixelFifo::Kind::Sync) {
+			mPixelFifo->consume(0);
+			mBus->onIrqRequest(C6273_INT_PESYNC);
+			continue;
+		}
+
+		// 時間を使い切った。端数は次に持ち越す 
+		if (mCycles <= 0) {
+			return;
+		}
+
+		if (item->kind == PixelFifo::Kind::Pixels) {
+			u32 clocks = clocksPerPixel();
+			u32 pixels = (u32)mCycles / clocks;
+			if (pixels == 0) {
+				return;
+			}
+			if (pixels > item->value) {
+				pixels = item->value;
+			}
+			mCycles -= (s32)(pixels * clocks);
+			mPixelFifo->consume(pixels);
+		}
+		else {
+			u32 clocks = (u32)mCycles;
+			if (clocks > item->value) {
+				clocks = item->value;
+			}
+			mCycles -= (s32)clocks;
+			mPixelFifo->consume(clocks);
+		}
 	}
-	mCycles -= popped * clocks;
 }
 //--------------------------------------------------------------------------------------------------
 // onPacket
@@ -254,14 +303,17 @@ u16 PE::mask()
 u16 PE::target()
 {
 	return (mReg->getReg(C6273_PE_REG_TARGET));
-}// cosumeClocks
-// Desc		: PEの時間を使う  
-// Param	: クロック 
+}
+//--------------------------------------------------------------------------------------------------
+// consumeClocks
+// Desc		: PEの時間を使う仕事を、仕事の列に積む。いまある仕事が終わったあとに、この時間がかかる 
+// Param	: 種類 
+//			: クロック 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void PE::consumeClocks(u32 clocks)
+void PE::consumeClocks(PEClockKind kind, u32 clocks)
 {
-	mCycles -= (s32)clocks;
+	mPixelFifo->pushClocks(kind, clocks);
 }
 //--------------------------------------------------------------------------------------------------
 // putImage
@@ -305,9 +357,16 @@ void PE::putImage(u8 kind, u16 *data, u16 size)
 	u16 top = data[head + 1] & 0xff;
 	u16 right = data[head + 2] & 0x1ff;
 	u16 bottom = data[head + 3] & 0xff;
-	mRasterizer->putImage(left, top, right, bottom, &data[head + 4], size - (head + 4), withZ, defaultZ);
+	const u32 words = size - (head + 4);
+	mRasterizer->putImage(left, top, right, bottom, &data[head + 4], words, withZ, defaultZ);
 
-	// TODO: Put imageのPEの時間（Busyと合わせる）。いまは消費しない 
+	// 書かれる画素数は、矩形と、イメージの量の小さいほう 
+	u32 pixels = withZ ? (words / 2) : words;
+	const u32 area = RectPixels(left, top, right, bottom);
+	if (pixels > area) {
+		pixels = area;
+	}
+	mPixelFifo->pushClocks(PEClockKind::General, pixels * C6273_CLK_PUTIMAGE_PIXEL);
 }
 //--------------------------------------------------------------------------------------------------
 // readPixel
@@ -334,9 +393,7 @@ void PE::readPixel(u8 kind, u16 x, u16 y)
 	// 積む順序は、コマンドの順のまま（ラスタライザのFIFO）。結果は、次のフレームの先頭でRBDONEが立ち、
 	// RDBKを読んだ時点で返る。
 	mRasterizer->readPixel(x & 0x1ff, y & 0xff);
-
-	// TODO: Read pixelのPEの時間（1画素 C6273_CLK_READPIXEL。Busyと合わせる）。いまは消費しない 
-
+	mPixelFifo->pushClocks(PEClockKind::General, C6273_CLK_READPIXEL);
 }
 //--------------------------------------------------------------------------------------------------
 // PutImageToTBuf
@@ -368,21 +425,24 @@ void PE::PutImageToTBuf(u16 *data, u16 size)
 	const u16 icMask = mReg->getReg(C6273_PE_REG_IC_MASK);
 
 	u32 index = 0;
-	for (u32 y = top; y <= bottom; y++) {
+	bool error = false;
+	for (u32 y = top; (y <= bottom) && !error && (index < count); y++) {
 		for (u32 x = left; x <= right; x++) {
 			if (index >= count) {
-				return;
+				break;
 			}
 			u16 d = pack ? PackColor(image[index], icMask) : image[index];
 			if (!mReceiver->writeTexel(bank, x, y, d)) {
 				mBus->onError();
-				return;
+				error = true;
+				break;
 			}
 			index++;
 		}
 	}
 
-	// TODO: Put imageのPEの時間（Busyと合わせる）。いまは消費しない 
+	// 書いた画素の分だけ、時間がかかる 
+	mPixelFifo->pushClocks(PEClockKind::General, index * C6273_CLK_PUTIMAGE_PIXEL);
 }
 //--------------------------------------------------------------------------------------------------
 // ReadPixelFromTBuf
@@ -410,8 +470,7 @@ void PE::ReadPixelFromTBuf(u16 x, u16 y)
 		value = UnpackColor(value, mReg->getReg(C6273_PE_REG_IC_MASK));
 	}
 	mRasterizer->pushReadValue(value);
-
-	// TODO: Read pixelのPEの時間（Busyと合わせる）。いまは消費しない 
+	mPixelFifo->pushClocks(PEClockKind::General, C6273_CLK_READPIXEL);
 }
 //--------------------------------------------------------------------------------------------------
 // fillBuffer
@@ -427,9 +486,12 @@ void PE::ReadPixelFromTBuf(u16 x, u16 y)
 void PE::fillbuffer(u16 l, u16 t, u16 r, u16 b, u16 d, u16 z)
 {
 	// 座標は、x=9bit、y=8bit（下位のビットだけ使う）
-	mRasterizer->fillBuffer(l & 0x1ff, t & 0xff, r & 0x1ff, b & 0xff, d, z);
-
-	// TODO: Fill bufferの時間（1画素あたりのクロック）は、まだ消費しない 
+	l &= 0x1ff;
+	t &= 0xff;
+	r &= 0x1ff;
+	b &= 0xff;
+	mRasterizer->fillBuffer(l, t, r, b, d, z);
+	mPixelFifo->pushClocks(PEClockKind::General, RectPixels(l, t, r, b) * C6273_CLK_FILL_PIXEL);
 }
 //--------------------------------------------------------------------------------------------------
 // readReg
@@ -451,7 +513,14 @@ void PE::readReg(u8 option)
 //--------------------------------------------------------------------------------------------------
 void PE::writeReg(u8 option, u16 *data)
 {
-	mReg->setReg(option, data[0]);
+	// PE control registerのPESは、write only。1を書くと、ここまでの仕事が終わった時点で
+	// PESYNCが立つ。読むと0が返るので、値は保持しない 
+	u16 value = data[0];
+	if ((option == C6273_PE_REG_CONTROL) && (value & C6273_PE_CR_PES)) {
+		mPixelFifo->pushSync();
+		value &= (u16)~C6273_PE_CR_PES;
+	}
+	mReg->setReg(option, value);
 
 	// frame control registerは、バッファを持つメモリコントローラに知らせる。
 	// CAUTION: SWPを読み出したときに0へ戻るかは、マニュアルに記述がない。

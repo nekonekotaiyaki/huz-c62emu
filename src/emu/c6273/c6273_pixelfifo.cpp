@@ -9,13 +9,13 @@ namespace c6273 {
 
 //--------------------------------------------------------------------------------------------------
 // PixelFifo
-// Desc		: コンストラクタ 
-// Param	: レジスタ 
-// Return	: なし 
+// Desc		: コンストラクタ
+// Param	: なし
+// Return	: なし
 //--------------------------------------------------------------------------------------------------
 PixelFifo::PixelFifo()
 {
-	mCount = 0;
+	mPixels = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // ~PixelFifo
@@ -34,31 +34,104 @@ PixelFifo::~PixelFifo()
 //--------------------------------------------------------------------------------------------------
 void PixelFifo::reset()
 {
-	mCount = 0;
+	mQueue.clear();
+	mPixels = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // push
-// Desc		: 画素数を積む 
-// Param	: 画素数  
-// Return	: なし 
+// Desc		: 画素を積む。直前も画素なら、まとめる
+// Param	: 画素数
+// Return	: なし
 //--------------------------------------------------------------------------------------------------
 void PixelFifo::push(u32 pixels)
 {
-	mCount += pixels;
+	if (pixels == 0) {
+		return;
+	}
+	mPixels += pixels;
+	if (!mQueue.empty() && (mQueue.back().kind == Kind::Pixels)) {
+		mQueue.back().value += pixels;
+		return;
+	}
+	mQueue.push_back({ Kind::Pixels, pixels, PEClockKind::General });
 }
 //--------------------------------------------------------------------------------------------------
-// pop
-// Desc		: 画素数をpop
-// Param	: 取り出したい画素数  
-// Return	: 取り出した画素数  
+// pushClocks
+// Desc		: 決まった時間のかかる仕事を積む
+// Param	: 種類 
+//			: クロック数 
+// Return	: なし
 //--------------------------------------------------------------------------------------------------
-u32 PixelFifo::pop(u32 pixels)
+void PixelFifo::pushClocks(PEClockKind kind, u32 clocks)
 {
-	if (pixels > mCount) {
-		pixels = mCount;
+	if (clocks == 0) {
+		return;
 	}
-	mCount -= pixels;
-	return (pixels);
+	mQueue.push_back({ Kind::Clocks, clocks, kind });
+}
+//--------------------------------------------------------------------------------------------------
+// pushSync
+// Desc		: PE syncを積む
+// Param	: なし
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void PixelFifo::pushSync()
+{
+	mQueue.push_back({ Kind::Sync, 0, PEClockKind::General });
+}
+//--------------------------------------------------------------------------------------------------
+// front
+// Desc		: 先頭の仕事
+// Param	: なし
+// Return	: 先頭の仕事。空ならnullptr
+//--------------------------------------------------------------------------------------------------
+PixelFifo::ITEM *PixelFifo::front()
+{
+	if (mQueue.empty()) {
+		return (nullptr);
+	}
+	return (&mQueue.front());
+}
+//--------------------------------------------------------------------------------------------------
+// isBufferClearing
+// Desc		: 先頭の仕事が、バッファクリアか 
+// Param	: なし 
+// Return	: 真=バッファクリア中 
+//--------------------------------------------------------------------------------------------------
+bool PixelFifo::isBufferClearing()
+{
+	if (mQueue.empty()) {
+		return (false);
+	}
+	const ITEM &item = mQueue.front();
+	return ((item.kind == Kind::Clocks) && (item.clockKind == PEClockKind::BufferClear));
+}
+//--------------------------------------------------------------------------------------------------
+// consume
+// Desc		: 先頭の仕事を、指定の量だけ処理した
+// Param	: 画素数またはクロック数
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void PixelFifo::consume(u32 value)
+{
+	if (mQueue.empty()) {
+		return;
+	}
+	ITEM &item = mQueue.front();
+	if (item.kind == Kind::Sync) {
+		mQueue.pop_front();
+		return;
+	}
+	if (value > item.value) {
+		value = item.value;
+	}
+	item.value -= value;
+	if (item.kind == Kind::Pixels) {
+		mPixels -= value;
+	}
+	if (item.value == 0) {
+		mQueue.pop_front();
+	}
 }
 
 }	// c6273

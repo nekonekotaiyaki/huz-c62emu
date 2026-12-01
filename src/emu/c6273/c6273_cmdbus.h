@@ -39,14 +39,24 @@ public:
 	virtual void onResult(u8 no, u16 data) override;
 	virtual void onError() override;
 	virtual void onIrqRequest(u16 kind) override;
-	virtual void onCost(u32 clocks) override;
+	virtual void onCost(CmdCostKind kind, u32 clocks) override;
 
 	// IClockReceiver
 	virtual void onReceiveClock(u32 cycles) override;
 
+	// MSTATのBusy用。課金された時間が、まだ経過していないか 
+	inline bool isTeBusy() {
+		return (mTeDebt > 0);
+	}
+	inline bool isRzBusy() {
+		return (mRzDebt > 0);
+	}
+
 private:
 	ICmdBusDevice *RouteDevice(u32 opcode, u32 option);
 	void DispatchWord(u16 word);
+	void RunCommands();
+	void PayDebt();
 	void HandleHeaderWord(u16 word);
 	void HandleTermination(u16 word);
 
@@ -57,6 +67,8 @@ private:
 		Hung,	// コマンドバスパニック状態 
 	} mState;
 	s32	mCycles;
+	u32	mTeDebt;	// TEに課金された時間のうち、まだ経過していない分 
+	u32	mRzDebt;	// ラスタライザに課金された時間のうち、まだ経過していない分 
 	Register		*mReg;
 	CmdFifo			*mCmdFifo;
 	PixelFifo		*mPixelFifo;

@@ -133,6 +133,7 @@ void Core::reset()
 void Core::onClock(u32 cycles)
 {
 	// コマンドマクロの転送（FIFOへ積む）が先。そのあと、時間を渡して、あとはバスに任せる 
+	mMemCtrl->onReceiveClock(cycles);
 	mMemCtrl->process();
 	mCmdBus->onReceiveClock(cycles);
 	mCmdBus->process();
@@ -312,7 +313,36 @@ u16 Core::readReg(u8 no)
 		u16 value;
 		if (mRasterizer->pullReadBack(&value)) {
 			mReg->setReg(C6273_REG_RDBK, value);
+
+			// 次の結果が残っていれば、次のデータがセットされたものとして、RBDONEをもう一度立てる。
+			// 読み戻しのFIFOは、実機にはない。GPUを待たずにフレーム単位で描くため、結果を1フレーム遅れで
+			// まとめて返すエミュレータの都合である。実機は、Read pixelの実行時にRDBKへセットされ、
+			// RBDONEが立つ。ここでは、その「1つセットされるたびに通知」を、積んだ順に再現する 
+			if (mRasterizer->hasReadBack()) {
+				mReg->SET_IRQ(C6273_INT_RBDONE);
+			}
 		}
+	}
+	// Busy。読んだ時点の内部状態から作る。レジスタには保持しない 
+	if (no == C6273_REG_MSTAT) {
+		u16 busy = 0;
+		if (mCmdBus->isTeBusy()) {
+			busy |= C6273_MSTAT_TEBSY;
+		}
+		if (mCmdBus->isRzBusy()) {
+			busy |= C6273_MSTAT_RZBSY;
+		}
+		if (!mPixelFifo->isEmpty()) {
+			busy |= C6273_MSTAT_PBSY;
+		}
+		if (mPixelFifo->isBufferClearing()) {
+			busy |= C6273_MSTAT_BCBSY;
+		}
+		// D/Z/Tバッファにアクセス中。PEの仕事があるか、CMTの転送中 
+		if (!mPixelFifo->isEmpty() || mMemCtrl->isBusy()) {
+			busy |= C6273_MSTAT_MBSY;
+		}
+		return ((u16)(mReg->getReg(no) | busy));
 	}
 	// コマンドマクロ実行中は、Command FIFOの空きは常に0 
 	if (no == C6273_REG_CFST) {
@@ -588,6 +618,15 @@ void Core::TestDraw()
 	static u32 sFlip = 0;
 	sFlip ^= 1;
 	KickMacro(TEST_MACRO_BANK, sFlip * TEST_MACRO_STRIDE, mTestMacroWords);
+
+	// PESYNCが立っていたら、ログに出して下ろす（確認用。最初の数回だけ）
+	static u32 sPesyncLog = 0;
+	u16 istat = mReg->getReg(C6273_REG_ISTAT);
+	if ((istat & C6273_INT_PESYNC) && (sPesyncLog < 5)) {
+		printf("TestDraw: PESYNC (%u)\n", sPesyncLog);
+		sPesyncLog++;
+	}
+	mReg->setReg(C6273_REG_ISTAT, (u16)(istat & ~C6273_INT_PESYNC));
 }
 // 以前のTestDraw（コマンドを毎フレームFIFOへ直接書く。各種の形の三角形を試す）
 void Core::TestDrawDirect()
@@ -814,9 +853,10 @@ void Core::TestTextureInit()
 		words[k][w++] = 0x9002;						// texture select
 		words[k][w++] = (u16)TEX_BANK;
 		words[k][w++] = 0x9302;						// PE control（TLEN、TLMはテクスチャ付きだけに効く）
-		words[k][w++] = (kind == 1 || kind == 3) ? C6273_PE_CR_TLEN
+		// PESも書く。このコマンドまでの描画が終わると、PESYNCが立つ 
+		words[k][w++] = C6273_PE_CR_PES | ((kind == 1 || kind == 3) ? C6273_PE_CR_TLEN
 			: (kind == 2) ? (C6273_PE_CR_TLEN | C6273_PE_CR_TLM)
-			: 0;
+			: 0);
 		const u32 header = w++;						// 三角形コマンドのヘッダ（あとで長さを入れる）
 		static const u32 optionOf[7] = { 0x4, 0x5, 0x5, 0x6, 0x8, 0x9, 0xa };
 		const u32 option = optionOf[kind];

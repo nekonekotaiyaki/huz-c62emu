@@ -9,6 +9,12 @@
 
 namespace c62emu {
 
+// PEの時間を使う仕事の種類 
+enum class PEClockKind : u8 {
+	General,		// 一般。PE busyだけが立つ 
+	BufferClear,	// フレーム切り替えのバッファクリア。Buffer clear busyも立つ 
+};
+
 class IPEBus {
 public:
 	IPEBus() { }
@@ -22,7 +28,7 @@ public:
 	virtual u16 mask() = 0;
 	virtual u16 target() = 0;
 	virtual u16 textureSelect() = 0;	// PE texture select register（TXTSEL）
-	virtual void consumeClocks(u32 clocks) = 0;
+	virtual void consumeClocks(PEClockKind kind, u32 clocks) = 0;
 };
 
 }	// c62emu
