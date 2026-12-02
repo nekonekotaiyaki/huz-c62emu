@@ -506,6 +506,10 @@ void Core::KickMacro(u16 bank, u32 addr, u32 count)
 	writeReg(C6273_REG_CMTSA, (u16)addr);
 	writeReg(C6273_REG_CMTCNT, (u16)(count * 2));
 }
+// CWTのテスト（1で有効）。TestInitのDPCTLをBCM=10にして、クリアをCWTにする
+#ifndef C62EMU_TEST_CWT
+#define C62EMU_TEST_CWT 1
+#endif
 void Core::TestInit()
 {
 	// 表示制御。自動スワップ、BCM=01、FSC=1 
@@ -610,6 +614,27 @@ void Core::TestInit()
 #if 1
 	// テクスチャのテスト。上のコマンド列を、テクスチャ付きの四角形に置き換える 
 	TestTextureInit();
+#endif
+
+#if C62EMU_TEST_CWT
+	// CWT（Clear with Texture）のテスト。バックバッファを、テクスチャバンク2のコピーでクリアする。
+	// バンク2は、左上の16x16だけにチェッカーがある（残りは0）。
+	// 期待する絵：クリア（背景）の左上に、チェッカーが(-XOFST, -YOFST)ずれて出る。
+	// 例）XOFST=8, YOFST=8なら、チェッカーの右下の4分の1（8x8）だけが、画面の左上に見える。
+	// 値を変えて、スクロールやラップ（XWE）、クリアカラー埋め（YWE=0）を見る。
+	mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_BCM2 | 1);
+
+	// PE clear texture select。ISFT=00、TXTSEL=2
+	const u16 cwtTex[] = {0x9902, 0x0002};
+	SendCommand(cwtTex, 2);
+
+	// PE CWT X offset。XWE=1（ラップ）、XBS=01（1バンク）、XOFST=8 
+	const u16 cwtX[] = {0x9b02, (u16)(0x8000 | (1 << 13) | 8)};
+	SendCommand(cwtX, 2);
+
+	// PE CWT Y offset。YWE=0（クリアカラーで埋める）、YBS=1（1バンク）、YOFST=8 
+	const u16 cwtY[] = {0x9c02, (u16)((1 << 13) | 8)};
+	SendCommand(cwtY, 2);
 #endif
 }
 void Core::TestDraw()

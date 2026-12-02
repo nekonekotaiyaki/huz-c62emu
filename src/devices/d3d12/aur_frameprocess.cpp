@@ -400,10 +400,11 @@ bool AurFrameProcess::fetchReadResults(u32 destIndex, u32 entryCount, u32 *out)
 //			: PE clear mask register（1のビットだけクリアされる）
 //			: クリアZ 
 //			: 真=Hidden clear（切り替えたあとのbackのPVLDを「未描画」にする）
+//			: CWT（BCM=10）の指定。なければnullptr 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 void AurFrameProcess::swap(
-	u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden)
+	u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden, const CWT *cwt)
 {
 	// frontがBuffer 0ならbackはBuffer 1（mFrameBack=1）
 	// CAUTION: BSL=11（切替えなし）のときクリアが走るかは、マニュアルに記述がない。ここでは走らせる 
@@ -422,7 +423,31 @@ void AurFrameProcess::swap(
 	// 通常のクリア。切り替えたあとのbackへ。処理として積み、いままでの三角形のあとに適用する。
 	// clear maskが1のビットだけが、clear colorで塗りつぶされる。0のビットは前の値が残る（3.6.9.11）。
 	// Display bufferだけにマスクが効く。Z bufferは、clearZで全ビットがクリアされる 
-	if (clear) {
+	// BCM=10（CWT）は、clearの代わりに、テクスチャからコピーしてクリアする。
+	// Display bufferの上位4bitはclear colorから、Z bufferはclear Zで埋める 
+	if (cwt) {
+		if (mQueue.size() < AUR_QUEUE_MAX) {
+			PE_PROCESS process = {};
+			process.kind = PE_PROCESS_CLEAR_TEXTURE;
+			process.buffer = mFrameBack;
+			process.mask = clearMask;
+			process.clearColor = clearColor;
+			process.clearZ = clearZ;
+			process.peControl = cwt->peControl;
+			process.icMask = cwt->icMask;
+			process.imageMode = cwt->clearTexture;
+			process.imageOffset = cwt->xOffset;
+			process.imageCount = cwt->yOffset;
+			for (u32 i = 0; i < 8; i++) {
+				process.cwtSlot[i] = cwt->slot[i];
+			}
+			mQueue.push_back(process);
+		}
+		else {
+			C62EMU_LOG_WARN("devices", "AurFrameProcess::swap(): PE process queue is full. Clear with texture was dropped.");
+		}
+	}
+	else if (clear) {
 		if (mQueue.size() < AUR_QUEUE_MAX) {
 			PE_PROCESS process = {};
 			process.kind = PE_PROCESS_CLEAR;

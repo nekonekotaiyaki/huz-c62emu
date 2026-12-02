@@ -62,7 +62,8 @@ public:
 		PE_PROCESS_INVALIDATE = 2,	// PVLDを全画素「未描画」にする（Hidden clear）
 		PE_PROCESS_FILL = 3,		// Fill buffer
 		PE_PROCESS_PUT = 4,			// Put image
-		PE_PROCESS_READ = 5			// Read pixel
+		PE_PROCESS_READ = 5,		// Read pixel
+		PE_PROCESS_CLEAR_TEXTURE = 6	// テクスチャからのコピーでクリア（CWT）
 	};
 
 	// TEが作ったセットアップ済み三角形 
@@ -83,7 +84,7 @@ public:
 	};
 
 	// PEがバッファに対して順に行う処理 
-	// シェーダーのPE_PROCESSと同じ並び。176バイト
+	// シェーダーのPE_PROCESSと同じ並び。208バイト
 	struct PE_PROCESS {
 		u32	kind;			// PE_PROCESS_TRIANGLE / PE_PROCESS_CLEAR 
 		u32	buffer;			// 描き込み先のバッファ（積んだ時点のback）
@@ -105,6 +106,7 @@ public:
 		u32	imageCount;		// PUTのとき。イメージのワード数 
 		u32	imageMode;		// PUTのとき。0=[d]の並び（Zはclear Zの欄にdefault Z）、1=[d,z]の並び 
 		u32	texSlot;		// TRIANGLEのとき。テクスチャのスナップショットの番号。AUR_TEXTURE_NONE/MISSINGもある 
+		u32	cwtSlot[8];		// CLEAR_TEXTUREのとき。バンクグループの各バンクのスナップショットの番号（左上から右へ、下へ）
 		TRIANGLE	tri;	// TRIANGLEのとき 
 	};
 
@@ -145,7 +147,19 @@ public:
 	bool readDone();					// 待たない 
 	void waitRead();					// 終わるまで待つ 
 	bool fetchReadResults(u32 destIndex, u32 entryCount, u32 *out);	// 完了後に、各エントリの結果を読む 
-	void swap(u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden);
+
+	// CWT（Clear with Texture。BCM=10）の指定。swap()のcwtに渡す 
+	struct CWT {
+		u16	peControl;		// PE control register（C12M）
+		u16	icMask;			// PE I-C mask register
+		u16	clearTexture;	// PE clear texture select register（ISFT）
+		u16	xOffset;		// PE CWT X offset register
+		u16	yOffset;		// PE CWT Y offset register
+		u32	slot[8];		// バンクグループの各バンクのスナップショットの番号 
+	};
+	// cwtは、BCM=10のときだけ渡す（それ以外はnullptr）。渡したときは、clearより優先する 
+	void swap(
+		u32 bsl, bool clear, u16 clearColor, u16 clearMask, u16 clearZ, bool hidden, const CWT *cwt);
 
 	// 積んだ処理をGPUへ送る。draw()の前に1回呼ぶ 
 	s32 upload();

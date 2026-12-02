@@ -337,7 +337,8 @@ void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 {
 	// 実機はここでTEとラスタライザの動作を中断し、PEは実行中の画素処理を終えて
 	// アイドルになり、CPUのSRSTを待つ（未実装）。
-	// BCM=10（テクスチャからのコピー）とDTTは、テクスチャバッファが前提のため未実装。
+	// DTTは未実装。BCM=10（テクスチャからのコピー。CWT）は、テクスチャのスナップショットを取って、
+	// クリアとして積む（ラスタライザ）。
 	// クリア値（clear color, clear Z）は、切替えを実行する時点の値が使われる（Appendix A）。
 	// CAUTION: PE control、IC maskをいつ読むかは、マニュアルに記述がない。ここでは切替えの時点でラッチする。
 	// CAUTION: 同じVblankで自動スワップと手動スワップが重なったときの動作は、マニュアルに記述がない。
@@ -349,13 +350,18 @@ void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 		mPE->clearZ(),
 		mPE->clearColor(),
 		mPE->clearMask(),
+		mPE->clearTexture(),
+		mPE->cwtXOffset(),
+		mPE->cwtYOffset(),
 		frameControl,
 		shiftY);
 
-	// バッファクリア（BCM=01）の時間をPEから引く。
+	// バッファクリア（BCM=01）、テクスチャからのコピー（BCM=10。CWT）の時間をPEから引く。
 	// Hidden clear（BCM=0、HCE=1）は、クリア動作の時間が0（Appendix B）。ここでは引かない。
-	// TODO: BCM=10（テクスチャからのコピー）とDTTの時間 
-	if (((dpctl & C6273_DPCTL_BCM_MASK) == C6273_DPCTL_BCM1)) {
+	// CAUTION: CWTの時間も、約6ms（1.10）なので、BCM=01と同じにする。
+	// TODO: DTTの時間 
+	const u16 bcm = dpctl & C6273_DPCTL_BCM_MASK;
+	if ((bcm == C6273_DPCTL_BCM1) || (bcm == C6273_DPCTL_BCM2)) {
 		mPE->consumeClocks(PEClockKind::BufferClear, C6273_CLK_BUFFER_CLEAR);
 	}
 }
