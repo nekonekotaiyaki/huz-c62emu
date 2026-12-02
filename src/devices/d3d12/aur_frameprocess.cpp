@@ -31,6 +31,12 @@ AurFrameProcess::AurFrameProcess(GraphicsContext *gfxContext)
 	mPixList = nullptr;
 	mReadback[0] = nullptr;
 	mReadback[1] = nullptr;
+	mDttReadback[0] = nullptr;
+	mDttReadback[1] = nullptr;
+	mDttCopy = false;
+	mDttSrc = 0;
+	mDttDest = 0;
+	mDttInFlight = false;
 	mCopyBytes = 0;
 	mCopyDest = 0;
 	mReadInFlight = false;
@@ -105,6 +111,10 @@ s32 AurFrameProcess::shutdown()
 		if (mReadback[i]) {
 			mReadback[i]->Release();
 			mReadback[i] = nullptr;
+		}
+		if (mDttReadback[i]) {
+			mDttReadback[i]->Release();
+			mDttReadback[i] = nullptr;
 		}
 	}
 	if (mPixList) {
@@ -335,6 +345,94 @@ s32 AurFrameProcess::issueReadCopy(u32 destIndex, u32 entryCount)
 	}
 	mReadInFlight = true;
 	return (0);
+}
+//--------------------------------------------------------------------------------------------------
+// issueDisplayCopy
+// Desc		: いまのbackのDisplay bufferを、DTT用の読み戻しバッファへコピーする。
+//			: count=0のdispatch()に、コピーを載せる。積んだPE_PROCESSは適用しない。待たない。
+//			: backは、スワップで切り替わったあとの面（スワップ前のfront）。dispatch()はフレームの終わりに
+//			: まとめて行うので、スワップの時点では、この面に積まれた処理は、まだ適用されていない 
+// Param	: コピー先の面 
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
+s32 AurFrameProcess::issueDisplayCopy(u32 destIndex)
+{
+	CONTROL ctl = {0, 0, 0, 0};
+	s32 result = mCtl->write(mGfxContext->transfer(), &ctl, sizeof(ctl));
+	if (result < 0) {
+		C62EMU_LOG_ERROR("devices", "AurFrameProcess::issueDisplayCopy(): failed to transfer.");
+		return (-1);
+	}
+
+	// BarrierResources()が、コピーを載せる 
+	mDttCopy = true;
+	mDttSrc = mFrameBack;
+	mDttDest = destIndex;
+	result = mCompute->dispatch();
+	mDttCopy = false;
+	if (result < 0) {
+		return (-1);
+	}
+	if (mCompute->signal() < 0) {
+		return (-1);
+	}
+	mDttInFlight = true;
+	return (0);
+}
+//--------------------------------------------------------------------------------------------------
+// displayCopyDone
+// Desc		: issueDisplayCopy()した処理が終わったか。待たない 
+// Param	: なし 
+// Return	: 真=終わった（または、issueDisplayCopy()していない）
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::displayCopyDone()
+{
+	if (!mDttInFlight) {
+		return (true);
+	}
+	if (!mCompute->isDone()) {
+		return (false);
+	}
+	mDttInFlight = false;
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// waitDisplayCopy
+// Desc		: issueDisplayCopy()した処理の終わりを待つ 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void AurFrameProcess::waitDisplayCopy()
+{
+	if (!mDttInFlight) {
+		return;
+	}
+	mCompute->sync();
+	mDttInFlight = false;
+}
+//--------------------------------------------------------------------------------------------------
+// fetchDisplayCopy
+// Desc		: コピーされたDisplay bufferを読む。displayCopyDone()が真になってから呼ぶ 
+// Param	: コピー先の面 
+//			: 出力先（物理の並びのまま。画素の下位16bit。AUR_PIXELS個）
+// Return	: 真=成功 
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::fetchDisplayCopy(u32 destIndex, u16 *out)
+{
+	D3D12_RANGE range = {0, sizeof(u32) * AUR_PIXELS};
+	u32 *mapped = nullptr;
+	HRESULT hr = mDttReadback[destIndex]->Map(0, &range, (void**)&mapped);
+	if (FAILED(hr)) {
+		C62EMU_LOG_ERROR("devices", "AurFrameProcess::fetchDisplayCopy(): failed to map.: 0x%x", hr);
+		return (false);
+	}
+	for (u32 i = 0; i < AUR_PIXELS; i++) {
+		out[i] = (u16)(mapped[i] & 0xffff);
+	}
+	D3D12_RANGE written = {0, 0};
+	mDttReadback[destIndex]->Unmap(0, &written);
+	return (true);
 }
 //--------------------------------------------------------------------------------------------------
 // readDone
@@ -715,6 +813,28 @@ s32 AurFrameProcess::InitBuffers(ID3D12Device *dev)
 		}
 	}
 
+	// DTTのDisplay bufferの読み戻し先。2面 
+	for (s32 i = 0; i < 2; i++) {
+		D3D12_HEAP_PROPERTIES hp = {};
+		hp.Type = D3D12_HEAP_TYPE_READBACK;
+		D3D12_RESOURCE_DESC rd = {};
+		rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		rd.Width = sizeof(u32) * AUR_PIXELS;
+		rd.Height = 1;
+		rd.DepthOrArraySize = 1;
+		rd.MipLevels = 1;
+		rd.Format = DXGI_FORMAT_UNKNOWN;
+		rd.SampleDesc.Count = 1;
+		rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		HRESULT hr = dev->CreateCommittedResource(
+			&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST,
+			nullptr, IID_PPV_ARGS(&mDttReadback[i]));
+		if (FAILED(hr)) {
+			C62EMU_LOG_ERROR("devices", "AurFrameProcess::InitBuffers(): failed to create DTT readback buffer.: 0x%x", hr);
+			return (-1);
+		}
+	}
+
 	// 定数バッファ。CBVは256バイト単位 
 	mCtl = new ConstantBuffer(d);
 	result = mCtl->init(dev, 256);
@@ -810,6 +930,18 @@ void AurFrameProcess::Processor::BarrierResources(CommandContext *cmd)
 		cmd->resourceBarrier(src->resource(), D3D12_RESOURCE_STATE_COPY_SOURCE);
 		cmd->list()->CopyBufferRegion(
 			mOwner->readback(mOwner->copyDest()), 0, src->resource(), 0, mOwner->copyBytes());
+		cmd->resourceBarrier(src->resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	}
+
+	// DTT。Display bufferを、読み戻し用バッファへコピーする 
+	if (mOwner->hasDisplayCopy()) {
+		GpuBuffer *src = mOwner->buff(mOwner->displayCopySrc())->get();
+		if (!cmd->hasResource(src->resource())) {
+			cmd->initResourceState(src->resource(), src->state());
+		}
+		cmd->resourceBarrier(src->resource(), D3D12_RESOURCE_STATE_COPY_SOURCE);
+		cmd->list()->CopyBufferRegion(
+			mOwner->displayReadback(mOwner->displayCopyDest()), 0, src->resource(), 0, sizeof(u32) * AUR_PIXELS);
 		cmd->resourceBarrier(src->resource(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 	}
 }

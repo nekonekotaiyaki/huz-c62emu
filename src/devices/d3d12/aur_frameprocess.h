@@ -144,6 +144,15 @@ public:
 	// issueReadCopy()は、積んだエントリの結果を、読み戻し用バッファ（destIndex面）へコピーするよう命令する。
 	// dispatch()してsignal()するだけで、待たない。完了は、readDone()でポーリングする 
 	s32 issueReadCopy(u32 destIndex, u32 entryCount);
+
+	// DTT（Display to Texture copy）。いまのbackのDisplay buffer（物理256x256、u32/画素）を、
+	// DTT用の読み戻しバッファ（destIndex面。2面）へコピーするよう命令する。
+	// いま積まれているPE_PROCESSは適用しない（積んだ処理は、dispatch()が適用する）。待たない。
+	// 完了は、displayCopyDone()でポーリングする 
+	s32 issueDisplayCopy(u32 destIndex);
+	bool displayCopyDone();				// 待たない 
+	void waitDisplayCopy();				// 終わるまで待つ 
+	bool fetchDisplayCopy(u32 destIndex, u16 *out);	// 完了後に、画素（下位16bit）を読む。AUR_PIXELS個 
 	bool readDone();					// 待たない 
 	void waitRead();					// 終わるまで待つ 
 	bool fetchReadResults(u32 destIndex, u32 entryCount, u32 *out);	// 完了後に、各エントリの結果を読む 
@@ -183,6 +192,18 @@ public:
 	}
 	inline u32 copyDest() {
 		return (mCopyDest);
+	}
+	inline bool hasDisplayCopy() {
+		return (mDttCopy);
+	}
+	inline u32 displayCopySrc() {
+		return (mDttSrc);
+	}
+	inline ID3D12Resource *displayReadback(u32 index) {
+		return (mDttReadback[index]);
+	}
+	inline u32 displayCopyDest() {
+		return (mDttDest);
 	}
 	inline u32 queued() {
 		return ((u32)mQueue.size());
@@ -259,6 +280,11 @@ private:
 	ID3D12Resource	*mReadback[2];		// Read pixelの結果の読み戻し先（READBACKヒープ。エントリと同じ並び）
 	u32				mCopyBytes;			// dispatch()の最後にコピーするバイト数。0=コピーなし 
 	u32				mCopyDest;			// そのコピーの先の面 
+	ID3D12Resource	*mDttReadback[2];	// DTTのDisplay bufferの読み戻し先（READBACKヒープ。u32/画素）
+	bool			mDttCopy;			// dispatch()の最後に、Display bufferをコピーする 
+	u32				mDttSrc;			// そのコピー元のバッファ 
+	u32				mDttDest;			// そのコピー先の面 
+	bool			mDttInFlight;		// issueDisplayCopy()したdispatchが、まだ完了を確認されていない 
 	bool			mReadInFlight;		// issueRead()したdispatchが、まだ完了を確認されていない 
 	u32	mFrameBack;						// 描き込み先のバッファ。frontはその反対 
 	std::vector<PE_PROCESS>	mQueue;
