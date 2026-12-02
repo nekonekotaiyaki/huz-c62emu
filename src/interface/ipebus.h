@@ -28,6 +28,9 @@ public:
 	virtual u16 mask() = 0;
 	virtual u16 target() = 0;
 	virtual u16 textureSelect() = 0;	// PE texture select register（TXTSEL）
+	virtual u16 clearTexture() = 0;		// PE clear texture select register（CWT、DTTのバンクとISFT）
+	virtual u16 cwtXOffset() = 0;		// PE CWT X offset register
+	virtual u16 cwtYOffset() = 0;		// PE CWT Y offset register
 	virtual void consumeClocks(PEClockKind kind, u32 clocks) = 0;
 };
 

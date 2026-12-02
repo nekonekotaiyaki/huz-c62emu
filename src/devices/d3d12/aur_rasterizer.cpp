@@ -558,6 +558,9 @@ void AurRasterizer::swap(
 	u16 clearZ,
 	u16 clearColor,
 	u16 clearMask,
+	u16 clearTexture,
+	u16 cwtXOffset,
+	u16 cwtYOffset,
 	u16 frameControl,
 	s32 shiftY)
 {
@@ -571,18 +574,22 @@ void AurRasterizer::swap(
 	u32 bsl = (frameControl & AUR_FC_BSL_MASK) >> AUR_FC_BSL_SHIFT;
 	u32 bcm = dpctl & AUR_DPCTL_BCM_MASK;
 
-	// スワップ後のクリアは、従来通りBCM（とDTT）で決まる。HCEは、Video outの動作とZ比較の動作を指定する
-	// だけで、クリア動作は変えない（Appendix B 注1）。BCM=01のクリアは、色もZも行う（BCM=10はテクスチャが前提で未実装）。
-	// Hidden clear（HCE=1）は、PVLD（ピクセルバリッドフラグ）を操作することで、クリア動作の時間を0にする。
-	// 切り替えたあとのbackのPVLDを「未描画」にし、そのバッファに描くときのZ比較と、frontになったあとの
-	// Video outの読み出しで、「未描画」の画素を扱う。時間は引かない（MC）。
-	// CAUTION: PVLDの2bitが何に対応するか、Video outが読むときのフラグの戻し方は、マニュアルに記述がない。
-	//			内容はハードウェアが制御する（1.4.2.4）。ここでは、PVLDをbit13:12とし、DisplayとZで別々の
-	//			フラグとする。PE target registerのWBENと同じ並びで、PVLD[1]=Z、PVLD[0]=Display。
-	//			それぞれの書き込み（WBEN）でフラグが立つ。立つかどうかは、PE maskに従う（マスクに忠実。
-	//			矛盾した設定は実機と同じく壊れる）。
-	// CAUTION: 実機は、PVLDを、Video outのピクセル読み出し時に「未描画」にするはずだが、ここではスワップ時に行う。
-	//			SWV=1（Vsync）のスワップなら、frontは全ラスターが読まれたあとなので、結果は同じ。
+	// スワップ後のクリアは、従来通りBCM（とDTT）で決まる。
+	// HCEは、Video outの動作とZ比較の動作を指定するだけで、クリア動作は変えない（Appendix B 注1）。
+	// BCM=01のクリアは、色もZも行う。BCM=10（CWT）は、テクスチャのコピーでクリアする。
+	// Hidden clear（HCE=1）は、PVLD（ピクセルバリッドフラグ）を操作することで、
+	// クリア動作の時間を0にする。切り替えたあとのbackのPVLDを「未描画」にし、
+	// そのバッファに描くときのZ比較と、frontになったあとのVideo outの読み出しで、
+	// 「未描画」の画素を扱う。時間は引かない（MC）。
+	// CAUTION: PVLDの2bitが何に対応するか、Video outが読むときのフラグの戻し方は、
+	// 			マニュアルに記述がない。内容はハードウェアが制御する（1.4.2.4）。
+	// 			ここでは、PVLDをbit13:12とし、DisplayとZで別々のフラグとする。
+	// 			PE target registerのWBENと同じ並びで、PVLD[1]=Z、PVLD[0]=Display。
+	//			それぞれの書き込み（WBEN）でフラグが立つ。
+	// 			立つかどうかは、PE maskに従う（マスクに忠実。矛盾した設定は実機と同じく壊れる）。
+	// CAUTION: 実機は、PVLDを、Video outのピクセル読み出し時に「未描画」にするはずだが、
+	// 			ここではスワップ時に行う。SWV=1（Vsync）のスワップなら、
+	// 			frontは全ラスターが読まれたあとなので、結果は同じ。
 	// CAUTION: 未描画の画素のZは、Z比較のときにPE clear Z value registerの値とみなす。
 	//			マニュアルには、HCEがZ比較の動作を指定する、とだけある。
 	// CAUTION: 実機は、256x240モード、BSL=2、SWV=1でのみ正しく動作する（Appendix B）。
@@ -591,7 +598,46 @@ void AurRasterizer::swap(
 	//		（衝突判定のフラグ用。Appendix B 注3）。衝突判定と一緒に入れる 
 	bool hidden = (dpctl & AUR_DPCTL_HCE) != 0;
 	bool clear = (bcm == AUR_DPCTL_BCM1);
-	mFrame->swap(bsl, clear, clearColor, clearMask, clearZ, hidden);
+
+	// BCM=10（CWT）。バンクグループの各バンクのスナップショットを取って、クリアとして積む。
+	// バンクグループは、XBS（4/1/2バンク）、YBS（2/1バンク）の大きさで、TXTSELのバンクを左上として並べる。
+	// 横は連続した番号、下の段は4つ先の番号（TXTSEL=3の4x2なら、3,4,5,6 / 7,8,9,10）。
+	// CAUTION: バンク番号（0〜31）を越えるバンクは、存在しないものとして、テクセルを0として扱う（マニュアルに記述がない）。
+	// CAUTION: XBS=11（未使用）は、4バンクとして扱う 
+	AurFrameProcess::CWT cwt = {};
+	bool useCwt = false;
+	if (bcm == AUR_DPCTL_BCM2) {
+		useCwt = true;
+		const u32 xbs = (cwtXOffset >> 13) & 3;
+		const u32 bw = (xbs == 1) ? 1 : (xbs == 2) ? 2 : 4;
+		const u32 bh = ((cwtYOffset & (1 << 13)) != 0) ? 1 : 2;
+		const u32 bank = clearTexture & 0x1f;
+		for (u32 i = 0; i < 8; i++) {
+			cwt.slot[i] = AUR_TEXTURE_NONE;
+		}
+		for (u32 cy = 0; cy < bh; cy++) {
+			for (u32 cx = 0; cx < bw; cx++) {
+				u32 slot = AUR_TEXTURE_NONE;
+				const u32 n = bank + cy * 4 + cx;
+				if (n < 32) {
+					slot = TextureSlot(n);
+				}
+				if (slot == AUR_TEXTURE_FULL) {
+					C62EMU_LOG_WARN("devices", "AurRasterizer::swap(): texture slots are full. Clear with texture was dropped.");
+					mDropped++;
+					useCwt = false;
+					clear = false;
+				}
+				cwt.slot[cy * bw + cx] = slot;
+			}
+		}
+		cwt.peControl = peControl;
+		cwt.icMask = icMask;
+		cwt.clearTexture = clearTexture;
+		cwt.xOffset = cwtXOffset;
+		cwt.yOffset = cwtYOffset;
+	}
+	mFrame->swap(bsl, clear, clearColor, clearMask, clearZ, hidden, useCwt ? &cwt : nullptr);
 }
 //--------------------------------------------------------------------------------------------------
 // latchRaster

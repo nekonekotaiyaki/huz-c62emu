@@ -45,6 +45,9 @@ public:
 		u16 clearZ,
 		u16 clearColor,
 		u16 clearMask,
+		u16 clearTexture,
+		u16 cwtXOffset,
+		u16 cwtYOffset,
 		u16 frameControl,
 		s32 shiftY) override;
 	virtual void attachPE(IPEBus *pe) override;

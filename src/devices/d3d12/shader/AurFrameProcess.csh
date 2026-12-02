@@ -35,7 +35,7 @@ struct TRIANGLE {
 	uint	pixels;
 };
 
-// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。176バイト）
+// PEの処理（C++のAurFrameProcess::PE_PROCESSと同じ並び。208バイト）
 //   kind=0 三角形。maskはPE mask register、peTargetはPE target register、
 //          peControlはPE control register、clearZはPE clear Z value register、
 //          dpctlはDisplay control register、icMaskはPE I-C mask register、
@@ -47,6 +47,10 @@ struct TRIANGLE {
 //   kind=3 Fill buffer。maskはPE mask register、peTargetはPE target register、
 //			left/top/right/bottomは矩形（論理座標）、clearColorがDisplay bufferの値、clearZがZ bufferの値
 //   kind=5 Read pixel。imageOffset/imageCountは、受け持つエントリの範囲（u3の件数）
+//   kind=6 テクスチャからのコピーでクリア（CWT。BCM=10）。maskはPE clear mask register、clearColor、clearZは
+//          kind=1と同じ。peControl、icMaskは積んだ時点の値。imageOffset=PE CWT X offset register、
+//          imageCount=PE CWT Y offset register、imageMode=PE clear texture select register。
+//          cwtSlotは、バンクグループの各バンクのスナップショットの番号（左上から右へ、下へ）
 //   kind=4 Put image。peTargetはPE target register、矩形、imageOffset/imageCountはイメージ（t1）の範囲（ワード）、
 //          imageModeは0=[d]の並び（Zはclear Zの欄のdefault Z）、1=[d,z]の並び
 //          textureは、テクスチャのスナップショットの番号（Textures）。TEXTURE_NONEはテクスチャなし、
@@ -73,15 +77,17 @@ struct PE_PROCESS {
 	uint		imageCount;
 	uint		imageMode;
 	uint		texSlot;
+	uint		cwtSlot[8];
 	TRIANGLE	tri;
 };
 
-#define	PE_PROCESS_TRIANGLE		(0)
-#define	PE_PROCESS_CLEAR		(1)
-#define	PE_PROCESS_INVALIDATE	(2)
-#define	PE_PROCESS_FILL			(3)
-#define	PE_PROCESS_PUT			(4)
-#define	PE_PROCESS_READ			(5)
+#define	PE_PROCESS_TRIANGLE			(0)
+#define	PE_PROCESS_CLEAR			(1)
+#define	PE_PROCESS_INVALIDATE		(2)
+#define	PE_PROCESS_FILL				(3)
+#define	PE_PROCESS_PUT				(4)
+#define	PE_PROCESS_READ				(5)
+#define	PE_PROCESS_CLEAR_TEXTURE	(6)
 
 // Display bufferのPVLD（Pixel valid flag）。bit13:12
 // CAUTION: PVLDの2bitが何に対応するかは、マニュアルに記述がない。
@@ -201,6 +207,75 @@ uint UnpackTexel(uint v, uint icMask)
 	}
 	uint low = (1u << firstbitlow(hole)) - 1;
 	return ((v & low) | ((v & ~low & 0x1ff) << 3));
+}
+
+// CWT（テクスチャからのコピーでクリア。BCM=10）の画素の色（12bit）。pは、Display bufferの論理座標。
+// バンクグループ（XBS、YBSの大きさ。各バンクは256x256）の中の、(p + オフセット)の位置のテクセルを読む。
+// グループを越えたとき、XWE、YWE=1なら、グループの中へ折り返す。0なら偽を返す（呼び出し側が、
+// clear colorで埋める）。読んだテクセルは、C12M=0なら12bitへ展開して、ISFTでIをシフトする。
+// 埋める領域には、ISFTは効かない（3.6.9.10）。
+// CAUTION: オフセットは、読む位置に足す。スクロールの向きは、マニュアルに記述がない。
+// CAUTION: ISFTは、IとCに分けられないとき（I-C maskにIの部分がない）は、何もしない。
+//          左シフトは、Iの最大値で止める 
+bool CwtColor(PE_PROCESS e, int2 p, out uint col)
+{
+	col = 0;
+	uint xreg = e.imageOffset;
+	uint yreg = e.imageCount;
+	uint xbs = (xreg >> 13) & 3;
+	uint banksX = (xbs == 1) ? 1 : ((xbs == 2) ? 2 : 4);
+	uint banksY = ((yreg & (1u << 13)) != 0) ? 1 : 2;
+	uint sx = (uint)p.x + (xreg & 0x1ff);
+	uint sy = (uint)p.y + (yreg & 0xff);
+	uint gw = banksX * 256;
+	uint gh = banksY * 256;
+	if (sx >= gw) {
+		if ((xreg & 0x8000) == 0) {
+			return (false);
+		}
+		sx = sx % gw;
+	}
+	if (sy >= gh) {
+		if ((yreg & 0x8000) == 0) {
+			return (false);
+		}
+		sy = sy % gh;
+	}
+
+	// 範囲外のバンク（MISSING）は、全テクセルが0 
+	uint raw = 0;
+	uint slot = e.cwtSlot[(sy >> 8) * banksX + (sx >> 8)];
+	if ((slot != TEXTURE_MISSING) && (slot != TEXTURE_NONE)) {
+		uint n = (sy & 255) * 256 + (sx & 255);
+		uint pair = Textures[slot * TEXTURE_WORDS + (n >> 1)];
+		raw = (((n & 1) != 0) ? (pair >> 16) : pair) & 0x1ff;
+	}
+	uint texel = ((e.peControl & PE_CONTROL_C12M) != 0) ? raw : UnpackTexel(raw, e.icMask);
+
+	// ISFT。00=そのまま、01=1bit右、10=2bit右、11=1bit左 
+	uint isft = (e.imageMode >> 8) & 3;
+	uint hole = ~e.icMask & 0xfff;
+	if ((isft != 0) && (hole != 0)) {
+		uint cMask = (1u << firstbitlow(hole)) - 1;
+		uint iMask = e.icMask & 0xfff & ~cMask;
+		if (iMask != 0) {
+			uint sh = firstbitlow(iMask);
+			uint iMax = iMask >> sh;
+			uint iv = (texel & iMask) >> sh;
+			if (isft == 1) {
+				iv = iv >> 1;
+			}
+			else if (isft == 2) {
+				iv = iv >> 2;
+			}
+			else {
+				iv = min(iv << 1, iMax);
+			}
+			texel = (texel & ~iMask) | ((iv << sh) & iMask);
+		}
+	}
+	col = texel & 0xfff;
+	return (true);
 }
 
 // テクスチャの画素の色と、透明の判定（1.6.5）。透明（色コード0、I=0）のときは偽を返す（D、Zとも書かない）。
@@ -453,6 +528,19 @@ void main(
 			// マスクが1のビットだけクリアされる。0のビットは前の値が残る。
 			// clear maskはDisplay bufferだけに効く。Z bufferは全ビットがclearZになる 
 			color[t] = (color[t] & ~mask) | (e.clearColor & mask);
+			zbuf = e.clearZ & 0xffff;
+		}
+		else if (e.kind == PE_PROCESS_CLEAR_TEXTURE) {
+
+			// テクスチャからコピーしてクリア（CWT）。色の下位12bitはテクスチャから、上位4bitはclear colorから。
+			// グループを越えて折り返さない領域と、表示されない画素は、clear colorで埋める。
+			// clear maskは、Display bufferだけに効く。Z bufferは、clearZで埋める 
+			uint cwtCol = 0;
+			uint v = e.clearColor & 0xffff;
+			if (valid && CwtColor(e, p, cwtCol)) {
+				v = (v & 0xf000) | (cwtCol & 0xfff);
+			}
+			color[t] = (color[t] & ~mask) | (v & mask);
 			zbuf = e.clearZ & 0xffff;
 		}
 		else if (e.kind == PE_PROCESS_INVALIDATE) {
