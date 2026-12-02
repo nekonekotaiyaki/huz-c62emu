@@ -437,6 +437,20 @@ void TE::readRegAddr(u16 addr)
 //--------------------------------------------------------------------------------------------------
 void TE::matrixOp(u8 kind, s16 *m)
 {
+	// 単体の行列演算コマンドの時間。演算器は、種類ごとの演算回数で決まる 
+	switch (kind) {
+	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_1015:
+	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_187:
+		mBus->onCost(CmdCostKind::TE, C6273_CLK_MTXOP_4X4);
+		break;
+	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_1015:
+	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_187:
+		mBus->onCost(CmdCostKind::TE, C6273_CLK_MTXOP_3X3);
+		break;
+	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x1_1015:
+		mBus->onCost(CmdCostKind::TE, C6273_CLK_MTXOP_3X1);
+		break;
+	}
 	mCop->matrixOp(kind, m);
 }
 //--------------------------------------------------------------------------------------------------
