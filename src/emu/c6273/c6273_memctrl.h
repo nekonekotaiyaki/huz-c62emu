@@ -13,6 +13,7 @@
 #include "c6273_texbuff.h"
 #include "c6273_cmdfifo.h"
 #include "c6273_reg.h"
+#include <deque>
 
 namespace c62emu {
 namespace c6273 {
@@ -30,6 +31,9 @@ public:
 	bool directRead(u32 bank, bool packed, u32 offset, u16 *data);
 	void onCmtKick();
 	void abortCmt();
+
+	// DTTの保留のうち、終わっているものを確定する。待たない。フレームの終わりで呼ぶ 
+	void pollDtt();
 
 	// 使える時間を受け取る（CMTの転送用）。IDevice::process()はパラメータを取れないので、専用 
 	void onReceiveClock(u32 cycles);
@@ -61,6 +65,7 @@ public:
 
 	// ITextureSource
 	virtual const u16 *buffer(u32 bank) override;
+	virtual void settle(u32 bank) override;
 
 	// IPEBusReceiver
 	virtual void onFrameControl(u16 value) override;
@@ -72,6 +77,24 @@ private:
 	void StartCmt();
 	void FinishCmt();
 	bool ReadCmtWord(u16 *word);
+
+	// DTT（Display to Texture copy）。スワップで、ラスタライザへDisplay bufferのコピーを命令して保留にし、
+	// 保留したバンクに触るとき（または、フレームの終わりに終わっていたとき）に、Texture bufferへ書く（確定）
+	struct DTT_PENDING {
+		s32		ticket;
+		u32		bank;		// バンクグループの左上のバンク 
+		u32		bw, bh;		// バンクグループの大きさ（バンク数）
+		u16		xOffset;	// PE CWT X offset register 
+		u16		yOffset;	// PE CWT Y offset register 
+		u16		icMask;
+		bool	pack;		// 12bitから9bitへパックする（C12M=0）
+		bool	wide;		// 320x200モード 
+		u32		banks;		// 書き込む可能性のあるバンクのビット 
+	};
+	void BeginDtt(u16 clearTexture, u16 cwtX, u16 cwtY, u16 peControl, u16 icMask);
+	void SettleBank(u32 bank);
+	void FinishDtt(const DTT_PENDING &p);
+	std::deque<DTT_PENDING>	mDttPending;	// 古い順 
 
 	IAurRasterizer	*mRasterizer;
 	IPEBus	*mPE;

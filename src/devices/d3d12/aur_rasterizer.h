@@ -58,6 +58,9 @@ public:
 	virtual void pushReadValue(u16 value) override;
 	virtual bool hasReadBack() override;
 	virtual bool pullReadBack(u16 *value) override;
+	virtual s32 copyDisplay() override;
+	virtual bool copyDone(s32 ticket) override;
+	virtual bool fetchCopy(s32 ticket, u16 *out) override;
 	virtual void fillBuffer(u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z) override;
 	virtual void putImage(
 		u16 left, u16 top, u16 right, u16 bottom,
@@ -179,6 +182,8 @@ private:
 	u32	mBatchBase;						// mBatchesの先頭のバッチの番号 
 	u32	mDest;							// 次に使う、読み戻し用バッファの面 
 	u32	mDropped;						// キュー満杯で捨てた三角形の数 
+	u32	mSwapsInFrame;					// 前のdispatch()からのスワップの数。DTTのコピー元が描き終わっているかの判断に使う 
+	bool	mDttUsed[2];				// DTTのコピーの面（チケット）が使用中 
 	// テクスチャのスナップショット。バンクごとの版数は、書き込みのたびに進む。
 	// スナップショットは、版数が変わっていれば、三角形を積む時点でバンクから取る。
 	// 取ったスナップショットの番号は、バンクごとに、1フレーム（dispatch()）の間だけ覚える 

@@ -236,6 +236,9 @@ void Core::onVsync()
 void Core::kickVideo()
 {
 	mRasterizer->dispatch();
+
+	// フレームの終わり。DTTのコピーが終わっていれば、Texture bufferへ確定する（待たない）
+	mMemCtrl->pollDtt();
 }
 //--------------------------------------------------------------------------------------------------
 // writeReg
@@ -506,9 +509,14 @@ void Core::KickMacro(u16 bank, u32 addr, u32 count)
 	writeReg(C6273_REG_CMTSA, (u16)addr);
 	writeReg(C6273_REG_CMTCNT, (u16)(count * 2));
 }
-// CWTのテスト（1で有効）。TestInitのDPCTLをBCM=10にして、クリアをCWTにする
+// CWT、DTTのテスト（1で有効）。どちらもTestInitのDPCTLを変えるので、片方だけ有効にする。
+//   CWT: DPCTLをBCM=10にして、クリアをCWTにする 
+//   DTT: DPCTLをBCM=01、DTT=1にして、前のフレームの絵をバンク4へコピーし、四角形のテクスチャに使う 
 #ifndef C62EMU_TEST_CWT
-#define C62EMU_TEST_CWT 1
+#define C62EMU_TEST_CWT 0
+#endif
+#ifndef C62EMU_TEST_DTT
+#define C62EMU_TEST_DTT 1
 #endif
 void Core::TestInit()
 {
@@ -636,6 +644,22 @@ void Core::TestInit()
 	const u16 cwtY[] = {0x9c02, (u16)((1 << 13) | 8)};
 	SendCommand(cwtY, 2);
 #endif
+
+#if C62EMU_TEST_DTT
+	// DTT（Display to Texture copy）のテスト。スワップのたびに、新しくbackになった面（前のフレームの絵）を
+	// バンク4へコピーする。四角形は、バンク4の全体（256x256）をテクスチャにする（TestTextureInit）。
+	// 期待する絵：四角形の中に、前のフレームの絵（背景と四角形）が縮小されて写り、
+	// フレームごとに入れ子（トンネル）になる。
+	// DTTの画素は、バンクグループ1x1、オフセット0で、表示の(X, Y)がバンク4の(X, Y)へ入る。
+	// 表示は256x240なので、バンク4の下の16行は、書かれない（0のまま）。
+	mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_BCM1 | C6273_DPCTL_DTT | 1);
+	const u16 dttTex[] = {0x9902, 0x0004};
+	SendCommand(dttTex, 2);
+	const u16 dttX[] = {0x9b02, (u16)(1 << 13)};
+	SendCommand(dttX, 2);
+	const u16 dttY[] = {0x9c02, (u16)(1 << 13)};
+	SendCommand(dttY, 2);
+#endif
 }
 void Core::TestDraw()
 {
@@ -761,7 +785,11 @@ void Core::TestTextureInit()
 {
 	// 透視。真なら、オブジェクト行列の4行目で、W = 0.875 + 0.25 * y にする（1.8.7）。
 	// 上辺（y=+0.5）はW=1.0、下辺（y=-0.5）はW=0.75。下辺が手前になり、台形で下が広がる 
+#if C62EMU_TEST_DTT
+	const bool perspective = false;
+#else
 	const bool perspective = true;
+#endif
 	{
 		u16 mtx[1 + 16] = {0x8011};
 		for (s32 i = 0; i < 4; i++) {
@@ -783,7 +811,13 @@ void Core::TestTextureInit()
 	// イメージを置くコマンド列（Put imageはFIFOより長いので、CMTで送る）。
 	// 4x4のチェッカー。(1,1)と(2,2)のブロックは透明（0）。
 	// 1つのPut imageは250画素以下なので、16x8を2つ 
+#if C62EMU_TEST_DTT
+	static const u32 TEX_BANK = 2;		// イメージを置くバンク 
+	static const u32 QUAD_BANK = 4;		// 四角形のテクスチャ（DTTのコピー先）
+#else
 	static const u32 TEX_BANK = 2;
+	static const u32 QUAD_BANK = 2;
+#endif
 	static const u32 TEX_PUT_ADDR = 0x200;
 	u16 image[2 + 2 * (5 + 128) + 1];
 	u32 n = 0;
@@ -817,8 +851,15 @@ void Core::TestTextureInit()
 	const s16 s = 16384;
 	const s16 px[4] = { -s, s, s, -s };
 	const s16 py[4] = { s, s, -s, -s };
+#if C62EMU_TEST_DTT
+	const u16 pu[4] = { 0, 255, 255, 0 };
+	const u16 pv[4] = { 0, 0, 255, 255 };
+	const u16 su[4] = { 0, 15, 15, 0 };		// 種の四角形（バンク2のチェッカー）
+	const u16 sv[4] = { 0, 0, 15, 15 };
+#else
 	const u16 pu[4] = { 0, 15, 15, 0 };
 	const u16 pv[4] = { 0, 0, 15, 15 };
+#endif
 	const u16 nrm[4][3] = {
 		{ 0x0000, 0x0000, 0x7fff },
 		{ 0x5a82, 0x0000, 0x5a82 },
@@ -868,15 +909,35 @@ void Core::TestTextureInit()
 	// default color（テクスチャなし。TE default color registerの色）
 	//   4=法線なし(option8)、5=頂点法線(option9)、6=面法線(optionA)
 	// strip: 真=三角形ストリップ、偽=三角形リスト
+#if C62EMU_TEST_DTT
+	const u32 kind = 0;
+#else
 	const u32 kind = 6;
+#endif
 	const bool strip = true;
 
 	u16 words[2][64];
 	u32 count[2];
 	for (u32 k = 0; k < 2; k++) {
 		u32 w = 0;
+#if C62EMU_TEST_DTT
+		// 種の四角形。バンク2のチェッカーを、全面に貼る（最初のフレームは、バンク4が空で何も描かれないので、
+		// 種がないと、DTTでコピーする絵が空のままになる）
 		words[k][w++] = 0x9002;						// texture select
 		words[k][w++] = (u16)TEX_BANK;
+		const u32 seed = w++;
+		for (u32 j = 0; j < 4; j++) {
+			const u32 i = stripOrder[j];
+			words[k][w++] = su[i];
+			words[k][w++] = sv[i];
+			words[k][w++] = (u16)px[i];
+			words[k][w++] = (u16)py[i];
+			words[k][w++] = 0;
+		}
+		words[k][seed] = (u16)((0x1000 | (0x4 << 8)) | (w - seed));
+#endif
+		words[k][w++] = 0x9002;						// texture select
+		words[k][w++] = (u16)QUAD_BANK;
 		words[k][w++] = 0x9302;						// PE control（TLEN、TLMはテクスチャ付きだけに効く）
 		// PESも書く。このコマンドまでの描画が終わると、PESYNCが立つ 
 		words[k][w++] = C6273_PE_CR_PES | ((kind == 1 || kind == 3) ? C6273_PE_CR_TLEN
@@ -895,8 +956,13 @@ void Core::TestTextureInit()
 				words[k][w++] = pu[i];
 				words[k][w++] = pv[i];
 			}
+#if C62EMU_TEST_DTT
+			words[k][w++] = (u16)(px[i] / 2);		// 前のフレームの絵を貼る四角形は、半分の大きさ 
+			words[k][w++] = (u16)(py[i] / 2);
+#else
 			words[k][w++] = (u16)px[i];
 			words[k][w++] = (u16)py[i];
+#endif
 			words[k][w++] = 0;
 			if (vnor) {
 				words[k][w++] = nrm[i][0];

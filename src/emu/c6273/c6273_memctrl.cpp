@@ -8,6 +8,7 @@
 #include "c6273_timing.h"
 #include "common/logger.h"
 #include <stdio.h>
+#include <vector>
 
 namespace c62emu {
 namespace c6273 {
@@ -205,6 +206,13 @@ void MemoryController::reset()
 {
 	mFrameControl = C6273_PE_FC_RESET;
 	abortCmt();
+
+	// DTTの保留は、書かずに捨てる（チケットを解放するため、読むだけ読む）
+	std::vector<u16> dummy(256 * 256);
+	while (!mDttPending.empty()) {
+		mRasterizer->fetchCopy(mDttPending.front().ticket, dummy.data());
+		mDttPending.pop_front();
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // onReceiveClock
@@ -274,6 +282,7 @@ void MemoryController::process()
 //--------------------------------------------------------------------------------------------------
 bool MemoryController::writeTexel(u32 bank, u32 x, u32 y, u16 data)
 {
+	SettleBank(bank);
 	if (!mTexBuff->writePixel(bank, x, y, data)) {
 		return (false);
 	}
@@ -303,6 +312,7 @@ const u16 *MemoryController::buffer(u32 bank)
 //--------------------------------------------------------------------------------------------------
 bool MemoryController::readTexel(u32 bank, u32 x, u32 y, u16 *data)
 {
+	SettleBank(bank);
 	const u16 *p = mTexBuff->readPixel(bank, x, y);
 	if (!p) {
 		return (false);
@@ -337,7 +347,8 @@ void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 {
 	// 実機はここでTEとラスタライザの動作を中断し、PEは実行中の画素処理を終えて
 	// アイドルになり、CPUのSRSTを待つ（未実装）。
-	// DTTは未実装。BCM=10（テクスチャからのコピー。CWT）は、テクスチャのスナップショットを取って、
+	// DTT（Display to Texture copy）は、swap()のあと、新しくbackになった面を、ラスタライザへコピーさせる。
+	// BCM=10（テクスチャからのコピー。CWT）は、テクスチャのスナップショットを取って、
 	// クリアとして積む（ラスタライザ）。
 	// クリア値（clear color, clear Z）は、切替えを実行する時点の値が使われる（Appendix A）。
 	// CAUTION: PE control、IC maskをいつ読むかは、マニュアルに記述がない。ここでは切替えの時点でラッチする。
@@ -359,14 +370,176 @@ void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 	// バッファクリア（BCM=01）、テクスチャからのコピー（BCM=10。CWT）の時間をPEから引く。
 	// Hidden clear（BCM=0、HCE=1）は、クリア動作の時間が0（Appendix B）。ここでは引かない。
 	// CAUTION: CWTの時間も、約6ms（1.10）なので、BCM=01と同じにする。
-	// TODO: DTTの時間 
+	// CAUTION: DTTの時間は、マニュアルに記述がない。DTTはクリア動作の中で行われる（2.3.13）ので、
+	//			クリアと同じ約6msとする。クリアと重なるときも、1回分 
 	const u16 bcm = dpctl & C6273_DPCTL_BCM_MASK;
-	if ((bcm == C6273_DPCTL_BCM1) || (bcm == C6273_DPCTL_BCM2)) {
+	const bool dtt = ((dpctl & C6273_DPCTL_DTT) != 0) && (bcm != C6273_DPCTL_BCM2);
+	if (dtt) {
+		BeginDtt(mPE->clearTexture(), mPE->cwtXOffset(), mPE->cwtYOffset(), mPE->control(), mPE->icMask());
+	}
+	if ((bcm == C6273_DPCTL_BCM1) || (bcm == C6273_DPCTL_BCM2) || dtt) {
 		mPE->consumeClocks(PEClockKind::BufferClear, C6273_CLK_BUFFER_CLEAR);
 	}
 }
 //--------------------------------------------------------------------------------------------------
 // private
+//--------------------------------------------------------------------------------------------------
+// BeginDtt
+// Desc		: DTT（Display to Texture copy）を始める。スワップのあと、新しくbackになった面のDisplay buffer
+//			: （スワップ前のfront）のコピーを、ラスタライザへ命令して、保留にする。待たない。
+//			: コピーは、保留したバンクに触るとき、またはフレームの終わりに終わっていたときに、
+//			: Texture bufferへ書く（FinishDtt）。保留は2つまで。満杯なら、いちばん古いものを先に確定する。
+//			: バンクグループ、オフセットは、CWTと同じ（3.6.9.12）。BCM=10のときは、DTTは無効（呼ばない）。
+//			: 同じバンクへのDTTが続くときは、保留した順に確定するので、あとのものが勝つ。
+// Param	: PE clear texture select register 
+//			: PE CWT X offset register 
+//			: PE CWT Y offset register 
+//			: PE control register 
+//			: PE I-C mask register 
+// Return	: なし 
+// CAUTION	: コピーする元は、ラスタライザがいま持っている内容。1回のdispatchの間にスワップが2回以上あるときは、
+//			  元の面がまだ描き終わっていないことがある（ラスタライザが警告する）。
+// CAUTION	: ISFTはCWTの指定で、DTTでは使わない。書き込みは、コピー元の画素(X, Y)をテクセル(X + XOFST, Y + YOFST)へ。
+//			  グループを越えたとき、WE=1なら折り返し、WE=0なら書かない（3.6.9.12）。
+//			  バンク数の外のバンクへは書かない。320x200モードも、バンクは256x256として扱う 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::BeginDtt(u16 clearTexture, u16 cwtX, u16 cwtY, u16 peControl, u16 icMask)
+{
+	if (mDttPending.size() >= 2) {
+		FinishDtt(mDttPending.front());
+		mDttPending.pop_front();
+	}
+	const s32 ticket = mRasterizer->copyDisplay();
+	if (ticket < 0) {
+		C62EMU_LOG_ERROR("c6273", "MemoryController::BeginDtt(): failed to copy the display buffer. DTT was dropped.");
+		return;
+	}
+	DTT_PENDING p = {};
+	p.ticket = ticket;
+	p.bank = clearTexture & 0x1f;
+	const u32 xbs = (cwtX >> 13) & 3;
+	p.bw = (xbs == 1) ? 1 : (xbs == 2) ? 2 : 4;
+	p.bh = ((cwtY & (1 << 13)) != 0) ? 1 : 2;
+	p.xOffset = cwtX;
+	p.yOffset = cwtY;
+	p.icMask = icMask;
+	p.pack = (peControl & C6273_PE_CR_C12M) == 0;
+	p.wide = (peControl & C6273_PE_CR_WDM) != 0;
+	for (u32 cy = 0; cy < p.bh; cy++) {
+		for (u32 cx = 0; cx < p.bw; cx++) {
+			const u32 n = p.bank + cy * 4 + cx;
+			if (n < C6273_TBUFF_BANK_MAX) {
+				p.banks |= (1u << n);
+			}
+		}
+	}
+	mDttPending.push_back(p);
+}
+//--------------------------------------------------------------------------------------------------
+// SettleBank
+// Desc		: バンクに触る前に呼ぶ。そのバンクへ書く保留中のDTTがあれば、確定する。
+//			: 保留した順に確定するので、そのバンクへ書く最後の保留までを、古いものから確定する。
+//			: GPUのコピーが終わっていなければ、ここで待つ 
+// Param	: バンク 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::SettleBank(u32 bank)
+{
+	if (mDttPending.empty() || (bank >= C6273_TBUFF_BANK_MAX)) {
+		return;
+	}
+	s32 last = -1;
+	for (size_t i = 0; i < mDttPending.size(); i++) {
+		if (mDttPending[i].banks & (1u << bank)) {
+			last = (s32)i;
+		}
+	}
+	for (s32 i = 0; i <= last; i++) {
+		FinishDtt(mDttPending.front());
+		mDttPending.pop_front();
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// settle
+// Desc		: ITextureSource。ラスタライザが、スナップショットを取る、または使い回す前に呼ぶ 
+// Param	: バンク 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::settle(u32 bank)
+{
+	SettleBank(bank);
+}
+//--------------------------------------------------------------------------------------------------
+// pollDtt
+// Desc		: 保留中のDTTのうち、GPUのコピーが終わっているものを、古い順に確定する。待たない 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::pollDtt()
+{
+	while (!mDttPending.empty() && mRasterizer->copyDone(mDttPending.front().ticket)) {
+		FinishDtt(mDttPending.front());
+		mDttPending.pop_front();
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// FinishDtt
+// Desc		: DTTを確定する。コピーしたDisplay bufferを読み（終わっていなければ待つ）、
+//			: 色を（C12M=0なら9bitへパックして）Texture bufferへ書く。書いたバンクの版数を進める。
+//			: コピーの画素は、物理256x256。320x200モードは、論理座標から物理の位置へ直して読む 
+// Param	: 保留 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void MemoryController::FinishDtt(const DTT_PENDING &p)
+{
+	std::vector<u16> src(256 * 256);
+	if (!mRasterizer->fetchCopy(p.ticket, src.data())) {
+		C62EMU_LOG_ERROR("c6273", "MemoryController::FinishDtt(): failed to read the copy. DTT was dropped.");
+		return;
+	}
+	const u32 width = p.wide ? 320 : 256;
+	const u32 height = p.wide ? 200 : 240;
+	const u32 gw = p.bw * 256;
+	const u32 gh = p.bh * 256;
+	u32 touched = 0;
+	for (u32 y = 0; y < height; y++) {
+		for (u32 x = 0; x < width; x++) {
+
+			// 論理座標の画素の、物理の位置。320x200モードのx>=256は、行を折り返して並べてある 
+			u32 px = x;
+			u32 py = y;
+			if (x >= 256) {
+				px = (x - 256) + (y % 4) * 64;
+				py = y / 4 + 200;
+			}
+			u32 sx = x + (p.xOffset & 0x1ff);
+			u32 sy = y + (p.yOffset & 0xff);
+			if (sx >= gw) {
+				if ((p.xOffset & 0x8000) == 0) {
+					continue;
+				}
+				sx %= gw;
+			}
+			if (sy >= gh) {
+				if ((p.yOffset & 0x8000) == 0) {
+					continue;
+				}
+				sy %= gh;
+			}
+			const u32 bank = p.bank + (sy >> 8) * 4 + (sx >> 8);
+			const u16 color = src[py * 256 + px] & 0xfff;
+			const u16 texel = p.pack ? mPE->packColor(color, p.icMask) : (u16)(color & 0x1ff);
+			if (bank < C6273_TBUFF_BANK_MAX && mTexBuff->writePixel(bank, sx & 255, sy & 255, texel)) {
+				touched |= (1u << bank);
+			}
+		}
+	}
+	for (u32 b = 0; b < C6273_TBUFF_BANK_MAX; b++) {
+		if (touched & (1u << b)) {
+			mRasterizer->onTextureWrite(b);
+		}
+	}
+}
 //--------------------------------------------------------------------------------------------------
 // StartCmt
 // Desc		: コマンドマクロの動作を始める。バンク、先頭アドレス、バイト数は、この時点のレジスタ値 

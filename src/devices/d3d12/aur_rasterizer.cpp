@@ -95,6 +95,9 @@ AurRasterizer::AurRasterizer(GraphicsContext *gfxContext)
 	mCtl = nullptr;
 	mBack = 0;
 	mDropped = 0;
+	mSwapsInFrame = 0;
+	mDttUsed[0] = false;
+	mDttUsed[1] = false;
 	mBatchBase = 0;
 	mReadGpu = 0;
 	mDest = 0;
@@ -208,6 +211,9 @@ s32 AurRasterizer::dispatch()
 		C62EMU_LOG_WARN("devices", "AurRasterizer::dispatch(): PE process queue is full. Triangles were dropped.");
 		mDropped = 0;
 	}
+
+	// このdispatch()で、積んだ処理がすべて適用される 
+	mSwapsInFrame = 0;
 
 	// フレーム描画用パラメータ転送 
 	s32 result = mFrame->upload();
@@ -523,6 +529,10 @@ void AurRasterizer::onTextureWrite(u32 bank)
 //--------------------------------------------------------------------------------------------------
 u32 AurRasterizer::TextureSlot(u32 bank)
 {
+	// 保留中の書き込み（DTT）があれば、確定してから使う 
+	if (mTexSrc) {
+		mTexSrc->settle(bank);
+	}
 	if (mTexSlot[bank] >= 0 && mTexSlotVersion[bank] == mTexVersion[bank]) {
 		return ((u32)mTexSlot[bank]);
 	}
@@ -564,6 +574,8 @@ void AurRasterizer::swap(
 	u16 frameControl,
 	s32 shiftY)
 {
+	mSwapsInFrame++;
+
 	// ビデオ出力に使うレジスタ 
 	mFrameReg.dpctl = dpctl;
 	mFrameReg.peControl = peControl;
@@ -766,6 +778,63 @@ void AurRasterizer::FetchBatch(READ_BATCH *b)
 		C62EMU_LOG_ERROR("devices", "AurRasterizer::FetchBatch(): failed. Read pixel returns 0.");
 	}
 	b->fetched = true;
+}
+//--------------------------------------------------------------------------------------------------
+// copyDisplay
+// Desc		: DTT。swap()のあとに呼ぶ。新しくbackになった面（スワップ前のfront）のDisplay bufferを、
+//			: 読み戻し用バッファへコピーするよう命令する。待たない 
+// Param	: なし 
+// Return	: チケット（0以上）。-1=失敗（2つとも使用中）
+// CAUTION	: GPUがPE_PROCESSを適用するのは、dispatch()（フレームの終わり）だけ。コピーの元の面は、
+//			  前のdispatch()で描き終わっている前提（前のdispatch()のあとのスワップが、このスワップだけのとき）。
+//			  dispatch()の間にスワップが2回以上あると、元の面に積まれた処理が、まだ適用されていない 
+//--------------------------------------------------------------------------------------------------
+s32 AurRasterizer::copyDisplay()
+{
+	s32 ticket = !mDttUsed[0] ? 0 : !mDttUsed[1] ? 1 : -1;
+	if (ticket < 0) {
+		return (-1);
+	}
+	if (mSwapsInFrame >= 2) {
+		C62EMU_LOG_WARN("devices", "AurRasterizer::copyDisplay(): there are two or more swaps in a frame. DTT copies the display buffer before the previous swap is drawn.");
+	}
+	if (mFrame->issueDisplayCopy((u32)ticket) < 0) {
+		return (-1);
+	}
+	mDttUsed[ticket] = true;
+	return (ticket);
+}
+//--------------------------------------------------------------------------------------------------
+// copyDone
+// Desc		: copyDisplay()したコピーが終わったか。待たない 
+// Param	: チケット 
+// Return	: 真=終わった 
+//--------------------------------------------------------------------------------------------------
+bool AurRasterizer::copyDone(s32 ticket)
+{
+	if ((ticket < 0) || (ticket > 1) || !mDttUsed[ticket]) {
+		return (true);
+	}
+	return (mFrame->displayCopyDone());
+}
+//--------------------------------------------------------------------------------------------------
+// fetchCopy
+// Desc		: コピーしたDisplay bufferを読む。終わっていなければ待つ。チケットは解放される 
+// Param	: チケット 
+//			: 出力先（256x256個のu16）
+// Return	: 真=成功 
+//--------------------------------------------------------------------------------------------------
+bool AurRasterizer::fetchCopy(s32 ticket, u16 *out)
+{
+	if ((ticket < 0) || (ticket > 1) || !mDttUsed[ticket]) {
+		return (false);
+	}
+	if (!mFrame->displayCopyDone()) {
+		mFrame->waitDisplayCopy();
+	}
+	bool ok = mFrame->fetchDisplayCopy((u32)ticket, out);
+	mDttUsed[ticket] = false;
+	return (ok);
 }
 //--------------------------------------------------------------------------------------------------
 // TransferLines

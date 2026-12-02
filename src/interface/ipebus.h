@@ -31,6 +31,12 @@ public:
 	virtual u16 clearTexture() = 0;		// PE clear texture select register（CWT、DTTのバンクとISFT）
 	virtual u16 cwtXOffset() = 0;		// PE CWT X offset register
 	virtual u16 cwtYOffset() = 0;		// PE CWT Y offset register
+
+	// 色（12bit）を、Texture bufferの9bitへパックする（C12M=0）。IとCの境界は、PE I-C mask register 
+	virtual u16 packColor(u16 color, u16 icMask) = 0;
+
+	// Texture bufferの9bitを、12bitへ戻す（C12M=0）。packColor()の逆 
+	virtual u16 unpackColor(u16 value, u16 icMask) = 0;
 	virtual void consumeClocks(PEClockKind kind, u32 clocks) = 0;
 };
 

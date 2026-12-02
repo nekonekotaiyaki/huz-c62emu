@@ -69,6 +69,8 @@ public:
 	virtual u16 clearTexture() override;
 	virtual u16 cwtXOffset() override;
 	virtual u16 cwtYOffset() override;
+	virtual u16 packColor(u16 color, u16 icMask) override;
+	virtual u16 unpackColor(u16 value, u16 icMask) override;
 	virtual u16 clearMask() override;
 	virtual u16 mask() override;
 	virtual u16 target() override;

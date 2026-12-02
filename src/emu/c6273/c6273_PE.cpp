@@ -11,14 +11,11 @@ namespace c62emu {
 namespace c6273 {
 
 //--------------------------------------------------------------------------------------------------
-// PackColor / UnpackColor
-// Desc		: Texture bufferへの書き込み時の、12bitから9bitへのパックと、
-// 			: 読み出し時のアンパック（C12M=0）。
-//			: IとCの境界は、PE I-C mask registerの0のビット（IとCの間の3bit）。
-//			: パックは、Cのビットはそのまま、Iのビットを3bit下へ詰める。ビデオ出力のパックと同じ 
-// Param	: 色 
-//			: PE I-C mask register 
-// Return	: 変換した色 
+// CMaskOf
+// Desc		: PE I-C mask registerのCフィールドのマスク。IとCの境界は、0のビット（IとCの間の3bit）。
+//			: 0のビットがなければ0 
+// Param	: PE I-C mask register 
+// Return	: Cフィールドのマスク 
 //--------------------------------------------------------------------------------------------------
 static u32 CMaskOf(u16 icMask)
 {
@@ -32,7 +29,17 @@ static u32 CMaskOf(u16 icMask)
 	}
 	return ((1u << shift) - 1);
 }
-static u16 PackColor(u16 c, u16 icMask)
+//--------------------------------------------------------------------------------------------------
+// packColor / unpackColor
+// Desc		: Texture bufferへの書き込み時の、12bitから9bitへのパックと、
+// 			: 読み出し時のアンパック（C12M=0）。
+//			: パックは、Cのビットはそのまま、Iのビットを3bit下へ詰める。ビデオ出力のパックと同じ。
+//			: Put image、DTT（メモリコントローラ）が使う 
+// Param	: 色（パックは12bit、アンパックは9bit）
+//			: PE I-C mask register 
+// Return	: 変換した色 
+//--------------------------------------------------------------------------------------------------
+u16 PE::packColor(u16 c, u16 icMask)
 {
 	c &= 0xfff;
 	if ((~(u32)icMask & 0xfff) == 0) {
@@ -41,7 +48,7 @@ static u16 PackColor(u16 c, u16 icMask)
 	u32 low = CMaskOf(icMask);
 	return ((u16)((c & low) | ((c >> 3) & ~low & 0x1ff)));
 }
-static u16 UnpackColor(u16 v, u16 icMask)
+u16 PE::unpackColor(u16 v, u16 icMask)
 {
 	v &= 0x1ff;
 	if ((~(u32)icMask & 0xfff) == 0) {
@@ -461,7 +468,7 @@ void PE::PutImageToTBuf(u16 *data, u16 size)
 			if (index >= count) {
 				break;
 			}
-			u16 d = pack ? PackColor(image[index], icMask) : image[index];
+			u16 d = pack ? packColor(image[index], icMask) : image[index];
 			if (!mReceiver->writeTexel(bank, x, y, d)) {
 				mBus->onError();
 				error = true;
@@ -497,7 +504,7 @@ void PE::ReadPixelFromTBuf(u16 x, u16 y)
 		return;
 	}
 	if ((mReg->getReg(C6273_PE_REG_CONTROL) & C6273_PE_CR_C12M) == 0) {
-		value = UnpackColor(value, mReg->getReg(C6273_PE_REG_IC_MASK));
+		value = unpackColor(value, mReg->getReg(C6273_PE_REG_IC_MASK));
 	}
 	mRasterizer->pushReadValue(value);
 	mPixelFifo->pushClocks(PEClockKind::General, C6273_CLK_READPIXEL);

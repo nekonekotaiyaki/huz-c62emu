@@ -74,6 +74,18 @@ public:
 	// 結果がなければ偽 
 	virtual bool pullReadBack(u16 *value) = 0;
 
+	// DTT（Display to Texture copy）。swap()のあとに呼ぶ。新しくbackになった面（スワップ前のfront）の
+	// Display buffer（物理256x256。1画素=u16）を、読み戻し用バッファへコピーするよう命令する。待たない。
+	// 戻り値はチケット（0以上）。同時に持てるのは2つで、満杯なら-1 
+	virtual s32 copyDisplay() = 0;
+
+	// copyDisplay()したコピーが終わったか。待たない 
+	virtual bool copyDone(s32 ticket) = 0;
+
+	// コピーしたDisplay bufferを、outへ読む（256x256個のu16）。終わっていなければ、ここで待つ。
+	// チケットは解放される。失敗なら偽 
+	virtual bool fetchCopy(s32 ticket, u16 *out) = 0;
+
 	virtual void fillBuffer(u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z) = 0;
 	virtual void putImage(
 		u16 left, u16 top, u16 right, u16 bottom,
