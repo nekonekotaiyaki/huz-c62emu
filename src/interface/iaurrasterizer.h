@@ -27,6 +27,42 @@ public:
 		u8	tex;	// 1=テクスチャ付き（u、vが有効）。0=なし
 	};
 
+	// スプライト1個の記述。SCT（Sprite control table）を、スプライトコントローラが解釈したもの。
+	// Fnc 1, 2（通常表示）のxOff, yOff, xScan, yScanは、0, 0, 256(1.0), 0として渡す。
+	// このため、描画側は、Fncによらず同じ式でスキャンできる。
+	struct SPRITE {
+		u8	fnc;			// Function level（1: 通常、2: 通常+Z比較、3: 回転・拡大縮小、4: パラメータテーブル）
+		bool	hFlip;		// 左右反転 
+		bool	vFlip;		// 上下反転 
+		u8	bank;			// スプライトパターンのバンク 
+		bool	cden;		// 衝突判定を行う 
+		bool	pdd;		// ディスプレイ面へ書かない（MSTATのGSTD、FGSTを反映済み）
+		bool	zcmp;		// Z比較 
+		bool	zwen;		// Z書き込み 
+		u8	cdIdx;			// 衝突判定の結果の格納先（CD result registerのフィールド）
+		u8	flagSet;		// 衝突判定面へ書くビット 
+		u8	flagChk;		// 衝突判定のマスク 
+		s16	dispX, dispY;	// 表示位置（符号つき。Xは10bit、Yは9bit）
+		u16	dispW, dispH;	// 表示サイズ（1〜256）
+		u8	srcX, srcY;		// パターンの位置 
+		u16	srcW, srcH;		// パターンのサイズ（1〜256）。Fnc 1, 2は、表示サイズと同じ 
+		u16	z;				// Z値。Fnc 1は、PE clear Z value register 
+		s16	xOff, yOff;		// スキャン基準点（整数）
+		s16	xScan, yScan;	// スキャンベクタ（1.7.8）
+		u32	rowTop;			// Fnc 4のとき、rows[]の先頭の位置。表示サイズのY（dispH）個 
+	};
+
+	// Fnc 4（パラメータテーブル）の、表示の1行分 
+	struct SPRITE_ROW {
+		s16	xOff, yOff;
+		s16	xScan, yScan;
+	};
+
+	// Sprite window clip（ディスプレイ座標。両端を含む）
+	struct SPRITE_WINDOW {
+		u16	left, top, right, bottom;
+	};
+
 	IAurRasterizer() { }
 	virtual ~IAurRasterizer() { }
 	virtual u32 drawTriangle(
@@ -85,6 +121,12 @@ public:
 	// コピーしたDisplay bufferを、outへ読む（256x256個のu16）。終わっていなければ、ここで待つ。
 	// チケットは解放される。失敗なら偽 
 	virtual bool fetchCopy(s32 ticket, u16 *out) = 0;
+
+	// スプライトの描画。起動1回分（SCTの並び順）。積んだ順に、フレームの最後にGPUで実行する。
+	// スプライトの描画は、PEを通らず、メモリコントローラへ直接行われる動作である。
+	virtual void drawSprites(
+		const SPRITE *sprites, u32 count, const SPRITE_ROW *rows, u32 rowCount,
+		const SPRITE_WINDOW &window) = 0;
 
 	virtual void fillBuffer(u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z) = 0;
 	virtual void putImage(

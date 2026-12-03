@@ -39,6 +39,7 @@ Core::Core(IAurRasterizer *r)
 	mMemCtrl->attachTextureBuffer(mTexBuff);
 	mMemCtrl->attachCommandMacro(mReg, mCmdFifo);
 	mCmdBus = new CmdBus(mReg, mCmdFifo, mPixelFifo, mRasterizer, mMemCtrl);
+	mSprite = new SpriteController(mReg, mMemCtrl, mRasterizer);
 	
 	// 内部カウンタ 
 	mDot = 0;
@@ -53,6 +54,7 @@ Core::Core(IAurRasterizer *r)
 //--------------------------------------------------------------------------------------------------
 Core::~Core()
 {
+	delete mSprite;
 	delete mCmdBus;
 	delete mMemCtrl;
 	delete mTexBuff;
@@ -104,6 +106,7 @@ void Core::reset()
 	mCmdFifo->reset();
 	mCmdBus->reset();
 	mMemCtrl->reset();
+	mSprite->reset();
 
 	// test: 当時のライブラリの初期化値
 	mReg->setReg(C6273_REG_SCTL, C6273_SCTL_HRST);
@@ -135,6 +138,8 @@ void Core::onClock(u32 cycles)
 	// コマンドマクロの転送（FIFOへ積む）が先。そのあと、時間を渡して、あとはバスに任せる 
 	mMemCtrl->onReceiveClock(cycles);
 	mMemCtrl->process();
+	mSprite->onReceiveClock(cycles);
+	mSprite->process();
 	mCmdBus->onReceiveClock(cycles);
 	mCmdBus->process();
 }
@@ -261,6 +266,17 @@ void Core::writeReg(u8 no, u16 data)
 	case C6273_REG_CMTCNT:
 		data &= 0xfffe;
 		break;
+	case C6273_REG_SCTAH:
+		data &= 0x07ff;
+		break;
+	case C6273_REG_SPCLIPL:
+	case C6273_REG_SPCLIPR:
+		data &= 0x01ff;
+		break;
+	case C6273_REG_SPCLIPT:
+	case C6273_REG_SPCLIPB:
+		data &= 0x00ff;
+		break;
 	}
 	mReg->setReg(no, data);
 
@@ -276,6 +292,11 @@ void Core::writeReg(u8 no, u16 data)
 	// CMT byte count。書き込みで、コマンドマクロが起動する 
 	case C6273_REG_CMTCNT:
 		mMemCtrl->onCmtKick();
+		break;
+
+	// Sprite control。書き込みで、スプライト描画が起動する 
+	case C6273_REG_SPCTL:
+		mSprite->kick();
 		break;
 
 	// status control reg
@@ -297,6 +318,7 @@ void Core::writeReg(u8 no, u16 data)
 			// 実際にこの待ち時間が生じる点に留意すること 
 			mCmdFifo->reset();
 			mCmdBus->reset();
+			mSprite->abort();
 			mMemCtrl->abortCmt();
 		}
 		break;
@@ -341,8 +363,11 @@ u16 Core::readReg(u8 no)
 		if (mPixelFifo->isBufferClearing()) {
 			busy |= C6273_MSTAT_BCBSY;
 		}
-		// D/Z/Tバッファにアクセス中。PEの仕事があるか、CMTの転送中 
-		if (!mPixelFifo->isEmpty() || mMemCtrl->isBusy()) {
+		if (mSprite->isBusy()) {
+			busy |= C6273_MSTAT_SBSY;
+		}
+		// D/Z/Tバッファにアクセス中。PEの仕事があるか、CMTの転送中、スプライトの動作中 
+		if (!mPixelFifo->isEmpty() || mMemCtrl->isBusy() || mSprite->isBusy()) {
 			busy |= C6273_MSTAT_MBSY;
 		}
 		return ((u16)(mReg->getReg(no) | busy));
@@ -466,6 +491,9 @@ void Core::OnFrameSync()
 	if ((DPCTL & C6273_DPCTL_ASWP) == 0) {
 		return;
 	}
+
+	// Auto swap modeのFrame syncで、スプライトの動作は中断される（マニュアル）
+	mSprite->abort();
 
 	// スワップとクリアはメモリコントローラの仕事。
 	// ビデオ出力の垂直のずらしは、EVBがVCEの表示開始ラスターと同じなら0。

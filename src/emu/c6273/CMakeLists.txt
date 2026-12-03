@@ -32,6 +32,8 @@ add_library(c62emu_c6273 STATIC
 	c6273_memctrl.cpp
 	c6273_texbuff.h
 	c6273_texbuff.cpp
+	c6273_spctrl.h
+	c6273_spctrl.cpp
 )
 
 target_include_directories(c62emu_c6273 PUBLIC
