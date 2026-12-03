@@ -41,6 +41,7 @@ public:
 
 	// ICmdBusDevice
 	virtual s32 onPacket(u16 data) override;
+	virtual bool isBlocked(u32 opcode, u32 option) override;
 
 	// ICmdDispatcher
 	virtual void putImage(u8 kind, u16 *data, u16 size) override;

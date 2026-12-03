@@ -71,6 +71,8 @@ CmdBus::CmdBus(
 
 	// その他 
 	mCurrentDev = nullptr;
+	mCurrentOpcode = 0;
+	mCurrentOption = 0;
 	mState = State::Idle;
 	mCycles = 0;
 	mTeDebt = 0;
@@ -216,6 +218,13 @@ void CmdBus::RunCommands()
 		// TEに入るとラスタライザまで止められないため、取り出す前に止める。
 		// 待っていた時間は戻らない（貯めない）
 		if (!mPixelFifo->hasSpace()) {
+			mCycles = 0;
+			return;
+		}
+
+		// 実行中のコマンドの次のワードを、デバイスが受け取れないあいだは取り出さない
+		// （frame control registerの書き込みとMCのBusy。Appendix A）。待った時間は貯めない 
+		if ((mState == State::Body) && mCurrentDev && mCurrentDev->isBlocked(mCurrentOpcode, mCurrentOption)) {
 			mCycles = 0;
 			return;
 		}
@@ -392,6 +401,8 @@ void CmdBus::HandleHeaderWord(u16 word)
 
 	// コマンドの送り先 
 	mCurrentDev = RouteDevice(opcode, option);
+	mCurrentOpcode = opcode;
+	mCurrentOption = option;
 
 	// フォーマットエラー 
    	if (!mCurrentDev || (length == 0)) {

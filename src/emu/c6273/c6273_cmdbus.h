@@ -74,6 +74,8 @@ private:
 	PixelFifo		*mPixelFifo;
 	CmdProcessor	*mCmdProcessor;
 	ICmdBusDevice	*mCurrentDev;
+	u32	mCurrentOpcode;
+	u32	mCurrentOption;
 	TE	*mTE;
 	PE	*mPE;
 };

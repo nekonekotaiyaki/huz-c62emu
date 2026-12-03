@@ -330,8 +330,18 @@ bool MemoryController::readTexel(u32 bank, u32 x, u32 y, u16 *data)
 void MemoryController::onFrameControl(u16 value)
 {
 	// SWPが1なら、切替え要求。実行するまで保持する。
-	// CAUTION: 実機はMCがビジーのときFrame control registerの書き込みを待たせる（Appendix A）が、未実装 
+	// 書き込みを待たせるのはPE側（isBlocked）。ここへ来る時点で、前の切替えは終わっている
 	mFrameControl = value;
+}
+//--------------------------------------------------------------------------------------------------
+// isFrameControlBusy
+// Desc		: MCのBusy信号。切替え要求（SWP）が、実行されるまで真 
+// Param	: なし 
+// Return	: 真ならビジー 
+//--------------------------------------------------------------------------------------------------
+bool MemoryController::isFrameControlBusy()
+{
+	return ((mFrameControl & C6273_PE_FC_SWP) != 0);
 }
 //--------------------------------------------------------------------------------------------------
 // private
@@ -369,9 +379,8 @@ void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 
 	// バッファクリア（BCM=01）、テクスチャからのコピー（BCM=10。CWT）の時間をPEから引く。
 	// Hidden clear（BCM=0、HCE=1）は、クリア動作の時間が0（Appendix B）。ここでは引かない。
-	// CAUTION: CWTの時間も、約6ms（1.10）なので、BCM=01と同じにする。
-	// CAUTION: DTTの時間は、マニュアルに記述がない。DTTはクリア動作の中で行われる（2.3.13）ので、
-	//			クリアと同じ約6msとする。クリアと重なるときも、1回分 
+	// CWTの時間は約6ms（1.10）で、BCM=01と同じ。
+	// DTTの時間は、マニュアルに記述がない。クリアと同じにする（仕様の決定）。クリアと重なるときも、1回分 
 	const u16 bcm = dpctl & C6273_DPCTL_BCM_MASK;
 	const bool dtt = ((dpctl & C6273_DPCTL_DTT) != 0) && (bcm != C6273_DPCTL_BCM2);
 	if (dtt) {
@@ -401,7 +410,8 @@ void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 //			  元の面がまだ描き終わっていないことがある（ラスタライザが警告する）。
 // CAUTION	: ISFTはCWTの指定で、DTTでは使わない。書き込みは、コピー元の画素(X, Y)をテクセル(X + XOFST, Y + YOFST)へ。
 //			  グループを越えたとき、WE=1なら折り返し、WE=0なら書かない（3.6.9.12）。
-//			  バンク数の外のバンクへは書かない。320x200モードも、バンクは256x256として扱う 
+//			  バンク数の外のバンクへは書かない。
+//			: 320x200モードも、バンクは256x256として扱う（仕様の決定） 
 //--------------------------------------------------------------------------------------------------
 void MemoryController::BeginDtt(u16 clearTexture, u16 cwtX, u16 cwtY, u16 peControl, u16 icMask)
 {

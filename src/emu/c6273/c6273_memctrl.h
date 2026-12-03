@@ -69,6 +69,7 @@ public:
 
 	// IPEBusReceiver
 	virtual void onFrameControl(u16 value) override;
+	virtual bool isFrameControlBusy() override;
 	virtual bool writeTexel(u32 bank, u32 x, u32 y, u16 data) override;
 	virtual bool readTexel(u32 bank, u32 x, u32 y, u16 *data) override;
 

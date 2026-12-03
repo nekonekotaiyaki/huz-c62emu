@@ -49,6 +49,7 @@ public:
 
 	// ICmdBusDevice
 	virtual s32 onPacket(u16 data) override;
+	virtual bool isBlocked(u32 opcode, u32 option) override { return (false); }
 
 	// ICmdDispatcher
 	virtual void pushStripV(u16 *cmd, u8 index) override;
