@@ -15,6 +15,10 @@ public:
 	ICmdBusDevice() { }
 	virtual ~ICmdBusDevice() { }
 	virtual s32 onPacket(u16 value) = 0;
+
+	// 実行中のコマンドの次のワードを、いま受け取れないか。
+	// 真の間、バスは次のワードをFIFOから取り出さずに待つ 
+	virtual bool isBlocked(u32 opcode, u32 option) = 0;
 };
 
 }	// c62emu
