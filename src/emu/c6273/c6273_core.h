@@ -15,6 +15,7 @@
 #include "c6273_cmdbus.h"
 #include "c6273_pixelfifo.h"
 #include "c6273_memctrl.h"
+#include "c6273_spctrl.h"
 #include "c6273_texbuff.h"
 
 namespace c62emu {
@@ -64,6 +65,7 @@ private:
 	CmdBus				*mCmdBus;
 	IAurRasterizer		*mRasterizer;
 	MemoryController	*mMemCtrl;
+	SpriteController	*mSprite;
 	TextureBuffer		*mTexBuff;
 
 	// ビデオタイミング 

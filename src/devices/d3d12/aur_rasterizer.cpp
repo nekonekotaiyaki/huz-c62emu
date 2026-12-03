@@ -349,6 +349,24 @@ u32 AurRasterizer::drawTriangle(
 	return (tri.pixels);
 }
 //--------------------------------------------------------------------------------------------------
+// drawSprites
+// Desc		: スプライトの描画。起動1回分 
+// Param	: スプライト、個数 
+//			: Fnc 4の行パラメータ、行数 
+//			: Sprite window clip 
+// Return	: なし 
+// CAUTION	: まだ描画しない（受け取るだけ）。GPUでの描画は、次のステップで入れる 
+//--------------------------------------------------------------------------------------------------
+void AurRasterizer::drawSprites(
+	const SPRITE *sprites, u32 count, const SPRITE_ROW *rows, u32 rowCount, const SPRITE_WINDOW &window)
+{
+	(void)sprites;
+	(void)count;
+	(void)rows;
+	(void)rowCount;
+	(void)window;
+}
+//--------------------------------------------------------------------------------------------------
 // fillBuffer
 // Desc		: Fill buffer。矩形をDisplay bufferとZ bufferへ、指定値で埋める 
 // Param	: left, top, right, bottom（論理座標）

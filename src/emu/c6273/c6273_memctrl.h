@@ -62,6 +62,11 @@ public:
 		mRasterizer->attachPE(pe);
 	}
 
+	// PE（スプライトコントローラが、PEのレジスタ値を読む）
+	inline IPEBus *peBus() {
+		return (mPE);
+	}
+
 
 	// ITextureSource
 	virtual const u16 *buffer(u32 bank) override;
