@@ -47,6 +47,7 @@ private:
 	IAurRasterizer		*mRasterizer;
 
 	bool	mBusy;
+	u32		mCdResult;	// 衝突判定の結果（フィールドiが bit4i+3:4i）。動作の終わりに、CD result registerへORする 
 	u32		mRemain;	// 動作の残り時間（クロック）
 	s32		mCycles;	// 使える時間（クロック）。動作中でなければ、貯めない 
 

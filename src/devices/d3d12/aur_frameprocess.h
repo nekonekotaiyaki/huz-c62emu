@@ -46,6 +46,9 @@
 #define	AUR_SPRITE_WORDS		(10)
 #define	AUR_SPRITE_DATA_MAX		(131072)
 
+// 衝突判定の結果のフィールド数（CD result register 0、1の4bit x 8）
+#define	AUR_CD_FIELDS			(8)
+
 // 物理バッファの画素数 
 #define	AUR_PIXELS				(AUR_BUFF_W * AUR_BUFF_H)
 
@@ -70,12 +73,20 @@ public:
 		PE_PROCESS_PUT = 4,				// Put image
 		PE_PROCESS_READ = 5,			// Read pixel
 		PE_PROCESS_CLEAR_TEXTURE = 6,	// テクスチャからのコピーでクリア（CWT）
-		PE_PROCESS_SPRITE = 7			// スプライト（Sprite Controller。起動1回分）
+		PE_PROCESS_SPRITE = 7		// スプライト（Sprite Controller。起動1回分）
+	};
+
+	// コンピュートの実行モード（CONTROL::mode。シェーダーのMODE_*と同じ）。
+	// プローブは、衝突判定の結果を、実際の描画より先に求めるための、試し描き。実際のバッファは変えない 
+	enum {
+		MODE_REAL = 0,				// 実際のバッファへ描く 
+		MODE_PROBE = 1,				// プローブ用のバッファへ描く 
+		MODE_COPY_TO_PROBE = 2		// 実際のバッファを、プローブ用のバッファへコピーする 
 	};
 
 	// スプライト1個のレコード（AUR_SPRITE_WORDSワード）。シェーダーの読み方と同じ並び 
-	//   [0] flags : bit0=左右反転、bit1=上下反転、bit2=PDD、bit3=Z比較、bit4=Z書き込み、
-	//               bit11:8=Flag set、bit19:16=Fnc
+	//   [0] flags : bit0=左右反転、bit1=上下反転、bit2=PDD、bit3=Z比較、bit4=Z書き込み、bit5=衝突判定(CDEN)、
+	//               bit11:8=Flag set、bit14:12=CDres.idx、bit19:16=Fnc、bit23:20=Flag check
 	//   [1] dispX（下位16bit、符号つき）| dispY<<16（符号つき）
 	//   [2] dispW | dispH<<16（1〜256）
 	//   [3] srcW | srcH<<16（1〜256）
@@ -91,7 +102,8 @@ public:
 		SPRITE_FLAG_VFLIP = (1 << 1),
 		SPRITE_FLAG_PDD = (1 << 2),
 		SPRITE_FLAG_ZCMP = (1 << 3),
-		SPRITE_FLAG_ZWEN = (1 << 4)
+		SPRITE_FLAG_ZWEN = (1 << 4),
+		SPRITE_FLAG_CDEN = (1 << 5)
 	};
 
 	// TEが作ったセットアップ済み三角形 
@@ -173,6 +185,13 @@ public:
 		u16 left, u16 top, u16 right, u16 bottom,
 		u16 peControl, u16 icMask, u16 dpctl, u16 clearZ);
 
+	// 衝突判定。いま最後に積んだスプライトの起動（PE_PROCESS）の結果を、GPUで求めて返す。
+	// 実際のバッファ（Frame Buffer、Z Buffer）は変えない。プローブ用のバッファへ、前回の続きから積んだ処理を適用して、
+	// その結果を使う（プローブ用のバッファは、フレームの最初のプローブのとき、実際のバッファからコピーする。clearQueue()で無効になる）。
+	// 結果は、CD result registerの並び（フィールドiが bit4i+3:4i）の32bit。待つ。
+	// 戻り値は、0=成功、-1=失敗 
+	s32 probeCollision(bool wide, u32 *result);
+
 	// テクスチャのスナップショットを追加する（バンクの256x256テクセル）。
 	// 戻り値は、スナップショットの番号。置き場が満杯なら-1 
 	s32 addTexture(const u16 *bank);
@@ -217,6 +236,8 @@ public:
 		mReadEntries.clear();
 		mTextureData.clear();
 		mSpriteData.clear();
+		mProbeValid = false;
+		mProbeDone = 0;
 	}
 
 	inline u32 readEntryCount() {
@@ -268,6 +289,15 @@ public:
 	inline ComputeBuffer *imageBuff() {
 		return (mImageBuff);
 	}
+	inline ComputeBuffer *probeBuff(s32 index) {
+		return (mProbeBuff[index]);
+	}
+	inline ComputeBuffer *probeZBuff() {
+		return (mProbeZ);
+	}
+	inline ComputeBuffer *cdBuff() {
+		return (mCdBuff);
+	}
 	inline ComputeBuffer *spriteBuff() {
 		return (mSpriteBuff);
 	}
@@ -286,6 +316,7 @@ public:
 
 private:
 	s32 InitBuffers(ID3D12Device *dev);
+	s32 ApplyProcesses(u32 first, u32 count, bool wide, u32 mode, u32 cdTarget);
 
 	// 描画コンピュート本体 
 	class Processor : public VideoTransfer {
@@ -300,12 +331,16 @@ private:
 		AurFrameProcess	*mOwner;
 	};
 
-	// 定数バッファ 
+	// 定数バッファ。シェーダー（AurFrameProcess.csh）のControlと同じ並び 
+	//   mode: MODE_REAL / MODE_PROBE / MODE_COPY_TO_PROBE 
+	//   cdTarget: 衝突判定の結果を集めるPE_PROCESSの番号+1。0=集めない 
 	struct CONTROL {
 		u32	first;
 		u32 count;
 		u32	wide;
-		u32	padding;
+		u32	mode;
+		u32	cdTarget;
+		u32	padding[3];
 	};
 	GraphicsContext	*mGfxContext;
 	Processor		*mCompute;
@@ -319,6 +354,11 @@ private:
 	ComputeBuffer	*mZBuff;			// Z Buffer
 	ComputeBuffer	*mReadBuff;			// Read pixelのエントリ（2 x u32/件）
 	ComputeBuffer	*mSpriteBuff;		// スプライトのレコードと行パラメータ（u32/ワード）
+	ComputeBuffer	*mProbeBuff[2];	// 衝突判定のプローブ用（Frame Buffer 0/1のコピー）
+	ComputeBuffer	*mProbeZ;			// プローブ用（Z Bufferのコピー）
+	ComputeBuffer	*mCdBuff;			// 衝突判定の結果（u32 x AUR_CD_FIELDS）
+	bool			mProbeValid;		// プローブ用のバッファが、このフレームの実際のバッファのコピーになっている 
+	u32				mProbeDone;		// プローブ用のバッファに適用済みのPE_PROCESSの数 
 	ID3D12Resource	*mReadback[2];		// Read pixelの結果の読み戻し先（READBACKヒープ。エントリと同じ並び）
 	u32				mCopyBytes;			// dispatch()の最後にコピーするバイト数。0=コピーなし 
 	u32				mCopyDest;			// そのコピーの先の面 

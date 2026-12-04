@@ -716,6 +716,11 @@ void Core::TestInit()
 //   (80,40) Fnc 3 回転30度（32x32の表示）。パターンの外は透明 
 //   (130,8) Fnc 4 波（行ごとにXOffがずれる）
 //   (180,60) Fnc 1。Sprite windowの右端（188）で切れて、右半分が消える 
+//   (160,8) Fnc 1。Flag set=0100（衝突判定面のbit14）。CDenなし 
+//   (168,8) Fnc 1。CDen、CDres.idx=2、Flag check=0100。上のスプライトと重なる。
+//            3D（0xd000を書く）の上は、bit14が立つので、判定が全面で当たる。3Dのない上の端に置いた。
+//            結果は、CD result register 0のCDRST2（bit11:8）が0100になる（0x0400）。
+//            次の起動の前に、前の結果を、printfで出す（最初の5回）
 //   Sprite windowは(4,4)〜(188,100)。(8,8)の左上は、窓の内側 
 void Core::TestSpriteInit()
 {
@@ -793,6 +798,20 @@ void Core::TestSpriteInit()
 	sct[n][4] = (u16)(15 | (15 << 8));
 	n++;
 
+	// 衝突判定。先に描くスプライトが、衝突判定面のbit14に書き、後のスプライトが、重なりを判定する 
+	sct[n][0] = (u16)((1 << 13) | TEX);
+	sct[n][1] = (u16)(FLAGS | (0x4 << 4));
+	sct[n][2] = 160;
+	sct[n][3] = 8;
+	sct[n][4] = (u16)(15 | (15 << 8));
+	n++;
+	sct[n][0] = (u16)((1 << 13) | TEX);
+	sct[n][1] = (u16)(0x8000 | (2 << 8) | FLAGS | 0x4);	// CDen、CDres.idx=2、Flag check=0100 
+	sct[n][2] = 168;
+	sct[n][3] = 8;
+	sct[n][4] = (u16)(15 | (15 << 8));
+	n++;
+
 	for (u32 i = 0; i < SCT_COUNT; i++) {
 		PlaceMacro(TEST_SPRITE_BANK, i * 32, sct[i], 16);
 	}
@@ -805,6 +824,16 @@ void Core::TestSpriteInit()
 }
 void Core::TestSprite()
 {
+	// 前の起動の衝突判定の結果を、出してからクリアする 
+	static u32 sCdLog = 0;
+	if (sCdLog < 5) {
+		printf("TestSprite: CD result = %04x %04x\n",
+			mReg->getReg(C6273_REG_CDRS0), mReg->getReg(C6273_REG_CDRS1));
+		sCdLog++;
+	}
+	writeReg(C6273_REG_CDRS0, 0);
+	writeReg(C6273_REG_CDRS1, 0);
+
 	// Sprite window clip 
 	writeReg(C6273_REG_SPCLIPL, 4);
 	writeReg(C6273_REG_SPCLIPT, 4);

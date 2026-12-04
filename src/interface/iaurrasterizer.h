@@ -124,7 +124,10 @@ public:
 
 	// スプライトの描画。起動1回分（SCTの並び順）。積んだ順に、フレームの最後にGPUで実行する。
 	// スプライトの描画は、PEを通らず、メモリコントローラへ直接行われる動作である。
-	virtual void drawSprites(
+	// 戻り値は、衝突判定の結果。CD result registerの並びの32bit（フィールドiが bit4i+3:4i。
+	// フィールド0〜3がregister 0、4〜7がregister 1）。CDenのスプライトがなければ0。
+	// 結果を求めるために、GPUの完了を待つ 
+	virtual u32 drawSprites(
 		const SPRITE *sprites, u32 count, const SPRITE_ROW *rows, u32 rowCount,
 		const SPRITE_WINDOW &window) = 0;
 

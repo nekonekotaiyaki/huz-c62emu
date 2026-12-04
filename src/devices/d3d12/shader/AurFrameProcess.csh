@@ -92,6 +92,10 @@ struct PE_PROCESS {
 #define	PE_PROCESS_READ				(5)
 #define	PE_PROCESS_CLEAR_TEXTURE	(6)
 #define	PE_PROCESS_SPRITE			(7)
+// Control::Mode（C++のAurFrameProcess::MODE_*と同じ）
+#define	MODE_REAL					(0)
+#define	MODE_PROBE					(1)
+#define	MODE_COPY_TO_PROBE			(2)
 
 // スプライトのレコード（C++のAurFrameProcess::SPRITE_*と同じ）
 #define	SPRITE_WORDS				(10)
@@ -100,6 +104,7 @@ struct PE_PROCESS {
 #define	SPRITE_FLAG_PDD				(1 << 2)
 #define	SPRITE_FLAG_ZCMP			(1 << 3)
 #define	SPRITE_FLAG_ZWEN			(1 << 4)
+#define	SPRITE_FLAG_CDEN			(1 << 5)
 
 // Display bufferのPVLD（Pixel valid flag）。bit13:12
 // CAUTION: PVLDの2bitが何に対応するかは、マニュアルに記述がない。
@@ -155,11 +160,17 @@ RWBuffer<uint> Buff0	: register(u0);	// Frame Buffer 0。256x256
 RWBuffer<uint> Buff1	: register(u1);	// Frame Buffer 1。256x256
 RWBuffer<uint> ReadBuff : register(u3);	// Read pixelのエントリ。2ワード/件（[0]=物理画素の位置、[1]=結果 D | Z<<16）
 RWBuffer<uint> ZBuff	: register(u2);	// Z Buffer。256x256、16bit（単一バッファ。0x0000が最遠）
+RWBuffer<uint> PBuff0	: register(u4);	// プローブ用のFrame Buffer 0（衝突判定の試し描き。MODE_PROBE、MODE_COPY_TO_PROBEのとき使う）
+RWBuffer<uint> PBuff1	: register(u5);	// プローブ用のFrame Buffer 1 
+RWBuffer<uint> PZBuff	: register(u6);	// プローブ用のZ Buffer 
+RWBuffer<uint> CdResult	: register(u7);	// 衝突判定の結果。8フィールド（CD result register 0、1の4bit x 8）。InterlockedOrで集める 
 
 cbuffer Control : register(b0) {
 	uint	First;		// 適用する処理の先頭 
 	uint	Count;		// 適用する処理の数 
 	uint	Wide;		// 1=320x200モード（PE controlのWDM）
+	uint	Mode;		// MODE_REAL / MODE_PROBE / MODE_COPY_TO_PROBE 
+	uint	CdTarget;	// 衝突判定の結果を集めるPE_PROCESSの番号+1。0=集めない 
 };
 
 // 辺の関数。点(x,y)が辺a->bのどちら側か 
@@ -519,8 +530,12 @@ int Hi16(uint w)
 // 書き込み：Display bufferの下位12bit=色（PDDのときは書かない）、上位4bit=Flag setをORする。
 //          Z bufferはZWENのとき書く（PDDでも書く）。PVLDは、Flag setで立てる（自動では立てない）。
 // CAUTION: PE mask / PE target（WBEN）は、スプライトには効かせない（PEを通らない）。メッシュも効かない。
-//          Z比較は、PEと同じ Zd <= Zs。Hidden clearのとき、PVLD[1]=0の画素のZdはclear Z 
-void SpriteDraw(PE_PROCESS e, uint o, int2 p, inout uint dcol, inout uint zbuf)
+//          Z比較は、PEと同じ Zd <= Zs。Hidden clearのとき、PVLD[1]=0の画素のZdはclear Z// 衝突判定（CDEN=1で、collectが真のとき）：描く画素（透明でなく、Z比較を通った）ごとに、描き込む前の
+//   Display bufferのbit15:12と、Flag checkのANDを、CDres.idxのフィールドへORする。
+//   自分のFlag setの書き込みの前の値を使う。
+// CAUTION: Z比較に落ちた画素は、判定しない（マニュアルに記述がない）。
+//          Fnc 1のZ値はclear Zなので、Z比較をしない（Zcmp=0）のが普通 
+void SpriteDraw(PE_PROCESS e, uint o, int2 p, bool collect, inout uint dcol, inout uint zbuf)
 {
 	uint flags = Sprites[o];
 	int dispX = Lo16(Sprites[o + 1]);
@@ -586,6 +601,12 @@ void SpriteDraw(PE_PROCESS e, uint o, int2 p, inout uint dcol, inout uint zbuf)
 			return;
 		}
 	}
+	if (collect && ((flags & SPRITE_FLAG_CDEN) != 0)) {
+		uint hit = ((dcol >> 12) & 0xf) & ((flags >> 20) & 0xf);
+		if (hit != 0) {
+			InterlockedOr(CdResult[(flags >> 12) & 7], hit);
+		}
+	}
 	if ((flags & SPRITE_FLAG_PDD) == 0) {
 		dcol = (dcol & ~0x0fffu) | (texel & 0xfff);
 	}
@@ -622,10 +643,14 @@ void main(
 		valid = false;
 	}
 
+	// MODE_PROBEは、プローブ用のバッファを読み書きする。MODE_COPY_TO_PROBEは、実際のバッファを読んで、
+	// プローブ用のバッファへ書く（コピー）。MODE_REALは、実際のバッファを読み書きする 
+	bool fromProbe = (Mode == MODE_PROBE);
+	bool toProbe = (Mode == MODE_PROBE) || (Mode == MODE_COPY_TO_PROBE);
 	uint color[2];
-	color[0] = Buff0[pos];
-	color[1] = Buff1[pos];
-	uint zbuf = ZBuff[pos];
+	color[0] = fromProbe ? PBuff0[pos] : Buff0[pos];
+	color[1] = fromProbe ? PBuff1[pos] : Buff1[pos];
+	uint zbuf = fromProbe ? PZBuff[pos] : ZBuff[pos];
 
 	for (uint i = First; i < First + Count; i++) {
 		PE_PROCESS e = Processes[i];
@@ -728,7 +753,7 @@ void main(
 			if (valid && (p.x >= (int)e.left) && (p.x <= (int)e.right) && (p.y >= (int)e.top) && (p.y <= (int)e.bottom)) {
 				uint dc = color[t];
 				for (uint si = 0; si < e.imageCount; si++) {
-					SpriteDraw(e, e.imageOffset + si * SPRITE_WORDS, p, dc, zbuf);
+					SpriteDraw(e, e.imageOffset + si * SPRITE_WORDS, p, (CdTarget == (i + 1)), dc, zbuf);
 				}
 				color[t] = dc;
 			}
@@ -846,8 +871,15 @@ void main(
 			}
 		}
 	}
-	Buff0[pos] = color[0];
-	Buff1[pos] = color[1];
-	ZBuff[pos] = zbuf;
+	if (toProbe) {
+		PBuff0[pos] = color[0];
+		PBuff1[pos] = color[1];
+		PZBuff[pos] = zbuf;
+	}
+	else {
+		Buff0[pos] = color[0];
+		Buff1[pos] = color[1];
+		ZBuff[pos] = zbuf;
+	}
 }
 
