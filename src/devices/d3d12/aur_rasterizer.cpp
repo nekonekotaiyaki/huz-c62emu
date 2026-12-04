@@ -350,21 +350,74 @@ u32 AurRasterizer::drawTriangle(
 }
 //--------------------------------------------------------------------------------------------------
 // drawSprites
-// Desc		: スプライトの描画。起動1回分 
+// Desc		: スプライトの描画。起動1回分を、PE_PROCESSとして1つ積む。描き込み先は、いまのback。
+//			: パターンは、積む時点（キックした時点）のバンクの内容を使う 
 // Param	: スプライト、個数 
 //			: Fnc 4の行パラメータ、行数 
 //			: Sprite window clip 
 // Return	: なし 
-// CAUTION	: まだ描画しない（受け取るだけ）。GPUでの描画は、次のステップで入れる 
 //--------------------------------------------------------------------------------------------------
 void AurRasterizer::drawSprites(
 	const SPRITE *sprites, u32 count, const SPRITE_ROW *rows, u32 rowCount, const SPRITE_WINDOW &window)
 {
-	(void)sprites;
-	(void)count;
-	(void)rows;
-	(void)rowCount;
-	(void)window;
+	// CAUTION	: PE mask / PE target（WBEN）とメッシュは効かない（スプライトはPEを通らない）。
+	//			: MCがBusy（SWPの待ち、クリア中）のときにキックされても、実機のように待たず、
+	//			: キックした時点のbackへ積む（ソフトは、PE syncのあとにキックする）。
+	//			: 積んだスプライトの描画は、abort（SRST、フレーム同期）では取り消せない 
+
+
+	if (count == 0) {
+		return;
+	}
+	std::vector<u32> records;
+	records.reserve((size_t)count * AUR_SPRITE_WORDS);
+	for (u32 i = 0; i < count; i++) {
+		const SPRITE &s = sprites[i];
+
+		// パターンのバンク。バンクが実機のサイズの外（全テクセルが透明）なら、描くものがない 
+		const u32 slot = TextureSlot(s.bank & 0x1f);
+		if (slot == AUR_TEXTURE_FULL) {
+			mDropped++;
+			continue;
+		}
+		if (slot == AUR_TEXTURE_MISSING) {
+			continue;
+		}
+		u32 flags = (u32)(s.fnc & 0xf) << 16;
+		flags |= s.hFlip ? AurFrameProcess::SPRITE_FLAG_HFLIP : 0;
+		flags |= s.vFlip ? AurFrameProcess::SPRITE_FLAG_VFLIP : 0;
+		flags |= s.pdd ? AurFrameProcess::SPRITE_FLAG_PDD : 0;
+		flags |= s.zcmp ? AurFrameProcess::SPRITE_FLAG_ZCMP : 0;
+		flags |= s.zwen ? AurFrameProcess::SPRITE_FLAG_ZWEN : 0;
+		flags |= (u32)(s.flagSet & 0xf) << 8;
+		records.push_back(flags);
+		records.push_back((u32)(u16)s.dispX | ((u32)(u16)s.dispY << 16));
+		records.push_back((u32)s.dispW | ((u32)s.dispH << 16));
+		records.push_back((u32)s.srcW | ((u32)s.srcH << 16));
+		records.push_back((u32)s.srcX | ((u32)s.srcY << 16));
+		records.push_back((u32)s.z);
+		records.push_back((u32)(u16)s.xOff | ((u32)(u16)s.yOff << 16));
+		records.push_back((u32)(u16)s.xScan | ((u32)(u16)s.yScan << 16));
+		records.push_back(s.rowTop);
+		records.push_back(slot);
+	}
+	if (records.empty()) {
+		return;
+	}
+	std::vector<u32> rowWords;
+	rowWords.reserve((size_t)rowCount * 2);
+	for (u32 i = 0; i < rowCount; i++) {
+		rowWords.push_back((u32)(u16)rows[i].xOff | ((u32)(u16)rows[i].yOff << 16));
+		rowWords.push_back((u32)(u16)rows[i].xScan | ((u32)(u16)rows[i].yScan << 16));
+	}
+	const bool result = mFrame->pushSprites(
+		records.data(), (u32)(records.size() / AUR_SPRITE_WORDS),
+		rowWords.data(), rowCount,
+		window.left, window.top, window.right, window.bottom,
+		mPE->control(), mPE->icMask(), mFrameReg.dpctl, mPE->clearZ());
+	if (!result) {
+		mDropped++;
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // fillBuffer

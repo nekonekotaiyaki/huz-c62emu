@@ -26,6 +26,7 @@ AurFrameProcess::AurFrameProcess(GraphicsContext *gfxContext)
 	mProcessBuff = nullptr;
 	mImageBuff = nullptr;
 	mTextureBuff = nullptr;
+	mSpriteBuff = nullptr;
 	mReadBuff = nullptr;
 	mPixStart = nullptr;
 	mPixList = nullptr;
@@ -106,6 +107,10 @@ s32 AurFrameProcess::shutdown()
 	if (mImageBuff) {
 		delete mImageBuff;
 		mImageBuff = nullptr;
+	}
+	if (mSpriteBuff) {
+		delete mSpriteBuff;
+		mSpriteBuff = nullptr;
 	}
 	for (s32 i = 0; i < 2; i++) {
 		if (mReadback[i]) {
@@ -279,6 +284,66 @@ bool AurFrameProcess::pushPutImage(
 	process.imageMode = withZ ? 1 : 0;
 	for (u32 i = 0; i < words; i++) {
 		mImageData.push_back(data[i]);
+	}
+	mQueue.push_back(process);
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// pushSprites
+// Desc		: スプライトの起動1回分を積む。描き込み先は、いまのbackになる。
+//			: SpriteDataバッファには、レコードを並べ、そのあとに行パラメータを置く 
+// Param	: レコード（AUR_SPRITE_WORDSワード x 個数。[8]は行番号）
+//			: 個数 
+//			: Fnc 4の行パラメータ（2ワード/行）、行数 
+//			: Sprite window clip（論理座標。両端を含む）left, top, right, bottom 
+//			: PE control register（C12M）
+//			: PE I-C mask register
+//			: Display control register（HCE）
+//			: PE clear Z value register（Hidden clear中のZ比較）
+// Return	: 真=積んだ 
+//			: 偽=キューかスプライトのバッファが満杯で捨てた 
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::pushSprites(
+	const u32 *records, u32 count, const u32 *rows, u32 rowCount,
+	u16 left, u16 top, u16 right, u16 bottom,
+	u16 peControl, u16 icMask, u16 dpctl, u16 clearZ)
+{
+	if (count == 0) {
+		return (true);
+	}
+	if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
+		return (false);
+	}
+	const u32 recWords = count * AUR_SPRITE_WORDS;
+	const u32 total = recWords + rowCount * 2;
+	if ((mSpriteData.size() + total) > AUR_SPRITE_DATA_MAX) {
+		return (false);
+	}
+	const u32 start = (u32)mSpriteData.size();
+	PE_PROCESS process = {};
+	process.kind = PE_PROCESS_SPRITE;
+	process.buffer = mFrameBack;
+	process.peControl = peControl;
+	process.dpctl = dpctl;
+	process.icMask = icMask;
+	process.clearZ = clearZ;
+	process.left = left;
+	process.top = top;
+	process.right = right;
+	process.bottom = bottom;
+	process.imageOffset = start;
+	process.imageCount = count;
+	for (u32 i = 0; i < recWords; i++) {
+		mSpriteData.push_back(records[i]);
+	}
+
+	// 行パラメータは、レコードのあとに置く。レコードの[8]を、バッファ内の位置に直す 
+	const u32 rowBase = start + recWords;
+	for (u32 i = 0; i < count; i++) {
+		mSpriteData[start + i * AUR_SPRITE_WORDS + 8] = rowBase + records[i * AUR_SPRITE_WORDS + 8] * 2;
+	}
+	for (u32 i = 0; i < rowCount * 2; i++) {
+		mSpriteData.push_back(rows[i]);
 	}
 	mQueue.push_back(process);
 	return (true);
@@ -605,6 +670,15 @@ s32 AurFrameProcess::upload()
 		}
 	}
 
+	if (!mSpriteData.empty()) {
+		result = mSpriteBuff->write(
+			mGfxContext->transfer(), mSpriteData.data(), (u32)mSpriteData.size() * sizeof(u32));
+		if (result < 0) {
+			C62EMU_LOG_ERROR("devices", "AurFrameProcess::upload(): failed to transfer sprite data.");
+			return (-1);
+		}
+	}
+
 	if (!mTextureData.empty()) {
 		result = mTextureBuff->write(
 			mGfxContext->transfer(), mTextureData.data(), (u32)mTextureData.size() * sizeof(u32));
@@ -767,6 +841,19 @@ s32 AurFrameProcess::InitBuffers(ID3D12Device *dev)
 		return (-1);
 	}
 
+	// スプライトのレコードと行パラメータ。StructuredBuffer<uint>（t5）
+	mSpriteBuff = new ComputeBuffer(d);
+	result = mSpriteBuff->init(
+		dev,
+		DXGI_FORMAT_UNKNOWN,
+		ComputeBuffer::VIEW_TYPE_STRUCTURED_SRV,
+		AUR_SPRITE_DATA_MAX,
+		sizeof(u32),
+		D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+	if (result < 0) {
+		return (-1);
+	}
+
 	// 画素ごとのエントリの表。StructuredBuffer<uint>（t3、t4）
 	mPixStart = new ComputeBuffer(d);
 	result = mPixStart->init(
@@ -884,6 +971,7 @@ void AurFrameProcess::Processor::BuildTables(RootSignature *rootSig)
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2, 1, 0);	// t2 テクスチャのスナップショット 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 1, 0);	// t3 画素ごとのエントリの先頭 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 4, 1, 0);	// t4 画素ごとのエントリ番号 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 5, 1, 0);	// t5 スプライトのレコードと行パラメータ 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0, 1, 0);	// u0 Frame Buffer 0
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0);	// u1 Frame Buffer 1
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 1, 0);	// u2 Z Buffer 
@@ -903,10 +991,11 @@ void AurFrameProcess::Processor::BindResources(ID3D12GraphicsCommandList *list)
 	list->SetComputeRootDescriptorTable(3, mOwner->textureBuff()->handleGpu());
 	list->SetComputeRootDescriptorTable(4, mOwner->pixStartBuff()->handleGpu());
 	list->SetComputeRootDescriptorTable(5, mOwner->pixListBuff()->handleGpu());
-	list->SetComputeRootDescriptorTable(6, mOwner->buff(0)->handleGpu());
-	list->SetComputeRootDescriptorTable(7, mOwner->buff(1)->handleGpu());
-	list->SetComputeRootDescriptorTable(8, mOwner->zbuff()->handleGpu());
-	list->SetComputeRootDescriptorTable(9, mOwner->readBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(6, mOwner->spriteBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(7, mOwner->buff(0)->handleGpu());
+	list->SetComputeRootDescriptorTable(8, mOwner->buff(1)->handleGpu());
+	list->SetComputeRootDescriptorTable(9, mOwner->zbuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(10, mOwner->readBuff()->handleGpu());
 }
 //--------------------------------------------------------------------------------------------------
 // BarrierResources

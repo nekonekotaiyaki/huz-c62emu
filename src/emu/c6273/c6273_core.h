@@ -86,6 +86,10 @@ private:
 	u32 mTestMacroWords;
 	void TestInit();
 	void TestDraw();
+	void TestSpriteInit();
+	void TestSprite();
+	static const u32 TEST_SPRITE_COUNT = 8;	// テスト用SCTの数 
+	static const u16 TEST_SPRITE_BANK = 3;	// SCTとパラメータテーブルを置くバンク 
 #endif
 	
 };
