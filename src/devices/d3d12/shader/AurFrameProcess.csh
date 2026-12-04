@@ -46,15 +46,18 @@ struct TRIANGLE {
 //   kind=2 PVLD（ピクセルバリッドフラグ）を全画素「未描画」にする（Hidden clear）
 //   kind=3 Fill buffer。maskはPE mask register、peTargetはPE target register、
 //			left/top/right/bottomは矩形（論理座標）、clearColorがDisplay bufferの値、clearZがZ bufferの値
+//   kind=4 Put image。peTargetはPE target register、矩形、imageOffset/imageCountはイメージ（t1）の範囲（ワード）、
+//          imageModeは0=[d]の並び（Zはclear Zの欄のdefault Z）、1=[d,z]の並び
+//          textureは、テクスチャのスナップショットの番号（Textures）。TEXTURE_NONEはテクスチャなし、
+//          TEXTURE_MISSINGはバンクが実機のサイズの外（全テクセルが透明）
 //   kind=5 Read pixel。imageOffset/imageCountは、受け持つエントリの範囲（u3の件数）
 //   kind=6 テクスチャからのコピーでクリア（CWT。BCM=10）。maskはPE clear mask register、clearColor、clearZは
 //          kind=1と同じ。peControl、icMaskは積んだ時点の値。imageOffset=PE CWT X offset register、
 //          imageCount=PE CWT Y offset register、imageMode=PE clear texture select register。
 //          cwtSlotは、バンクグループの各バンクのスナップショットの番号（左上から右へ、下へ）
-//   kind=4 Put image。peTargetはPE target register、矩形、imageOffset/imageCountはイメージ（t1）の範囲（ワード）、
-//          imageModeは0=[d]の並び（Zはclear Zの欄のdefault Z）、1=[d,z]の並び
-//          textureは、テクスチャのスナップショットの番号（Textures）。TEXTURE_NONEはテクスチャなし、
-//          TEXTURE_MISSINGはバンクが実機のサイズの外（全テクセルが透明）
+//   kind=7 スプライト（Sprite Controllerの起動1回分）。imageOffset/imageCountは、Sprites（t5）内のレコードの
+//          先頭（ワード）と個数。left/top/right/bottomはSprite window clip（論理座標。両端を含む）。
+//          peControl（C12M）、icMask、dpctl（HCE）、clearZ（Hidden clear中のZ比較）は積んだ時点の値 
 //   bufferは描き込み先のバッファ（0/1）
 struct PE_PROCESS {
 	uint		kind;
@@ -88,56 +91,66 @@ struct PE_PROCESS {
 #define	PE_PROCESS_PUT				(4)
 #define	PE_PROCESS_READ				(5)
 #define	PE_PROCESS_CLEAR_TEXTURE	(6)
+#define	PE_PROCESS_SPRITE			(7)
+
+// スプライトのレコード（C++のAurFrameProcess::SPRITE_*と同じ）
+#define	SPRITE_WORDS				(10)
+#define	SPRITE_FLAG_HFLIP			(1 << 0)
+#define	SPRITE_FLAG_VFLIP			(1 << 1)
+#define	SPRITE_FLAG_PDD				(1 << 2)
+#define	SPRITE_FLAG_ZCMP			(1 << 3)
+#define	SPRITE_FLAG_ZWEN			(1 << 4)
 
 // Display bufferのPVLD（Pixel valid flag）。bit13:12
 // CAUTION: PVLDの2bitが何に対応するかは、マニュアルに記述がない。
 //			ここでは、DisplayとZで別々のフラグとし、PE target registerのWBEN[1..0]と同じ並びで、
 //			PVLD[1]=Z bufferの有効、PVLD[0]=Display bufferの有効とする。
 //			フラグは、それぞれの書き込み（WBEN）で立つ
-#define	PVLD_D				(1 << 12)	// PVLD[0]。Display bufferの画素が描かれた
-#define	PVLD_Z				(1 << 13)	// PVLD[1]。Z bufferの値が書かれた
-#define	PVLD_MASK			(PVLD_D | PVLD_Z)
+#define	PVLD_D						(1 << 12)	// PVLD[0]。Display bufferの画素が描かれた
+#define	PVLD_Z						(1 << 13)	// PVLD[1]。Z bufferの値が書かれた
+#define	PVLD_MASK					(PVLD_D | PVLD_Z)
 
-// PE target registerのWBEN（Write Buffer Enable）
-#define	PE_TARGET_WBEN_D	(1 << 1)	// WBEN[0]。Display bufferへの書き込み許可
-#define	PE_TARGET_RBSEL_Z	(1 << 0)	// RBSEL。Z bufferを読む
-#define	PE_TARGET_WBEN_Z	(1 << 2)	// WBEN[1]。Z bufferへの書き込み許可
+// PE target registerのWBEN			（Write Buffer Enable）
+#define	PE_TARGET_WBEN_D			(1 << 1)	// WBEN[0]。Display bufferへの書き込み許可
+#define	PE_TARGET_RBSEL_Z			(1 << 0)	// RBSEL。Z bufferを読む
+#define	PE_TARGET_WBEN_Z			(1 << 2)	// WBEN[1]。Z bufferへの書き込み許可
 
-// Display control registerのHCE（Hidden Clear Enable）
-#define	DPCTL_HCE			(1 << 7)
+// Display control registerのHCE	（Hidden Clear Enable）
+#define	DPCTL_HCE					(1 << 7)
 
 // ライトなしの印（C62EMU_AUR_LIGHT_NONE）
-#define LIGHT_NONE			(0x8000)
+#define LIGHT_NONE					(0x8000)
 
 // TE control registerのICM、MSH
-#define	TE_CONTROL_ICM		(1 << 0)	// I-Cカラーモード
-#define	TE_CONTROL_MSH		(1 << 8)	// メッシュ禁止
+#define	TE_CONTROL_ICM				(1 << 0)	// I-Cカラーモード
+#define	TE_CONTROL_MSH				(1 << 8)	// メッシュ禁止
 
 // テクスチャのスナップショット（1枚 = 256x256テクセル、2テクセル/ワード。C++のAUR_TEXTURE_*と同じ）
-#define	TEXTURE_WORDS		(256 * 256 / 2)
-#define	TEXTURE_NONE		(0xfffffffe)
-#define	TEXTURE_MISSING		(0xffffffff)
+#define	TEXTURE_WORDS				(256 * 256 / 2)
+#define	TEXTURE_NONE				(0xfffffffe)
+#define	TEXTURE_MISSING				(0xffffffff)
 
 // PE control registerのFLSHC、FLSHI、ZCAT
-#define	PE_CONTROL_FLSHC	(1 << 0)	// フラッシュ（C）
-#define	PE_CONTROL_FLSHI	(1 << 1)	// フラッシュ（I）
-#define	PE_CONTROL_RFOG		(1 << 2)	// 逆フォグ
-#define	PE_CONTROL_FOG		(1 << 3)	// フォグモード
-#define	PE_CONTROL_TLM		(1 << 4)	// テクスチャのライトモード
-#define	PE_CONTROL_TLEN		(1 << 5)	// テクスチャのライト有効
-#define	PE_CONTROL_DZD		(1 << 6)	// ディザ禁止
-#define	PE_CONTROL_ZCAT		(1 << 9)	// Z比較を常に真にする
-#define	PE_CONTROL_C12M		(1 << 10)	// 12bitカラーモード（インデックスカラー）
-#define	PE_CONTROL_SDW		(1 << 12)	// シャドウモード
-#define	PE_CONTROL_RSDW		(1 << 13)	// シャドウの方向（1=明るく、0=暗く）
-#define	PE_CONTROL_FWOZ		(1 << 14)	// Zなしフォグ
-#define	PE_CONTROL_SSFT		(1 << 15)	// シャドウのシフト量（0=1bit、1=2bit）
+#define	PE_CONTROL_FLSHC			(1 << 0)	// フラッシュ（C）
+#define	PE_CONTROL_FLSHI			(1 << 1)	// フラッシュ（I）
+#define	PE_CONTROL_RFOG				(1 << 2)	// 逆フォグ
+#define	PE_CONTROL_FOG				(1 << 3)	// フォグモード
+#define	PE_CONTROL_TLM				(1 << 4)	// テクスチャのライトモード
+#define	PE_CONTROL_TLEN				(1 << 5)	// テクスチャのライト有効
+#define	PE_CONTROL_DZD				(1 << 6)	// ディザ禁止
+#define	PE_CONTROL_ZCAT				(1 << 9)	// Z比較を常に真にする
+#define	PE_CONTROL_C12M				(1 << 10)	// 12bitカラーモード（インデックスカラー）
+#define	PE_CONTROL_SDW				(1 << 12)	// シャドウモード
+#define	PE_CONTROL_RSDW				(1 << 13)	// シャドウの方向（1=明るく、0=暗く）
+#define	PE_CONTROL_FWOZ				(1 << 14)	// Zなしフォグ
+#define	PE_CONTROL_SSFT				(1 << 15)	// シャドウのシフト量（0=1bit、1=2bit）
 
 StructuredBuffer<PE_PROCESS>	Processes	: register(t0);	// PE処理用パラメータ 
 StructuredBuffer<uint>	Image 				: register(t1);	// Put imageのとめたエントリ番号（エントリ順）
 StructuredBuffer<uint> Textures				: register(t2);	// テクスチャのイメージ（ワード）
 StructuredBuffer<uint> PixStart				: register(t3);	// 画素ごとのエントリの先頭（AUR_PIXELS+1個）。ReadListの範囲
 StructuredBuffer<uint> PixList 				: register(t4);	// 画素ごとにまスナップショット（TEXTURE_WORDSワード/枚）
+StructuredBuffer<uint> Sprites				: register(t5);	// スプライトのレコードと、Fnc 4の行パラメータ 
 RWBuffer<uint> Buff0	: register(u0);	// Frame Buffer 0。256x256
 RWBuffer<uint> Buff1	: register(u1);	// Frame Buffer 1。256x256
 RWBuffer<uint> ReadBuff : register(u3);	// Read pixelのエントリ。2ワード/件（[0]=物理画素の位置、[1]=結果 D | Z<<16）
@@ -486,6 +499,102 @@ bool OnSegment(TRIANGLE tri, int2 p)
 	return (q.x == (int)floor(x + 0.5));
 }
 
+// 符号つき16bitの取り出し（下位、上位）
+int Lo16(uint w)
+{
+	return ((int)(w << 16) >> 16);
+}
+int Hi16(uint w)
+{
+	return ((int)w >> 16);
+}
+
+// スプライト1個の描画（1画素分）。pは論理座標。dcolはDisplay buffer、zbufはZ bufferの画素。
+// スキャンは、パターン上の位置 (srcPos + Off + 0.5) から、1画素ごとに (XScan, YScan) だけ進み、
+// 次の行へは (-YScan, XScan) だけ動く（1.7.8の固定小数点。Fnc 1、2は、XScan=1.0、YScan=0、Off=0）。
+// Fnc 4は、行ごとのOff / Scanを使い、行の間の移動はない（行パラメータが、行の先頭を決める）。
+// 左右、上下反転は、表示の走査の向きを逆にする。
+// パターンのSrcの矩形（srcPos..srcPos+size、両端を含む）の外は透明。バンクの外（256以上）も透明。
+// 透明（色コード0）の画素は、D、Zとも書かない。
+// 書き込み：Display bufferの下位12bit=色（PDDのときは書かない）、上位4bit=Flag setをORする。
+//          Z bufferはZWENのとき書く（PDDでも書く）。PVLDは、Flag setで立てる（自動では立てない）。
+// CAUTION: PE mask / PE target（WBEN）は、スプライトには効かせない（PEを通らない）。メッシュも効かない。
+//          Z比較は、PEと同じ Zd <= Zs。Hidden clearのとき、PVLD[1]=0の画素のZdはclear Z 
+void SpriteDraw(PE_PROCESS e, uint o, int2 p, inout uint dcol, inout uint zbuf)
+{
+	uint flags = Sprites[o];
+	int dispX = Lo16(Sprites[o + 1]);
+	int dispY = Hi16(Sprites[o + 1]);
+	int dw = (int)(Sprites[o + 2] & 0xffff);
+	int dh = (int)(Sprites[o + 2] >> 16);
+	int dx = p.x - dispX;
+	int dy = p.y - dispY;
+	if ((dx < 0) || (dx >= dw) || (dy < 0) || (dy >= dh)) {
+		return;
+	}
+	int k = ((flags & SPRITE_FLAG_HFLIP) != 0) ? (dw - 1 - dx) : dx;
+	int r = ((flags & SPRITE_FLAG_VFLIP) != 0) ? (dh - 1 - dy) : dy;
+
+	int sw = (int)(Sprites[o + 3] & 0xffff);
+	int sh = (int)(Sprites[o + 3] >> 16);
+	int srcX = (int)(Sprites[o + 4] & 0xffff);
+	int srcY = (int)(Sprites[o + 4] >> 16);
+	uint fnc = (flags >> 16) & 0xf;
+	int u;
+	int v;
+	if (fnc == 4) {
+		uint rb = Sprites[o + 8] + (uint)r * 2;
+		uint w0 = Sprites[rb];
+		uint w1 = Sprites[rb + 1];
+		u = ((srcX + Lo16(w0)) << 8) + 128 + k * Lo16(w1);
+		v = ((srcY + Hi16(w0)) << 8) + 128 + k * Hi16(w1);
+	}
+	else {
+		uint w0 = Sprites[o + 6];
+		uint w1 = Sprites[o + 7];
+		int xs = Lo16(w1);
+		int ys = Hi16(w1);
+		u = ((srcX + Lo16(w0)) << 8) + 128 + k * xs - r * ys;
+		v = ((srcY + Hi16(w0)) << 8) + 128 + k * ys + r * xs;
+	}
+	int tx = u >> 8;
+	int ty = v >> 8;
+	if ((tx < srcX) || (tx >= (srcX + sw)) || (ty < srcY) || (ty >= (srcY + sh))
+		|| (tx < 0) || (tx > 255) || (ty < 0) || (ty > 255)) {
+		return;
+	}
+
+	uint slot = Sprites[o + 9];
+	if ((slot == TEXTURE_MISSING) || (slot == TEXTURE_NONE)) {
+		return;
+	}
+	uint n = (uint)ty * 256 + (uint)tx;
+	uint pair = Textures[slot * TEXTURE_WORDS + (n >> 1)];
+	uint raw = (((n & 1) != 0) ? (pair >> 16) : pair) & 0x1ff;
+	uint texel = ((e.peControl & PE_CONTROL_C12M) != 0) ? raw : UnpackTexel(raw, e.icMask);
+	if (texel == 0) {
+		return;
+	}
+
+	uint zs = Sprites[o + 5] & 0xffff;
+	if ((flags & SPRITE_FLAG_ZCMP) != 0) {
+		uint zd = zbuf;
+		if (((e.dpctl & DPCTL_HCE) != 0) && ((dcol & PVLD_Z) == 0)) {
+			zd = e.clearZ & 0xffff;
+		}
+		if (zd > zs) {
+			return;
+		}
+	}
+	if ((flags & SPRITE_FLAG_PDD) == 0) {
+		dcol = (dcol & ~0x0fffu) | (texel & 0xfff);
+	}
+	dcol |= ((flags >> 8) & 0xf) << 12;
+	if ((flags & SPRITE_FLAG_ZWEN) != 0) {
+		zbuf = zs;
+	}
+}
+
 // エントリ 
 [numthreads(256, 1, 1)]
 void main(
@@ -610,6 +719,18 @@ void main(
 						zbuf = wz;
 					}
 				}
+			}
+		}
+		else if (e.kind == PE_PROCESS_SPRITE) {
+
+			// スプライト。起動1回分のレコードを、順に適用する。
+			// Sprite window clip（論理座標。両端を含む）の外は描かない。窓の値は、バッファの大きさに関わらない 
+			if (valid && (p.x >= (int)e.left) && (p.x <= (int)e.right) && (p.y >= (int)e.top) && (p.y <= (int)e.bottom)) {
+				uint dc = color[t];
+				for (uint si = 0; si < e.imageCount; si++) {
+					SpriteDraw(e, e.imageOffset + si * SPRITE_WORDS, p, dc, zbuf);
+				}
+				color[t] = dc;
 			}
 		}
 		else if (valid) {

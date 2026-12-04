@@ -4,6 +4,7 @@
 //--------------------------------------------------------------------------------------------------
 #include "c6273_core.h"
 #include <stdio.h>
+#include <math.h>
 
 // タイミングレジスタのフィールド（HTIMとVTIMは同じ配置）
 #define	TIM_SBLANK(r)	(((r) & C6273_HTIM_SHB_MASK) >> 7)	// SHB / SVB
@@ -15,6 +16,13 @@
 
 // FSC=0のときのVBlank数 
 #define	FSC_ZERO_COUNT	(64)
+
+// スプライト描画のテスト（1で有効）。TestSpriteInitがSCTを置き、スワップの前にTestSpriteが起動する 
+#ifndef C62EMU_TEST_SPRITE
+#define C62EMU_TEST_SPRITE 1
+#endif
+
+
 
 namespace c62emu {
 namespace c6273 {
@@ -199,6 +207,12 @@ void Core::onHsync()
 		const u16 swap[] = {0x9502, 0x0005};	// SWP=1, BSL=10(swap), SWV=0（Hblank）
 		SendCommand(swap, 2);
 	}
+#if C62EMU_TEST_SPRITE
+	// スワップの前に、スプライトを起動する（backへ描く）
+	if (mRaster == (s32)C62EMU_VIDEO_TOP_LINE + 110) {
+		TestSprite();
+	}
+#endif
 #endif
 }
 //--------------------------------------------------------------------------------------------------
@@ -688,6 +702,119 @@ void Core::TestInit()
 	const u16 dttY[] = {0x9c02, (u16)(1 << 13)};
 	SendCommand(dttY, 2);
 #endif
+
+#if C62EMU_TEST_SPRITE
+	TestSpriteInit();
+#endif
+}
+// スプライトのテスト。パターンは、TestTextureInitがバンク2の左上に置いた16x16のチェッカー
+// （4x4のブロック。(1,1)と(2,2)のブロックは透明）。SCTは、バンクTEST_SPRITE_BANKの先頭から置く。
+// 期待する絵（256x240の表示。座標はディスプレイ座標）：
+//   (8,8)〜  Fnc 1 の反転。パターンの左半分（8x16）を、16画素おきに4個。
+//            左から、通常、左右反転、上下反転、両方反転（透明ブロックの位置がすべて違う）
+//   (8,40)  Fnc 3 2倍拡大（32x32）。左と上のテクセルが半分欠ける（+0.5の開始位置のため）
+//   (80,40) Fnc 3 回転30度（32x32の表示）。パターンの外は透明 
+//   (130,8) Fnc 4 波（行ごとにXOffがずれる）
+//   (180,60) Fnc 1。Sprite windowの右端（188）で切れて、右半分が消える 
+//   Sprite windowは(4,4)〜(188,100)。(8,8)の左上は、窓の内側 
+void Core::TestSpriteInit()
+{
+	static const u32 SCT_COUNT = TEST_SPRITE_COUNT;
+	u16 sct[SCT_COUNT][16] = {};
+	const u16 TEX = 2;			// パターンのバンク 
+	const u16 FLAGS = 0x0030;	// Flag set=0011（PVLDを立てる）
+	u32 n = 0;
+
+	// Fnc 1 の反転。パターンの左半分（8x16。2ブロック幅）を使う。
+	// 16x16全体は、左右反転と上下反転が同じ絵になるので、見分けられない。
+	// 左半分なら、透明ブロックの位置が、通常(1,1)、左右反転(0,1)、上下反転(1,2)、両方(0,2)と、すべて違う 
+	const u16 flipFlags[4] = {0, (u16)(1 << 8), (u16)(1 << 9), (u16)((1 << 8) | (1 << 9))};
+	for (u32 i = 0; i < 4; i++) {
+		sct[n][0] = (u16)((1 << 13) | flipFlags[i] | TEX);
+		sct[n][1] = FLAGS;
+		sct[n][2] = (u16)(8 + i * 16);
+		sct[n][3] = 8;
+		sct[n][4] = (u16)(7 | (15 << 8));
+		sct[n][5] = 0;
+		n++;
+	}
+
+	// Fnc 3 2倍拡大。スキャン幅 0.5 
+	sct[n][0] = (u16)((3 << 13) | TEX);
+	sct[n][1] = FLAGS;
+	sct[n][2] = 8;
+	sct[n][3] = 40;
+	sct[n][4] = (u16)(31 | (31 << 8));
+	sct[n][5] = 0;
+	sct[n][7] = (u16)(15 | (15 << 8));
+	sct[n][8] = 0;
+	sct[n][9] = 0;
+	sct[n][10] = 128;
+	sct[n][11] = 0;
+	n++;
+
+	// Fnc 3 回転30度。表示の中心が、パターンの中心（8,8）に来るように基準点を決める 
+	{
+		const double rad = 30.0 * 3.14159265358979 / 180.0;
+		const double cs = cos(rad);
+		const double sn = sin(rad);
+		const double off = 8.0 - 0.5;
+		sct[n][0] = (u16)((3 << 13) | TEX);
+		sct[n][1] = FLAGS;
+		sct[n][2] = 80;
+		sct[n][3] = 40;
+		sct[n][4] = (u16)(31 | (31 << 8));
+		sct[n][5] = 0;
+		sct[n][7] = (u16)(15 | (15 << 8));
+		sct[n][8] = (u16)(s16)floor(off - 15.5 * (cs - sn) + 0.5);
+		sct[n][9] = (u16)(s16)floor(off - 15.5 * (cs + sn) + 0.5);
+		sct[n][10] = (u16)(s16)floor(cs * 256.0 + 0.5);
+		sct[n][11] = (u16)(s16)floor(sn * 256.0 + 0.5);
+		n++;
+	}
+
+	// Fnc 4 波。パラメータテーブルは、同じバンクの0x1000（16byte境界） 
+	sct[n][0] = (u16)((4 << 13) | TEX);
+	sct[n][1] = FLAGS;
+	sct[n][2] = 130;
+	sct[n][3] = 8;
+	sct[n][4] = (u16)(15 | (15 << 8));
+	sct[n][5] = 0;
+	sct[n][7] = (u16)(15 | (15 << 8));
+	sct[n][12] = TEST_SPRITE_BANK;
+	sct[n][13] = 0x1000;
+	n++;
+
+	// Fnc 1。Sprite windowの右端で切れる 
+	sct[n][0] = (u16)((1 << 13) | TEX);
+	sct[n][1] = FLAGS;
+	sct[n][2] = 180;
+	sct[n][3] = 60;
+	sct[n][4] = (u16)(15 | (15 << 8));
+	n++;
+
+	for (u32 i = 0; i < SCT_COUNT; i++) {
+		PlaceMacro(TEST_SPRITE_BANK, i * 32, sct[i], 16);
+	}
+
+	// Fnc 4のパラメータテーブル。1行4ワード（XOff, YOff, XScan, YScan）
+	for (u32 r = 0; r < 16; r++) {
+		const u16 row[4] = {(u16)(s16)floor(4.0 * sin(r * 0.8) + 0.5), 0, 256, 0};
+		PlaceMacro(TEST_SPRITE_BANK, 0x1000 + r * 8, row, 4);
+	}
+}
+void Core::TestSprite()
+{
+	// Sprite window clip 
+	writeReg(C6273_REG_SPCLIPL, 4);
+	writeReg(C6273_REG_SPCLIPT, 4);
+	writeReg(C6273_REG_SPCLIPR, 188);
+	writeReg(C6273_REG_SPCLIPB, 100);
+
+	// SCT address Hi（SBNK=3、SCTNO[10..8]=0、SCTWDC[10..8]=0）、Sprite control（SCTNO[7..0]=0、SCTWDC[7..0]=7）。
+	// 書き込みで起動する 
+	writeReg(C6273_REG_SCTAH, (u16)(TEST_SPRITE_BANK << 3));
+	writeReg(C6273_REG_SPCTL, (u16)TEST_SPRITE_COUNT);
 }
 void Core::TestDraw()
 {

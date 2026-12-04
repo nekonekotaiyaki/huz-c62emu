@@ -40,6 +40,12 @@
 #define	AUR_TEXTURE_FULL		(0xfffffffd)	// スナップショットの置き場が満杯（シェーダーには渡さない）
 #define	AUR_TEXTURE_MISSING		(0xffffffff)	// テクスチャ付きだが、バンクが実機のサイズの外（全テクセルが透明）
 
+// スプライトのデータを置くバッファ（ワード数）。起動1回分は、レコード（スプライト1個 = AUR_SPRITE_WORDS）を並べ、
+// そのあとにFnc 4の行パラメータ（1行 = 2ワード）を置く。
+// 1画面（ビデオ転送の間）に溜まる量より十分多くしておく 
+#define	AUR_SPRITE_WORDS		(10)
+#define	AUR_SPRITE_DATA_MAX		(131072)
+
 // 物理バッファの画素数 
 #define	AUR_PIXELS				(AUR_BUFF_W * AUR_BUFF_H)
 
@@ -59,11 +65,33 @@ public:
 	enum {
 		PE_PROCESS_TRIANGLE = 0,
 		PE_PROCESS_CLEAR = 1,
-		PE_PROCESS_INVALIDATE = 2,	// PVLDを全画素「未描画」にする（Hidden clear）
-		PE_PROCESS_FILL = 3,		// Fill buffer
-		PE_PROCESS_PUT = 4,			// Put image
-		PE_PROCESS_READ = 5,		// Read pixel
-		PE_PROCESS_CLEAR_TEXTURE = 6	// テクスチャからのコピーでクリア（CWT）
+		PE_PROCESS_INVALIDATE = 2,		// PVLDを全画素「未描画」にする（Hidden clear）
+		PE_PROCESS_FILL = 3,			// Fill buffer
+		PE_PROCESS_PUT = 4,				// Put image
+		PE_PROCESS_READ = 5,			// Read pixel
+		PE_PROCESS_CLEAR_TEXTURE = 6,	// テクスチャからのコピーでクリア（CWT）
+		PE_PROCESS_SPRITE = 7			// スプライト（Sprite Controller。起動1回分）
+	};
+
+	// スプライト1個のレコード（AUR_SPRITE_WORDSワード）。シェーダーの読み方と同じ並び 
+	//   [0] flags : bit0=左右反転、bit1=上下反転、bit2=PDD、bit3=Z比較、bit4=Z書き込み、
+	//               bit11:8=Flag set、bit19:16=Fnc
+	//   [1] dispX（下位16bit、符号つき）| dispY<<16（符号つき）
+	//   [2] dispW | dispH<<16（1〜256）
+	//   [3] srcW | srcH<<16（1〜256）
+	//   [4] srcX | srcY<<16
+	//   [5] Z
+	//   [6] xOff（符号つき）| yOff<<16（符号つき）
+	//   [7] xScan（符号つき）| yScan<<16（符号つき）
+	//   [8] Fnc 4の行パラメータの位置。pushSprites()に渡すときは行番号（先頭から数える）。
+	//       積んだあとは、SpriteDataバッファ内のワード位置 
+	//   [9] テクスチャのスナップショットの番号 
+	enum {
+		SPRITE_FLAG_HFLIP = (1 << 0),
+		SPRITE_FLAG_VFLIP = (1 << 1),
+		SPRITE_FLAG_PDD = (1 << 2),
+		SPRITE_FLAG_ZCMP = (1 << 3),
+		SPRITE_FLAG_ZWEN = (1 << 4)
 	};
 
 	// TEが作ったセットアップ済み三角形 
@@ -136,6 +164,15 @@ public:
 		const u16 *data, u32 words, bool withZ, u16 defaultZ, u16 peTarget);
 	bool pushReadPixel(u32 pos);
 
+	// スプライトの起動1回分を積む。描き込み先は、いまのbackになる。
+	// recordsは、AUR_SPRITE_WORDSワード x count（[8]は行番号）。rowsは、Fnc 4の行パラメータ（2ワード/行）。
+	// window（論理座標。両端を含む）はこの起動の全スプライトに共通。
+	// 戻り値は、積めたら真。キューかスプライトのバッファが満杯なら偽（捨てる）
+	bool pushSprites(
+		const u32 *records, u32 count, const u32 *rows, u32 rowCount,
+		u16 left, u16 top, u16 right, u16 bottom,
+		u16 peControl, u16 icMask, u16 dpctl, u16 clearZ);
+
 	// テクスチャのスナップショットを追加する（バンクの256x256テクセル）。
 	// 戻り値は、スナップショットの番号。置き場が満杯なら-1 
 	s32 addTexture(const u16 *bank);
@@ -179,6 +216,7 @@ public:
 		mImageData.clear();
 		mReadEntries.clear();
 		mTextureData.clear();
+		mSpriteData.clear();
 	}
 
 	inline u32 readEntryCount() {
@@ -230,6 +268,9 @@ public:
 	inline ComputeBuffer *imageBuff() {
 		return (mImageBuff);
 	}
+	inline ComputeBuffer *spriteBuff() {
+		return (mSpriteBuff);
+	}
 	inline ComputeBuffer *readBuff() {
 		return (mReadBuff);
 	}
@@ -277,6 +318,7 @@ private:
 	ComputeBuffer	*mFrameBuff[2];		// Frame Buffer
 	ComputeBuffer	*mZBuff;			// Z Buffer
 	ComputeBuffer	*mReadBuff;			// Read pixelのエントリ（2 x u32/件）
+	ComputeBuffer	*mSpriteBuff;		// スプライトのレコードと行パラメータ（u32/ワード）
 	ID3D12Resource	*mReadback[2];		// Read pixelの結果の読み戻し先（READBACKヒープ。エントリと同じ並び）
 	u32				mCopyBytes;			// dispatch()の最後にコピーするバイト数。0=コピーなし 
 	u32				mCopyDest;			// そのコピーの先の面 
@@ -291,6 +333,7 @@ private:
 	std::vector<u32>	mReadEntries;	// Read pixelのエントリ。物理画素の位置（AUR_READ_INVALIDは範囲外）
 	std::vector<u32>	mImageData;		// Put imageのイメージ。キューと同じ寿命 
 	std::vector<u32>	mTextureData;	// テクスチャのスナップショット。キューと同じ寿命。AUR_TEXTURE_WORDS/件
+	std::vector<u32>	mSpriteData;	// スプライトのレコードと行パラメータ。キューと同じ寿命 
 };
 }	// c62emu
 
