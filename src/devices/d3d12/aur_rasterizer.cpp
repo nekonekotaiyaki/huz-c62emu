@@ -355,9 +355,10 @@ u32 AurRasterizer::drawTriangle(
 // Param	: スプライト、個数 
 //			: Fnc 4の行パラメータ、行数 
 //			: Sprite window clip 
-// Return	: なし 
+// Return	: 衝突判定の結果（CD result registerの並びの32bit。フィールドiが bit4i+3:4i）。
+//			: CDenのスプライトがなければ0。結果を求めるために、GPUを待つ 
 //--------------------------------------------------------------------------------------------------
-void AurRasterizer::drawSprites(
+u32 AurRasterizer::drawSprites(
 	const SPRITE *sprites, u32 count, const SPRITE_ROW *rows, u32 rowCount, const SPRITE_WINDOW &window)
 {
 	// CAUTION	: PE mask / PE target（WBEN）とメッシュは効かない（スプライトはPEを通らない）。
@@ -365,10 +366,10 @@ void AurRasterizer::drawSprites(
 	//			: キックした時点のbackへ積む（ソフトは、PE syncのあとにキックする）。
 	//			: 積んだスプライトの描画は、abort（SRST、フレーム同期）では取り消せない 
 
-
 	if (count == 0) {
-		return;
+		return (0);
 	}
+	bool collision = false;
 	std::vector<u32> records;
 	records.reserve((size_t)count * AUR_SPRITE_WORDS);
 	for (u32 i = 0; i < count; i++) {
@@ -390,6 +391,12 @@ void AurRasterizer::drawSprites(
 		flags |= s.zcmp ? AurFrameProcess::SPRITE_FLAG_ZCMP : 0;
 		flags |= s.zwen ? AurFrameProcess::SPRITE_FLAG_ZWEN : 0;
 		flags |= (u32)(s.flagSet & 0xf) << 8;
+		if (s.cden) {
+			flags |= AurFrameProcess::SPRITE_FLAG_CDEN;
+			flags |= (u32)(s.cdIdx & 7) << 12;
+			flags |= (u32)(s.flagChk & 0xf) << 20;
+			collision = true;
+		}
 		records.push_back(flags);
 		records.push_back((u32)(u16)s.dispX | ((u32)(u16)s.dispY << 16));
 		records.push_back((u32)s.dispW | ((u32)s.dispH << 16));
@@ -402,7 +409,7 @@ void AurRasterizer::drawSprites(
 		records.push_back(slot);
 	}
 	if (records.empty()) {
-		return;
+		return (0);
 	}
 	std::vector<u32> rowWords;
 	rowWords.reserve((size_t)rowCount * 2);
@@ -417,7 +424,19 @@ void AurRasterizer::drawSprites(
 		mPE->control(), mPE->icMask(), mFrameReg.dpctl, mPE->clearZ());
 	if (!result) {
 		mDropped++;
+		return (0);
 	}
+
+	// 衝突判定。CDenのスプライトがあるときだけ、GPUで結果を求める 
+	u32 cdResult = 0;
+	if (collision) {
+		const bool wide = (mFrameReg.peControl & AUR_PE_CR_WDM) != 0;
+		if (mFrame->probeCollision(wide, &cdResult) < 0) {
+			C62EMU_LOG_ERROR("devices", "AurRasterizer::drawSprites(): collision detection failed.");
+			cdResult = 0;
+		}
+	}
+	return (cdResult);
 }
 //--------------------------------------------------------------------------------------------------
 // fillBuffer

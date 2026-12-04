@@ -61,7 +61,7 @@ public:
 	virtual s32 copyDisplay() override;
 	virtual bool copyDone(s32 ticket) override;
 	virtual bool fetchCopy(s32 ticket, u16 *out) override;
-	virtual void drawSprites(
+	virtual u32 drawSprites(
 		const SPRITE *sprites, u32 count, const SPRITE_ROW *rows, u32 rowCount,
 		const SPRITE_WINDOW &window) override;
 	virtual void fillBuffer(u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z) override;

@@ -66,6 +66,7 @@ SpriteController::SpriteController(Register *r, MemoryController *mc, IAurRaster
 	mMemCtrl = mc;
 	mRasterizer = rasterizer;
 	mBusy = false;
+	mCdResult = 0;
 	mRemain = 0;
 	mCycles = 0;
 }
@@ -98,6 +99,7 @@ void SpriteController::reset()
 void SpriteController::abort()
 {
 	mBusy = false;
+	mCdResult = 0;
 	mRemain = 0;
 	mCycles = 0;
 }
@@ -130,6 +132,12 @@ void SpriteController::process()
 	if (mRemain == 0) {
 		mBusy = false;
 		mCycles = 0;
+
+		// 衝突判定の結果は、CD result registerへORする（ソフトが、起動の前にクリアしておく）。
+		// 8フィールドは、registerの順に、0〜3がregister 0、4〜7がregister 1 
+		mReg->setReg(C6273_REG_CDRS0, (u16)(mReg->getReg(C6273_REG_CDRS0) | (mCdResult & 0xffff)));
+		mReg->setReg(C6273_REG_CDRS1, (u16)(mReg->getReg(C6273_REG_CDRS1) | (mCdResult >> 16)));
+		mCdResult = 0;
 		mReg->SET_IRQ(C6273_INT_SPDONE);
 	}
 }
@@ -275,8 +283,9 @@ void SpriteController::kick()
 	window.top = mReg->getReg(C6273_REG_SPCLIPT);
 	window.right = mReg->getReg(C6273_REG_SPCLIPR);
 	window.bottom = mReg->getReg(C6273_REG_SPCLIPB);
+	mCdResult = 0;
 	if (!mSprites.empty()) {
-		mRasterizer->drawSprites(
+		mCdResult = mRasterizer->drawSprites(
 			mSprites.data(), (u32)mSprites.size(), mRows.data(), (u32)mRows.size(), window);
 	}
 

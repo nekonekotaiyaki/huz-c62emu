@@ -27,6 +27,12 @@ AurFrameProcess::AurFrameProcess(GraphicsContext *gfxContext)
 	mImageBuff = nullptr;
 	mTextureBuff = nullptr;
 	mSpriteBuff = nullptr;
+	mProbeBuff[0] = nullptr;
+	mProbeBuff[1] = nullptr;
+	mProbeZ = nullptr;
+	mCdBuff = nullptr;
+	mProbeValid = false;
+	mProbeDone = 0;
 	mReadBuff = nullptr;
 	mPixStart = nullptr;
 	mPixList = nullptr;
@@ -138,7 +144,19 @@ s32 AurFrameProcess::shutdown()
 		delete mZBuff;
 		mZBuff = nullptr;
 	}
+	if (mProbeZ) {
+		delete mProbeZ;
+		mProbeZ = nullptr;
+	}
+	if (mCdBuff) {
+		delete mCdBuff;
+		mCdBuff = nullptr;
+	}
 	for (s32 i = 0; i < 2; i++) {
+		if (mProbeBuff[i]) {
+			delete mProbeBuff[i];
+			mProbeBuff[i] = nullptr;
+		}
 		if (mFrameBuff[i]) {
 			delete mFrameBuff[i];
 			mFrameBuff[i] = nullptr;
@@ -736,13 +754,82 @@ s32 AurFrameProcess::draw(u32 first, u32 count, bool wide)
 	if (count == 0) {
 		return (0);
 	}
-	CONTROL ctl = {first, count, wide ? 1u : 0u, 0};
+	return (ApplyProcesses(first, count, wide, MODE_REAL, 0));
+}
+//--------------------------------------------------------------------------------------------------
+// ApplyProcesses
+// Desc		: PE_PROCESSの範囲を、指定のモードで適用する（コンピュートを1回実行して、終わるまで待つ）
+// Param	: 適用する処理の先頭、数 
+//			: 真=320x200モード 
+//			: モード（CONTROL::mode）
+//			: 衝突判定の結果を集めるPE_PROCESSの番号+1。0=集めない 
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
+s32 AurFrameProcess::ApplyProcesses(u32 first, u32 count, bool wide, u32 mode, u32 cdTarget)
+{
+	CONTROL ctl = {first, count, wide ? 1u : 0u, mode, cdTarget, {0, 0, 0}};
 	s32 result = mCtl->write(mGfxContext->transfer(), &ctl, sizeof(ctl));
 	if (result < 0) {
-		C62EMU_LOG_ERROR("devices", "AurFrameProcess::draw(): failed to transfer.");
+		C62EMU_LOG_ERROR("devices", "AurFrameProcess::ApplyProcesses(): failed to transfer.");
 		return (-1);
 	}
 	return (mCompute->dispatchSync());
+}
+//--------------------------------------------------------------------------------------------------
+// probeCollision
+// Desc		: 衝突判定。最後に積んだPE_PROCESS（スプライトの起動）の結果を、GPUで求める。
+//			: 実際のバッファは変えない。プローブ用のバッファへ、前回の続きから適用する 
+// Param	: 真=320x200モード 
+//			: 結果の出力先。フィールドiが bit(4i+3:4i) 
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
+s32 AurFrameProcess::probeCollision(bool wide, u32 *result)
+{
+	// CAUTION	: プローブ用のバッファへの適用は、その時点までに積んだ処理だけを使う。実際の描画（dispatch()）は、
+	//			: フレームの終わりに、あらためて全部適用する 
+	
+	*result = 0;
+	if (mQueue.empty()) {
+		return (0);
+	}
+	const u32 total = (u32)mQueue.size();
+	if (upload() < 0) {
+		return (-1);
+	}
+
+	// 結果を空にする 
+	u32 fields[AUR_CD_FIELDS] = {};
+	if (mCdBuff->write(mGfxContext->transfer(), fields, sizeof(fields)) < 0) {
+		C62EMU_LOG_ERROR("devices", "AurFrameProcess::probeCollision(): failed to clear the result.");
+		return (-1);
+	}
+
+	// このフレームの最初のプローブ。実際のバッファを、プローブ用のバッファへコピーする 
+	if (!mProbeValid) {
+		if (ApplyProcesses(0, 0, wide, MODE_COPY_TO_PROBE, 0) < 0) {
+			return (-1);
+		}
+		mProbeValid = true;
+		mProbeDone = 0;
+	}
+
+	// プローブ用のバッファに未適用の処理を適用する。最後の処理（このスプライトの起動）だけが、結果を集める 
+	if (total > mProbeDone) {
+		if (ApplyProcesses(mProbeDone, total - mProbeDone, wide, MODE_PROBE, total) < 0) {
+			return (-1);
+		}
+		mProbeDone = total;
+	}
+	if (mCdBuff->read(mGfxContext->transfer(), fields, sizeof(fields)) < 0) {
+		C62EMU_LOG_ERROR("devices", "AurFrameProcess::probeCollision(): failed to read the result.");
+		return (-1);
+	}
+	for (u32 i = 0; i < AUR_CD_FIELDS; i++) {
+		*result |= (fields[i] & 0xf) << (i * 4);
+	}
+	return (0);
 }
 //--------------------------------------------------------------------------------------------------
 // private
@@ -761,9 +848,12 @@ s32 AurFrameProcess::InitBuffers(ID3D12Device *dev)
 	ComputeBuffer **targets[] = {
 		&mFrameBuff[0],
 		&mFrameBuff[1],
-		&mZBuff
+		&mZBuff,
+		&mProbeBuff[0],
+		&mProbeBuff[1],
+		&mProbeZ
 	};
-	for (s32 i = 0; i < 3; i++) {
+	for (s32 i = 0; i < 6; i++) {
 		ComputeBuffer *buff = new ComputeBuffer(d);
 		*targets[i] = buff;
 		
@@ -787,6 +877,19 @@ s32 AurFrameProcess::InitBuffers(ID3D12Device *dev)
 			return (-1);
 		}
 	}
+	// 衝突判定の結果。RWBuffer<uint>（u7）。1ワード/フィールド 
+	mCdBuff = new ComputeBuffer(d);
+	s32 cdResult = mCdBuff->init(
+		dev,
+		DXGI_FORMAT_R32_UINT,
+		ComputeBuffer::VIEW_TYPE_TYPED_UAV,
+		AUR_CD_FIELDS,
+		sizeof(u32),
+		D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	if (cdResult < 0) {
+		return (-1);
+	}
+
 	// Read pixelのエントリ。RWBuffer<uint>（u3）。2ワード/件 
 	mReadBuff = new ComputeBuffer(d);
 	s32 result = mReadBuff->init(
@@ -976,6 +1079,10 @@ void AurFrameProcess::Processor::BuildTables(RootSignature *rootSig)
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1, 0);	// u1 Frame Buffer 1
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 1, 0);	// u2 Z Buffer 
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 3, 1, 0);	// u3 Read pixelのエントリ 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 4, 1, 0);	// u4 プローブ用のFrame Buffer 0
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 5, 1, 0);	// u5 プローブ用のFrame Buffer 1
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 6, 1, 0);	// u6 プローブ用のZ Buffer 
+	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 7, 1, 0);	// u7 衝突判定の結果 
 }
 //--------------------------------------------------------------------------------------------------
 // BindResources
@@ -996,6 +1103,10 @@ void AurFrameProcess::Processor::BindResources(ID3D12GraphicsCommandList *list)
 	list->SetComputeRootDescriptorTable(8, mOwner->buff(1)->handleGpu());
 	list->SetComputeRootDescriptorTable(9, mOwner->zbuff()->handleGpu());
 	list->SetComputeRootDescriptorTable(10, mOwner->readBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(11, mOwner->probeBuff(0)->handleGpu());
+	list->SetComputeRootDescriptorTable(12, mOwner->probeBuff(1)->handleGpu());
+	list->SetComputeRootDescriptorTable(13, mOwner->probeZBuff()->handleGpu());
+	list->SetComputeRootDescriptorTable(14, mOwner->cdBuff()->handleGpu());
 }
 //--------------------------------------------------------------------------------------------------
 // BarrierResources
@@ -1009,6 +1120,10 @@ void AurFrameProcess::Processor::BarrierResources(CommandContext *cmd)
 	cmd->resourceBarrier(mOwner->buff(1)->get()->resource());
 	cmd->resourceBarrier(mOwner->zbuff()->get()->resource());
 	cmd->resourceBarrier(mOwner->readBuff()->get()->resource());
+	cmd->resourceBarrier(mOwner->probeBuff(0)->get()->resource());
+	cmd->resourceBarrier(mOwner->probeBuff(1)->get()->resource());
+	cmd->resourceBarrier(mOwner->probeZBuff()->get()->resource());
+	cmd->resourceBarrier(mOwner->cdBuff()->get()->resource());
 
 	// Read pixelの結果を、読み戻し用バッファへコピーする。CPUは、完了後に、これを読む 
 	if (mOwner->copyBytes() > 0) {
