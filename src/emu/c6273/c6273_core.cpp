@@ -277,6 +277,11 @@ void Core::kickVideo()
 //--------------------------------------------------------------------------------------------------
 void Core::writeReg(u8 no, u16 data)
 {
+	// Error status registerはリードオンリー 
+	if (no == C6273_REG_ESTAT) {
+		return;
+	}
+
 	// Result register[0..15]はリードオンリー 
 	if ((no >= C6273_REG_RES0) && (no <= C6273_REG_RES15)) {
 		return;
@@ -435,6 +440,43 @@ u16 Core::readReg(u8 no)
 			busy |= C6273_MSTAT_MBSY;
 		}
 		return ((u16)(mReg->getReg(no) | busy));
+	}
+	// Error status。各モジュールの内部ステートを、ラッチなしで直接見せる。読んだ時点の状態から作る 
+	if (no == C6273_REG_ESTAT) {
+		u16 estat = 0;
+
+		// Sprite。CAUTION: 内部ステートの状態機械はない。動作中は5（DRAWING）、それ以外は0（STANBY）とする 
+		if (mSprite->isBusy()) {
+			estat |= (u16)(((C6273_SPSTAT_BUSY | C6273_SPSTAT_STATE_DRAWING) << 8) & C6273_ESTAT_SPSTAT_MASK);
+		}
+
+		// PE。CAUTION: PE_cannot_use（メモリアクセス禁止）は、Memory controllerのコマンドマクロ転送中、
+		// PE_texture_buffer_busy（テクスチャバッファのアクセス禁止）は、スプライト動作中とした。
+		// PE_idleは、Pixel FIFOが空のときに1（マニュアル：1なら上位3bitのどれかが立つ）。
+		// 実機の条件はマニュアルに記述がない 
+		u16 pe = 0;
+		if (mMemCtrl->isBusy()) {
+			pe |= C6273_PESTAT_CANNOT_USE;
+		}
+		if (mSprite->isBusy()) {
+			pe |= C6273_PESTAT_TEXBUF_BUSY;
+		}
+		if (mPixelFifo->isEmpty()) {
+			pe |= (C6273_PESTAT_PIXFIFO_EMPTY | C6273_PESTAT_IDLE);
+		}
+		estat |= (u16)((pe << 4) & C6273_ESTAT_PESTAT_MASK);
+
+		// TE。CAUTION: TE_cc_prfbsy、TE_prf_frontは、prf（TEの出力バッファ）を持たないため0固定。
+		// TE_mc_busyはTEが動作中、TE_s123idleはTEが動作中でないときとした 
+		u16 te = 0;
+		if (mCmdBus->isTeBusy()) {
+			te |= C6273_TESTAT_MC_BUSY;
+		}
+		else {
+			te |= C6273_TESTAT_S123IDLE;
+		}
+		estat |= (u16)(te & C6273_ESTAT_TESTAT_MASK);
+		return (estat);
 	}
 	// コマンドマクロ実行中は、Command FIFOの空きは常に0 
 	if (no == C6273_REG_CFST) {
