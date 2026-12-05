@@ -11,6 +11,7 @@
 //   ・320x200モードの水平間引き（320 -> 256）と、物理アドレスの折り返しの解消
 //   ・12bit -> 9bit（I-Cモードは IC mask register で I と C をつなぐ。Indexモードは下位9bit）
 //   ・オーバーレイ面（Display buffer[15..14]。OLEN=1）をOverlay LUTで置き換える
+//   ・VDATA[11]（SVD11で選んだDisplay bufferのbit）と、Video out disable（VOD）
 //   範囲外は0（透明）。
 //
 // 320x200モードのFrameの物理アドレス（マニュアル）
@@ -68,8 +69,10 @@ cbuffer Control : register(b0) {
 #define	PE_CR_FWOZ			(1 << 14)	// Fog without Z
 #define	PE_CR_SSFT			(1 << 15)	// Shadow bit shift
  
-// Display control registerのHCE（Hidden Clear Enable）
-#define	DPCTL_HCE			(1 << 7)
+// Display control register
+#define	DPCTL_HCE			(1 << 7)	// Hidden Clear Enable
+#define	DPCTL_VOD			(1 << 12)	// Video out Disable。全画素を透明（全12bitが0）にする
+#define	DPCTL_SVD11_SHIFT	(13)		// Select VD11（3bit）。VDATA[11]に出すDisplay bufferのbit
 
 // Display bufferのPVLD（Pixel valid flag）。AurFrameProcess.cshと同じ割り当て 
 #define	PVLD_D				(1 << 12)	// PVLD[0]。Display bufferの画素が描かれた
@@ -118,6 +121,19 @@ void main(
 				o = ((ov == 1) ? Lut1 : ((ov == 2) ? Lut2 : Lut3)) & 0x1ff;
 			}
 		}
+
+		// VDATA[11]。SVD11で選んだDisplay bufferのbit（xx0=bit11、001=bit12、011=bit13、101=bit14、111=bit15）を、
+		// 出力のbit11に載せる。
+		// CAUTION: VDATA[11]をHuC6261が何に使うかは分からない。NtVdcSelは下位9bitしか渡さないので、
+		//          ここで載せたbit11は、いまは使われない 
+		uint svd = (DpCtl >> DPCTL_SVD11_SHIFT) & 7;
+		uint vbit = ((svd & 1) != 0) ? (12 + (svd >> 1)) : 11;
+		o |= ((pix >> vbit) & 1) << 11;
+	}
+
+	// Video out disable。Display bufferの内容に関係なく、常に透明（全12bitが0）を出す 
+	if ((DpCtl & DPCTL_VOD) != 0) {
+		o = 0;
 	}
 	Output[pos] = o;
 }
