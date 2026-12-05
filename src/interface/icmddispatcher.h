@@ -58,6 +58,12 @@ public:
 	virtual void pushTriangleDG(u16 *cmd) = 0;			// 0x9
 	virtual void pushTriangleDF(u16 *cmd) = 0;			// 0xa
 
+	// ポリライン。optionは、コマンドのオプション（0x0=頂点カラー、0x1=頂点カラー+頂点法線、0x2=面カラー+面法線、
+	virtual void pushPolyline(u8 option, u16 *cmd, u8 index) = 0;
+
+	// ラインリスト。optionはポリラインと同じ。cmdは線分1本分のワード。
+	virtual void pushLine(u8 option, u16 *cmd) = 0;
+
 	// イメージコピー 
 	virtual void putImage(u8 kind, u16 *data, u16 size) = 0;
 	virtual void readPixel(u8 kind, u16 x, u16 y) = 0;

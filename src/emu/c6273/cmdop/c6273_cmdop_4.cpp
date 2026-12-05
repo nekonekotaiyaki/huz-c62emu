@@ -7,18 +7,129 @@
 namespace c62emu {
 namespace c6273 {
 
+//--------------------------------------------------------------------------------------------------
+// CmdOp4
+// Desc		: コンストラクタ 
+// Param	: TE
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 CmdOp4::CmdOp4(ICmdDispatcher *te)
 {
 	// 破棄しちゃダメ 
 	mTE = te;
+	
+	mGroupCounter = 0;
 }
+//--------------------------------------------------------------------------------------------------
+// ~CmdOp4
+// Desc		: デストラクタ 
+// Param	: なし  
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
 CmdOp4::~CmdOp4()
 {
 }
+//--------------------------------------------------------------------------------------------------
+// setHeader
+// Desc		: コマンドヘッダを取り込む 
+// Param	: 入力コマンドワード 
+// Return	: ステータス 
+//--------------------------------------------------------------------------------------------------
+s32 CmdOp4::setHeader(u16 word)
+{
+	mGroupCounter = 0;
+
+	// mWordCounterなどを初期化する 
+	CmdOp::setHeader(word);
+
+	// ヘッダの長さで続くか決める 
+	u32 length = (mHeader & 0xff) - 1;
+	if (length == 0) {
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
+	}
+	return (C62EMU_CMD_OP_STAT_CONTINUE);
+}
+//--------------------------------------------------------------------------------------------------
+// exec
+// Desc		: コマンドデコード処理 
+// Param	: 入力コマンドワード 
+// Return	: ステータス 
+//--------------------------------------------------------------------------------------------------
 s32 CmdOp4::exec(u16 word)
 {
-	(void)word;
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	u32 length = (mHeader & 0xff) - 1;
+	s32 result = Decode(word);
+	if (++mWordCounter >= length) {
+		return (C62EMU_CMD_OP_STAT_COMPLETE);
+	}
+	return (result);
+}
+//--------------------------------------------------------------------------------------------------
+// private
+//--------------------------------------------------------------------------------------------------
+// Decode
+// Desc		: オプション毎のデコードを呼ぶ 
+// Param	: コマンドワード 
+// Return	: ステータス 
+//--------------------------------------------------------------------------------------------------
+s32 CmdOp4::Decode(u16 word)
+{
+	u8 option = (mHeader >> 8) & 0xf;
+	s32 result = C62EMU_CMD_OP_STAT_ERROR;
+	switch (option) {
+	case 0x0:	// 頂点カラー、法線なし 
+	case 0x1:	// 頂点カラー、頂点法線 
+	case 0x2:	// 面カラー、面法線 
+	case 0x8:	// default color、法線なし 
+	case 0x9:	// default color、頂点法線 
+	case 0xa:	// default color、面法線
+		result = DecodeLine(option, word);
+		break;
+	}
+	return (result);
+}
+//--------------------------------------------------------------------------------------------------
+// LineWords
+// Desc		: 線分1本のワード数 
+// Param	: オプション 
+// Return	: ワード数 
+//--------------------------------------------------------------------------------------------------
+u32 CmdOp4::LineWords(u8 option) const
+{
+	switch (option) {
+	case 0x0:	// [c,x,y,z] x2
+		return (4 * 2);
+	case 0x1:	// [c,x,y,z,nx,ny,nz] x2
+		return (7 * 2);
+	case 0x2:	// [x,y,z][c][x,y,z][fnx,fny,fnz]
+		return (3 + 1 + 3 + 3);
+	case 0x8:	// [x,y,z] x2
+		return (3 * 2);
+	case 0x9:	// [x,y,z,nx,ny,nz] x2
+		return (6 * 2);
+	case 0xa:	// [x,y,z][x,y,z][fnx,fny,fnz]
+		return (3 + 3 + 3);
+	}
+	return (4 * 2);
+}
+//--------------------------------------------------------------------------------------------------
+// DecodeLine
+// Desc		: 線分を溜めて、1本分そろったらTEへ渡す 
+// Param	: オプション 
+//			: コマンドワード 
+// Return	: ステータス 
+//--------------------------------------------------------------------------------------------------
+s32 CmdOp4::DecodeLine(u8 option, u16 word)
+{
+	// バッファリング 
+	mWordBuffer[mGroupCounter++] = word;
+
+	// 線分1本分溜まったらフラッシュ 
+	if (mGroupCounter == LineWords(option)) {
+		mTE->pushLine(option, mWordBuffer);
+		mGroupCounter = 0;
+	}
+	return (C62EMU_CMD_OP_STAT_CONTINUE);
 }
 
 }	// c6273

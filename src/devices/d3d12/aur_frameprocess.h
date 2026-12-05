@@ -73,7 +73,8 @@ public:
 		PE_PROCESS_PUT = 4,				// Put image
 		PE_PROCESS_READ = 5,			// Read pixel
 		PE_PROCESS_CLEAR_TEXTURE = 6,	// テクスチャからのコピーでクリア（CWT）
-		PE_PROCESS_SPRITE = 7		// スプライト（Sprite Controller。起動1回分）
+		PE_PROCESS_SPRITE = 7,			// スプライト（Sprite Controller。起動1回分）
+		PE_PROCESS_LINE = 8				// 線分（Poly line、Line list。tri.p[0]からp[1]。p[2]にはp[1]を入れる）
 	};
 
 	// コンピュートの実行モード（CONTROL::mode。シェーダーのMODE_*と同じ）。
@@ -169,6 +170,17 @@ public:
 		u16 meshPattern,
 		u16 flashIc,
 		u32 texture);
+	bool pushLine(
+		const TRIANGLE *tri,
+		u16 peMask,
+		u16 peTarget,
+		u16 peControl,
+		u16 peClearZ,
+		u16 dpctl,
+		u16 icMask,
+		u16 teControl,
+		u16 meshPattern,
+		u16 flashIc);
 	bool pushFillBuffer(
 		u16 left, u16 top, u16 right, u16 bottom, u16 d, u16 z, u16 peMask, u16 peTarget);
 	bool pushPutImage(
@@ -316,6 +328,19 @@ public:
 
 private:
 	s32 InitBuffers(ID3D12Device *dev);
+	bool PushPrimitive(
+		u32 kind,
+		const TRIANGLE *tri,
+		u16 peMask,
+		u16 peTarget,
+		u16 peControl,
+		u16 peClearZ,
+		u16 dpctl,
+		u16 icMask,
+		u16 teControl,
+		u16 meshPattern,
+		u16 flashIc,
+		u32 texture);
 	s32 ApplyProcesses(u32 first, u32 count, bool wide, u32 mode, u32 cdTarget);
 
 	// 描画コンピュート本体 

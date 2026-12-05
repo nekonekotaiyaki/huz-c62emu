@@ -194,13 +194,62 @@ bool AurFrameProcess::pushTriangle(
 	u16 flashIc,
 	u32 texture)
 {
+	return (PushPrimitive(
+		PE_PROCESS_TRIANGLE, tri, peMask, peTarget, peControl, peClearZ,
+		dpctl, icMask, teControl, meshPattern, flashIc, texture));
+}
+//--------------------------------------------------------------------------------------------------
+// pushLine
+// Desc		: 線分を積む。引数と動作は、pushTriangleと同じ（テクスチャはない）。
+//			: triのp[0]とp[1]が端点。p[2]にはp[1]が入っている 
+// Return	: 真=積んだ 
+//			: 偽=キューが満杯で捨てた 
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::pushLine(
+	const TRIANGLE *tri,
+	u16 peMask,
+	u16 peTarget,
+	u16 peControl,
+	u16 peClearZ,
+	u16 dpctl,
+	u16 icMask,
+	u16 teControl,
+	u16 meshPattern,
+	u16 flashIc)
+{
+	return (PushPrimitive(
+		PE_PROCESS_LINE, tri, peMask, peTarget, peControl, peClearZ,
+		dpctl, icMask, teControl, meshPattern, flashIc, AUR_TEXTURE_NONE));
+}
+//--------------------------------------------------------------------------------------------------
+// PushPrimitive
+// Desc		: 三角形、線分を積む 
+// Param	: PE_PROCESS_TRIANGLE / PE_PROCESS_LINE 
+//			: pushTriangleと同じ 
+// Return	: 真=積んだ 
+//			: 偽=キューが満杯で捨てた 
+//--------------------------------------------------------------------------------------------------
+bool AurFrameProcess::PushPrimitive(
+	u32 kind,
+	const TRIANGLE *tri,
+	u16 peMask,
+	u16 peTarget,
+	u16 peControl,
+	u16 peClearZ,
+	u16 dpctl,
+	u16 icMask,
+	u16 teControl,
+	u16 meshPattern,
+	u16 flashIc,
+	u32 texture)
+{
 	// クリアのために、少し空けておく 
 	if (mQueue.size() >= (AUR_QUEUE_MAX - AUR_QUEUE_RESERVE)) {
 		return (false);
 	}
 
 	PE_PROCESS process = {};
-	process.kind = PE_PROCESS_TRIANGLE;
+	process.kind = kind;
 	process.buffer = mFrameBack;
 	process.mask = peMask;
 	process.peTarget = peTarget;

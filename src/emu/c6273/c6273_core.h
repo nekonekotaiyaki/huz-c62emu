@@ -82,10 +82,12 @@ private:
 	void TestTextureInit();
 	void TestDrawDirect();
 	static const u16 TEST_MACRO_BANK = 1;
-	static const u32 TEST_MACRO_STRIDE = 0x100;	// コマンド列を置く間隔（バイト）
+	static const u32 TEST_MACRO_STRIDE = 0x400;	// コマンド列を置く間隔（バイト）
+	static const u32 TEST_MACRO_WORDS_MAX = TEST_MACRO_STRIDE / 2;	// 1つのコマンド列の最大ワード数 
 	u32 mTestMacroWords;
 	void TestInit();
 	void TestDraw();
+	u32 BuildTestLines(u16 *out, u32 capacity);
 	void TestSpriteInit();
 	void TestSprite();
 	static const u32 TEST_SPRITE_COUNT = 10;	// テスト用SCTの数 

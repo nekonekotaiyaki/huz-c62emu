@@ -560,6 +560,10 @@ void Core::KickMacro(u16 bank, u32 addr, u32 count)
 #ifndef C62EMU_TEST_DTT
 #define C62EMU_TEST_DTT 1
 #endif
+// ラインのテスト（1で有効）。画面の下半分に、Poly line、Line listを描く（BuildTestLines）
+#ifndef C62EMU_TEST_LINE
+#define C62EMU_TEST_LINE 1
+#endif
 void Core::TestInit()
 {
 	// 表示制御。自動スワップ、BCM=01、FSC=1 
@@ -706,6 +710,118 @@ void Core::TestInit()
 #if C62EMU_TEST_SPRITE
 	TestSpriteInit();
 #endif
+}
+// ラインのテスト用のコマンド列を作る（TestTextureInitが、三角形のコマンド列のあとにつなぐ）。
+// 座標はディスプレイ座標（256x256のウィンドウスケーリング。1画素 = 256）。Zは0（手前。Z bufferは65535）。
+// 期待する絵（256x240の表示。座標はディスプレイ座標）：
+//   A (36,192)中心、半径26  Poly line option 0（頂点カラー）。五芒星。頂点ごとにIが違い（6→63）、
+//        線の色が、頂点から頂点へなめらかに変わる。色のCは、各線分の終点の値（C=2,3,4,5,6,1）
+//   B (74..148,172..236)    Line list option 8（default color）。水平、垂直、45度、緩い傾き、急な傾きの5本。
+//        どれも幅1画素。端点が含まれる（線の両端が欠けない）
+//   C (160..250,160..180)   Zの補間。水平線P（Z=-0.5。奥から2分の1）を先に描き、そのあと、斜めの線Q1、Q2を描く。
+//        Q1は上端が奥、下端が手前。Pと交わる点で手前なので、Pの色を上書きする（途切れない）。
+//        Q2は上端が手前、下端が奥。Pと交わる点で奥なので、Pが残り、Q2に1画素の欠けができる
+//   D (160..250,192..232)   背面カリング（BCE=1、NNF=0、ライト有効）。上から順に、
+//        192 front/front（描く）、200 back/back（捨てる。線が出ない）、208 front/back（描く。Iが線に沿って変わる）、
+//        216 面法線back（Line listのoption a。捨てる。線が出ない）、224 面法線front（描く）、
+//        232 法線なし（頂点カラー。描く。カリングしない）
+//   E (8..62,230..238)      Poly line option 2（面カラー、面法線）。ジグザグ。線分ごとに色が違う（C=2,4,6）
+// 戻り値は、書いたワード数 
+u32 Core::BuildTestLines(u16 *out, u32 capacity)
+{
+	u32 w = 0;
+	u32 header = 0;
+	auto X = [](s32 px) { return (u16)(s16)((px - 128) * 256); };
+	auto Y = [](s32 py) { return (u16)(s16)((128 - py) * 256); };
+	auto IC = [](u32 i, u32 c) { return (u16)((i << 6) | c); };
+	const u16 Z0 = 0;
+	const u16 Z_HALF = (u16)(s16)-16384;
+	const u16 Z_FAR = (u16)(s16)-32768;
+	const u16 FRONT[3] = { 0x0000, 0x0000, 0x7fff };
+	const u16 BACK[3] = { 0x0000, 0x0000, (u16)-0x7fff };
+	auto begin = [&](u32 op, u32 option) { header = w++; out[header] = (u16)((op << 12) | (option << 8)); };
+	auto end = [&]() { out[header] |= (u16)(w - header); };
+	auto vert = [&](s32 px, s32 py, u16 z) { out[w++] = X(px); out[w++] = Y(py); out[w++] = z; };
+	auto normal = [&](const u16 *n) { out[w++] = n[0]; out[w++] = n[1]; out[w++] = n[2]; };
+
+	// このあとのBCEの確認のために、TE controlを変える。終わったら、TestInitの値に戻す 
+	const u16 CR_BASE = C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH | C6273_TE_CR_NNF;
+	const u16 CR_BCE = C6273_TE_CR_ICM | C6273_TE_CR_LTEN | C6273_TE_CR_SPEN | C6273_TE_CR_MSH | C6273_TE_CR_BCE;
+
+	// ライトを使わないIの確認のために、まずNNFもBCEも使わず、ライトなしにする 
+	out[w++] = 0x8602;
+	out[w++] = C6273_TE_CR_ICM | C6273_TE_CR_MSH;
+
+	// A: 五芒星 
+	{
+		begin(0x3, 0x0);
+		const u32 order[6] = { 0, 2, 4, 1, 3, 0 };
+		const u32 inten[6] = { 6, 18, 30, 42, 54, 63 };
+		const u32 col[6] = { 1, 2, 3, 4, 5, 6 };
+		for (u32 i = 0; i < 6; i++) {
+			const double a = (-90.0 + 72.0 * order[i]) * 3.14159265358979 / 180.0;
+			out[w++] = IC(inten[i], col[i]);
+			vert(36 + (s32)lround(26.0 * cos(a)), 192 + (s32)lround(26.0 * sin(a)), Z0);
+		}
+		end();
+	}
+
+	// B: Line list option 8。TE default color registerの色（TestTextureInitが0x0fc1にしている）
+	{
+		begin(0x4, 0x8);
+		vert(74, 172, Z0);  vert(134, 172, Z0);		// 水平 
+		vert(80, 178, Z0);  vert(80, 236, Z0);		// 垂直 
+		vert(88, 180, Z0);  vert(128, 220, Z0);		// 45度 
+		vert(88, 232, Z0);  vert(138, 216, Z0);		// 緩い傾き（傾き0.32）
+		vert(140, 178, Z0); vert(148, 236, Z0);		// 急な傾き 
+		end();
+	}
+
+	// C: Zの補間。P（水平、Z=-0.5）、Q1（奥→手前）、Q2（手前→奥）
+	{
+		begin(0x4, 0x8);
+		vert(160, 172, Z_HALF); vert(250, 172, Z_HALF);
+		end();
+		begin(0x4, 0x0);
+		out[w++] = IC(63, 2); vert(180, 160, Z_FAR);
+		out[w++] = IC(63, 2); vert(200, 180, Z0);
+		out[w++] = IC(63, 3); vert(215, 160, Z0);
+		out[w++] = IC(63, 3); vert(235, 180, Z_FAR);
+		end();
+	}
+
+	// D: 背面カリング。BCE=1、NNF=0、ライト有効 
+	out[w++] = 0x8602;
+	out[w++] = CR_BCE;
+	{
+		begin(0x4, 0x9);							// 頂点法線。default color 
+		vert(160, 192, Z0); normal(FRONT); vert(250, 192, Z0); normal(FRONT);	// 192: front/front 
+		vert(160, 200, Z0); normal(BACK);  vert(250, 200, Z0); normal(BACK);		// 200: back/back（捨てる）
+		vert(160, 208, Z0); normal(FRONT); vert(250, 208, Z0); normal(BACK);		// 208: front/back 
+		end();
+		begin(0x4, 0xa);							// 面法線。default color 
+		vert(160, 216, Z0); vert(250, 216, Z0); normal(BACK);						// 216: back（捨てる）
+		vert(160, 224, Z0); vert(250, 224, Z0); normal(FRONT);					// 224: front 
+		end();
+		begin(0x4, 0x0);							// 法線なし 
+		out[w++] = IC(63, 1); vert(160, 232, Z0);
+		out[w++] = IC(20, 5); vert(250, 232, Z0);									// 232: 色が変わる 
+		end();
+	}
+
+	// E: Poly line option 2。[x,y,z]、[c,x,y,z,fn] x3。面法線は正面向き 
+	out[w++] = 0x8602;
+	out[w++] = CR_BASE;
+	{
+		begin(0x3, 0x2);
+		vert(8, 236, Z0);
+		out[w++] = IC(63, 2); vert(26, 230, Z0); normal(FRONT);
+		out[w++] = IC(63, 4); vert(44, 236, Z0); normal(FRONT);
+		out[w++] = IC(63, 6); vert(62, 230, Z0); normal(FRONT);
+		end();
+	}
+	(void)capacity;
+	return (w);
 }
 // スプライトのテスト。パターンは、TestTextureInitがバンク2の左上に置いた16x16のチェッカー
 // （4x4のブロック。(1,1)と(2,2)のブロックは透明）。SCTは、バンクTEST_SPRITE_BANKの先頭から置く。
@@ -1052,7 +1168,7 @@ void Core::TestTextureInit()
 	};
 #if 0
 	const u32 tri[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
-	u16 words[2][64];
+	u16 words[2][TEST_MACRO_WORDS_MAX];
 	u32 count[2];
 	for (u32 k = 0; k < 2; k++) {
 		const u32 kind = 2;
@@ -1100,7 +1216,7 @@ void Core::TestTextureInit()
 #endif
 	const bool strip = true;
 
-	u16 words[2][64];
+	u16 words[2][TEST_MACRO_WORDS_MAX];
 	u32 count[2];
 	for (u32 k = 0; k < 2; k++) {
 		u32 w = 0;
@@ -1175,7 +1291,7 @@ void Core::TestTextureInit()
 	const u32 kind = 3;
 	const bool strip = false;
 
-	u16 words[2][64];
+	u16 words[2][TEST_MACRO_WORDS_MAX];
 	u32 count[2];
 	for (u32 k = 0; k < 2; k++) {
 		u32 w = 0;
@@ -1217,6 +1333,13 @@ void Core::TestTextureInit()
 		count[k] = w;
 	}
 #endif
+#endif
+
+#if C62EMU_TEST_LINE
+	// ラインのテスト（Poly line、Line list）を、三角形のあとに続ける 
+	for (u32 k = 0; k < 2; k++) {
+		count[k] += BuildTestLines(&words[k][count[k]], TEST_MACRO_WORDS_MAX - count[k]);
+	}
 #endif
 
 	// 長さを揃える（余りはNOP）

@@ -58,6 +58,9 @@ struct TRIANGLE {
 //   kind=7 スプライト（Sprite Controllerの起動1回分）。imageOffset/imageCountは、Sprites（t5）内のレコードの
 //          先頭（ワード）と個数。left/top/right/bottomはSprite window clip（論理座標。両端を含む）。
 //          peControl（C12M）、icMask、dpctl（HCE）、clearZ（Hidden clear中のZ比較）は積んだ時点の値 
+//   kind=8 線分（Poly line、Line list）。tri.p[0]からtri.p[1]の線分。tri.p[2]にはp[1]が入っている
+//          （色のCと、Iの補間を、三角形と同じ処理で行うため）。tri.minX..maxYは、クリップ後のbbox。
+//          maskなどのレジスタは、kind=0と同じ。テクスチャはない
 //   bufferは描き込み先のバッファ（0/1）
 struct PE_PROCESS {
 	uint		kind;
@@ -92,6 +95,7 @@ struct PE_PROCESS {
 #define	PE_PROCESS_READ				(5)
 #define	PE_PROCESS_CLEAR_TEXTURE	(6)
 #define	PE_PROCESS_SPRITE			(7)
+#define	PE_PROCESS_LINE				(8)
 // Control::Mode（C++のAurFrameProcess::MODE_*と同じ）
 #define	MODE_REAL					(0)
 #define	MODE_PROBE					(1)
@@ -480,10 +484,40 @@ bool MeshPass(uint teControl, uint meshPattern, int2 p)
 	return (((meshPattern >> bit) & 1) != 0);
 }
 
+// 線分a→bの上の画素か。上のとき、線分の上の位置（長い軸に沿った、aからの画素数n。0からlen）を返す。
+// 線分は、長いほうの軸（同じ長さならX）に沿って1画素ずつ進み、もう一方の軸は四捨五入する。
+// 端点を含む。a == bのときは、その1点（n=0、len=1）。
+// CAUTION: 直線の画素の選び方は、マニュアルに記述がない。縮退した三角形（OnSegment）と、
+//          線分（Poly line、Line list）で、同じ規則を使う 
+bool SegmentIndex(int2 a, int2 b, int2 p, out int n, out int len)
+{
+	int2 d = b - a;
+	int2 q = p - a;
+	n = 0;
+	len = 1;
+	if ((d.x == 0) && (d.y == 0)) {
+		return (all(q == int2(0, 0)));
+	}
+	if (abs(d.x) >= abs(d.y)) {
+		len = abs(d.x);
+		if ((q.x < min(0, d.x)) || (q.x > max(0, d.x))) {
+			return (false);
+		}
+		n = abs(q.x);
+		float y = (float)d.y * (float)q.x / (float)d.x;
+		return (q.y == (int)floor(y + 0.5));
+	}
+	len = abs(d.y);
+	if ((q.y < min(0, d.y)) || (q.y > max(0, d.y))) {
+		return (false);
+	}
+	n = abs(q.y);
+	float x = (float)d.x * (float)q.y / (float)d.y;
+	return (q.x == (int)floor(x + 0.5));
+}
+
 // 縮退した三角形（RJM=1で頂点が重なったもの）の、直線または点の上の画素か。
 // 2頂点が重なっているときは残りの2点を結ぶ直線、3頂点が重なっているときは点（マニュアル 注3）。
-// CAUTION: 直線の画素の選び方は、マニュアルに記述がない。
-//          長いほうの軸に沿って1画素ずつ進み、もう一方の軸は四捨五入する 
 bool OnSegment(TRIANGLE tri, int2 p)
 {
 	int2 a = int2(tri.p[0].dx, tri.p[0].dy);
@@ -491,23 +525,9 @@ bool OnSegment(TRIANGLE tri, int2 p)
 	if (all(a == b)) {
 		b = int2(tri.p[2].dx, tri.p[2].dy);
 	}
-	int2 d = b - a;
-	int2 q = p - a;
-	if ((d.x == 0) && (d.y == 0)) {
-		return (all(q == int2(0, 0)));
-	}
-	if (abs(d.x) >= abs(d.y)) {
-		if ((q.x < min(0, d.x)) || (q.x > max(0, d.x))) {
-			return (false);
-		}
-		float y = (float)d.y * (float)q.x / (float)d.x;
-		return (q.y == (int)floor(y + 0.5));
-	}
-	if ((q.y < min(0, d.y)) || (q.y > max(0, d.y))) {
-		return (false);
-	}
-	float x = (float)d.x * (float)q.y / (float)d.y;
-	return (q.x == (int)floor(x + 0.5));
+	int n;
+	int len;
+	return (SegmentIndex(a, b, p, n, len));
 }
 
 // 符号つき16bitの取り出し（下位、上位）
@@ -530,7 +550,8 @@ int Hi16(uint w)
 // 書き込み：Display bufferの下位12bit=色（PDDのときは書かない）、上位4bit=Flag setをORする。
 //          Z bufferはZWENのとき書く（PDDでも書く）。PVLDは、Flag setで立てる（自動では立てない）。
 // CAUTION: PE mask / PE target（WBEN）は、スプライトには効かせない（PEを通らない）。メッシュも効かない。
-//          Z比較は、PEと同じ Zd <= Zs。Hidden clearのとき、PVLD[1]=0の画素のZdはclear Z// 衝突判定（CDEN=1で、collectが真のとき）：描く画素（透明でなく、Z比較を通った）ごとに、描き込む前の
+//          Z比較は、PEと同じ Zd <= Zs。Hidden clearのとき、PVLD[1]=0の画素のZdはclear Z。
+// 衝突判定（CDEN=1で、collectが真のとき）：描く画素（透明でなく、Z比較を通った）ごとに、描き込む前の
 //   Display bufferのbit15:12と、Flag checkのANDを、CDres.idxのフィールドへORする。
 //   自分のFlag setの書き込みの前の値を使う。
 // CAUTION: Z比較に落ちた画素は、判定しない（マニュアルに記述がない）。
@@ -759,6 +780,8 @@ void main(
 			}
 		}
 		else if (valid) {
+
+			// kind=0 三角形、kind=8 線分。画素の判定とZ、色の重みだけが違い、以降の画素の処理は共通 
 			TRIANGLE tri = e.tri;
 			int e0 = Edge(int2(tri.p[0].dx, tri.p[0].dy), int2(tri.p[1].dx, tri.p[1].dy), p);
 			int e1 = Edge(int2(tri.p[1].dx, tri.p[1].dy), int2(tri.p[2].dx, tri.p[2].dy), p);
@@ -774,9 +797,32 @@ void main(
 			// 第1頂点の値になる（マニュアル 注3）。色の重みを頂点0だけにする。
 			// CAUTION: 「第1頂点」は、コマンドパケットで最初に入力された頂点だが、ストリップの偶数番目の
 			//          三角形は、TEが頂点を入れ替えて渡すので、入れ替えたあとの頂点0になる 
+			// 線分（kind=8）は、端点0→端点1の線分の上の画素で、Zと色のIを、線分の上の位置で線形補間する。
+			// 重みは、e0=0、e2=n（長い軸に沿った端点0からの画素数）、e1=len-n（lenは長い軸の長さ）にする。
+			// こうすると、三角形の補間式がそのまま使え、和（e0+e1+e2）はlenになる。
+			// Zは、32bitに収まる整数の計算で、小数部を切り捨てる（端点では、端点のZになる）。
+			// CAUTION: 線分のZ、Iの補間の方法は、マニュアルに記述がない。三角形と同じ「線形、小数部切り捨て」にする 
 			bool hit = false;
 			uint zs = (uint)tri.p[0].z;
-			if (tri.area != 0) {
+			if (e.kind == PE_PROCESS_LINE) {
+				int n;
+				int len;
+				hit = inBox && SegmentIndex(int2(tri.p[0].dx, tri.p[0].dy), int2(tri.p[1].dx, tri.p[1].dy), p, n, len);
+				e0 = 0;
+				e1 = len - n;
+				e2 = n;
+				// z0 + floor(n * dz / len)。dz = len * dzq + dzr（0 <= dzr < len）に分けて、32bitを超えないようにする。
+				// デバイス座標のZは、クリップ前の範囲（-8.5〜7.0）なので、dzは100万近くになりうる 
+				int dz = tri.p[1].z - tri.p[0].z;
+				int dzq = dz / len;
+				int dzr = dz - dzq * len;
+				if (dzr < 0) {
+					dzr += len;
+					dzq -= 1;
+				}
+				zs = (uint)(tri.p[0].z + n * dzq + (n * dzr) / len);
+			}
+			else if (tri.area != 0) {
 				hit = inside && inBox;
 				float sum = (float)(e0 + e1 + e2);
 				float dz1 = (float)(tri.p[1].z - tri.p[0].z);

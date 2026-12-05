@@ -70,6 +70,8 @@ public:
 	virtual void pushTriangleD(u16 *cmd) override;
 	virtual void pushTriangleDG(u16 *cmd) override;
 	virtual void pushTriangleDF(u16 *cmd) override;
+	virtual void pushPolyline(u8 option, u16 *cmd, u8 index) override;
+	virtual void pushLine(u8 option, u16 *cmd) override;
 	virtual void writeReg(u8 option, u16 *data) override;
 	virtual void writeRegAddr(u16 addr, u16 data) override;
 	virtual void readReg(u8 option) override;
@@ -88,9 +90,12 @@ private:
 	void TransformV(IAurRasterizer::VERTEX *out, const u16 *p);
 	void TransformD(IAurRasterizer::VERTEX *out, const u16 *p);
 	void TransformT(IAurRasterizer::VERTEX *out, const u16 *p);
-	u16 LightFactor(const u16 *normal);
-	void PushStrip(const IAurRasterizer::VERTEX &curr, u8 index, bool facetColor);
+	u16 LightFactor(const u16 *normal, bool *backFacing = nullptr);
+	void PushStrip(const IAurRasterizer::VERTEX *curr, u8 index, bool facetColor);
+	void PushPolyline(const IAurRasterizer::VERTEX *curr, u8 index, bool facetColor, bool hasNormal, bool back);
+	bool LineCulled(bool hasNormal, bool back0, bool back1);
 	u32 KickTriangle(const IAurRasterizer::VERTEX v[3]);
+	u32 KickLine(const IAurRasterizer::VERTEX v[2], bool culled);
 
 	ICmdBus			*mBus;
 	IAurRasterizer	*mRasterizer;
@@ -103,6 +108,10 @@ private:
 
 	// トライアングルストリップのキャッシュ 
 	IAurRasterizer::VERTEX	mStrip[2];
+
+	// ポリラインの、直前の頂点。backは、その頂点の法線がビュー座標系で裏向き（Zが負）か 
+	IAurRasterizer::VERTEX	mPolyPrev;
+	bool	mPolyBack;
 };
 
 }	// c6273

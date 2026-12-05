@@ -37,6 +37,8 @@ TE::TE(
 	mCore = new TECopCore();
 	mCop = new TECopMtx(mReg, mCore);
 	mLight = new TECopLight(mReg, mCore);
+	mPolyPrev = {};
+	mPolyBack = false;
 }
 //--------------------------------------------------------------------------------------------------
 // ~TE
@@ -88,7 +90,7 @@ void TE::pushStripV(u16 *cmd, u8 index)
 	// [c,x,y,z]
 	IAurRasterizer::VERTEX curr;
 	TransformV(&curr, cmd);
-	PushStrip(curr, index, false);
+	PushStrip(&curr, index, false);
 }
 //--------------------------------------------------------------------------------------------------
 // pushStripVG
@@ -103,7 +105,7 @@ void TE::pushStripVG(u16 *cmd, u8 index)
 	IAurRasterizer::VERTEX curr;
 	TransformV(&curr, cmd);
 	curr.I = LightFactor(&cmd[4]);
-	PushStrip(curr, index, false);
+	PushStrip(&curr, index, false);
 }
 //--------------------------------------------------------------------------------------------------
 // pushStripVF
@@ -125,7 +127,7 @@ void TE::pushStripVF(u16 *cmd, u8 index)
 		TransformV(&curr, cmd);
 		curr.I = LightFactor(&cmd[4]);
 	}
-	PushStrip(curr, index, true);
+	PushStrip(&curr, index, true);
 }
 //--------------------------------------------------------------------------------------------------
 // pushStripT
@@ -138,7 +140,7 @@ void TE::pushStripT(u16 *cmd, u8 index)
 {
 	IAurRasterizer::VERTEX curr;
 	TransformT(&curr, cmd);
-	PushStrip(curr, index, false);
+	PushStrip(&curr, index, false);
 }
 //--------------------------------------------------------------------------------------------------
 // pushStripTG
@@ -152,7 +154,7 @@ void TE::pushStripTG(u16 *cmd, u8 index)
 	IAurRasterizer::VERTEX curr;
 	TransformT(&curr, cmd);
 	curr.I = LightFactor(&cmd[5]);
-	PushStrip(curr, index, false);
+	PushStrip(&curr, index, false);
 }
 //--------------------------------------------------------------------------------------------------
 // pushStripTF
@@ -169,7 +171,7 @@ void TE::pushStripTF(u16 *cmd, u8 index)
 		// 面法線は、三角形の最後の頂点に付いている 
 		curr.I = LightFactor(&cmd[5]);
 	}
-	PushStrip(curr, index, true);
+	PushStrip(&curr, index, true);
 }
 //--------------------------------------------------------------------------------------------------
 // pushStripD
@@ -183,7 +185,7 @@ void TE::pushStripD(u16 *cmd, u8 index)
 	// [x,y,z]
 	IAurRasterizer::VERTEX curr;
 	TransformD(&curr, cmd);
-	PushStrip(curr, index, false);
+	PushStrip(&curr, index, false);
 }
 //--------------------------------------------------------------------------------------------------
 // pushStripDG
@@ -198,7 +200,7 @@ void TE::pushStripDG(u16 *cmd, u8 index)
 	IAurRasterizer::VERTEX curr;
 	TransformD(&curr, cmd);
 	curr.I = LightFactor(&cmd[3]);
-	PushStrip(curr, index, false);
+	PushStrip(&curr, index, false);
 }
 //--------------------------------------------------------------------------------------------------
 // pushStripDF
@@ -216,7 +218,7 @@ void TE::pushStripDF(u16 *cmd, u8 index)
 		// 面法線は、三角形の最後の頂点に付いている 
 		curr.I = LightFactor(&cmd[3]);
 	}
-	PushStrip(curr, index, true);
+	PushStrip(&curr, index, true);
 }
 //--------------------------------------------------------------------------------------------------
 // pushTriangleV
@@ -370,6 +372,147 @@ void TE::pushTriangleDF(u16 *cmd)
 		v[i].I = light;
 	}
 	KickTriangle(v);	
+}
+//--------------------------------------------------------------------------------------------------
+// pushPolyline
+// Desc		: プリミティブキック （ポリライン）。頂点を1つ受け取り、2つ目以降は、直前の頂点との線分をキックする 
+// Param	: オプション 
+//			: 頂点 
+//			:   0x0 [c,x,y,z]
+//			:   0x1 [c,x,y,z,nx,ny,nz]
+//			:   0x2 頂点の番号が0のとき [x,y,z]。1以降のとき [c,x,y,z,fnx,fny,fnz]
+//			:   0x8 [x,y,z]
+//			:   0x9 [x,y,z,nx,ny,nz]
+//			:   0xa 頂点の番号が0のとき [x,y,z]。1以降のとき [x,y,z,fnx,fny,fnz]
+//			: 頂点の番号 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void TE::pushPolyline(u8 option, u16 *cmd, u8 index)
+{
+	IAurRasterizer::VERTEX curr;
+	bool facet = false;
+	bool hasNormal = false;
+	bool back = false;
+	switch (option) {
+	case 0x0:
+		TransformV(&curr, cmd);
+		break;
+	case 0x1:
+		TransformV(&curr, cmd);
+		curr.I = LightFactor(&cmd[4], &back);
+		hasNormal = true;
+		break;
+	case 0x2:
+		facet = true;
+		hasNormal = true;
+		if (index < 1) {
+			// 最初の頂点は座標だけ。色と法線は、2頂点目に付く 
+			const u16 w[4] = { 0, cmd[0], cmd[1], cmd[2] };
+			TransformV(&curr, w);
+		}
+		else {
+			TransformV(&curr, cmd);
+			curr.I = LightFactor(&cmd[4], &back);
+		}
+		break;
+	case 0x8:
+		TransformD(&curr, cmd);
+		break;
+	case 0x9:
+		TransformD(&curr, cmd);
+		curr.I = LightFactor(&cmd[3], &back);
+		hasNormal = true;
+		break;
+	case 0xa:
+		facet = true;
+		hasNormal = true;
+		TransformD(&curr, cmd);
+		if (index >= 1) {
+			curr.I = LightFactor(&cmd[3], &back);
+		}
+		break;
+	default:
+		return;
+	}
+	PushPolyline(&curr, index, facet, hasNormal, back);
+}
+//--------------------------------------------------------------------------------------------------
+// pushLine
+// Desc		: プリミティブキック （ラインリスト）。線分1本 
+// Param	: オプション 
+//			: 線分 
+//			:   0x0 [c,x,y,z] x2
+//			:   0x1 [c,x,y,z,nx,ny,nz] x2
+//			:   0x2 [x,y,z][c][x,y,z][fnx,fny,fnz]
+//			:   0x8 [x,y,z] x2
+//			:   0x9 [x,y,z,nx,ny,nz] x2
+//			:   0xa [x,y,z][x,y,z][fnx,fny,fnz]
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void TE::pushLine(u8 option, u16 *cmd)
+{
+	IAurRasterizer::VERTEX v[2];
+	bool hasNormal = false;
+	bool back[2] = { false, false };
+	switch (option) {
+	case 0x0:
+		for (s32 i = 0; i < 2; i++) {
+			TransformV(&v[i], &cmd[i * 4]);
+		}
+		break;
+	case 0x1:
+		hasNormal = true;
+		for (s32 i = 0; i < 2; i++) {
+			TransformV(&v[i], &cmd[i * 7]);
+			v[i].I = LightFactor(&cmd[i * 7 + 4], &back[i]);
+		}
+		break;
+	case 0x2:
+	{
+		// 面の色は、2頂点とも同じ。面法線から求めた倍率も、2頂点に使う 
+		hasNormal = true;
+		const u16 facetColor = cmd[3];
+		const u16 w[2][4] = {
+			{ facetColor, cmd[0], cmd[1], cmd[2] },
+			{ facetColor, cmd[4], cmd[5], cmd[6] },
+		};
+		bool facetBack = false;
+		const u16 light = LightFactor(&cmd[7], &facetBack);
+		for (s32 i = 0; i < 2; i++) {
+			TransformV(&v[i], w[i]);
+			v[i].I = light;
+			back[i] = facetBack;
+		}
+		break;
+	}
+	case 0x8:
+		for (s32 i = 0; i < 2; i++) {
+			TransformD(&v[i], &cmd[i * 3]);
+		}
+		break;
+	case 0x9:
+		hasNormal = true;
+		for (s32 i = 0; i < 2; i++) {
+			TransformD(&v[i], &cmd[i * 6]);
+			v[i].I = LightFactor(&cmd[i * 6 + 3], &back[i]);
+		}
+		break;
+	case 0xa:
+	{
+		hasNormal = true;
+		bool facetBack = false;
+		const u16 light = LightFactor(&cmd[6], &facetBack);
+		for (s32 i = 0; i < 2; i++) {
+			TransformD(&v[i], &cmd[i * 3]);
+			v[i].I = light;
+			back[i] = facetBack;
+		}
+		break;
+	}
+	default:
+		return;
+	}
+	KickLine(v, LineCulled(hasNormal, back[0], back[1]));
 }
 //--------------------------------------------------------------------------------------------------
 // writeReg
@@ -533,14 +676,20 @@ void TE::syncTE()
 // LightFactor
 // Desc		: 法線から明るさの倍率を求める 
 // Param	: 法線 [x,y,z]（モデル座標系。1.0.15）
+//			: 出力。法線がビュー座標系で裏向き（Zが負。NNFで反転する前）か。ラインの背面カリングに使う。
+//			: nullptrなら求めない 
 // Return	: 倍率（1.0.15）。ライト計算を行わないときはC62EMU_AUR_LIGHT_NONE 
 //--------------------------------------------------------------------------------------------------
-u16 TE::LightFactor(const u16 *normal)
+u16 TE::LightFactor(const u16 *normal, bool *backFacing)
 {
-	// ライト計算は、I-Cカラーモードで、LTEN=1のときだけ行う 
+	// CAUTION	: 法線のZがちょうど0のときは、表向き（+Z）として扱う（マニュアルに記述がない）
+	
+	// ライト計算は、I-Cカラーモードで、LTEN=1のときだけ行う。
+	// ラインの背面カリングのために向きだけが必要なときは、ライト計算をしなくても法線を変換する 
 	const u16 mask = C6273_TE_CR_LTEN | C6273_TE_CR_ICM;
 	u16 cr = mReg->readControl();
-	if ((cr & mask) != mask) {
+	const bool lighting = ((cr & mask) == mask);
+	if (!lighting && (backFacing == nullptr)) {
 		return (C62EMU_AUR_LIGHT_NONE);
 	}
 
@@ -548,6 +697,12 @@ u16 TE::LightFactor(const u16 *normal)
 	VEC3 n = { (s16)normal[0], (s16)normal[1], (s16)normal[2] };
 	VEC3 nv;
 	mCop->transformNormal(nv, n);
+	if (backFacing != nullptr) {
+		*backFacing = (nv[2] < 0);
+	}
+	if (!lighting) {
+		return (C62EMU_AUR_LIGHT_NONE);
+	}
 
 	// NNF=1のとき、ビュー座標系でZ方向が負の法線を反転する。
 	// BCE=1で裏向きの三角形は、ラスタライザが捨てるので、ここでは区別しない（マニュアル 3.6.8.6 注1）。
@@ -567,10 +722,10 @@ u16 TE::LightFactor(const u16 *normal)
 //			: 真=面カラー（最後の頂点の色を三角形の3頂点に使う）
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void TE::PushStrip(const IAurRasterizer::VERTEX &curr, u8 index, bool facetColor)
+void TE::PushStrip(const IAurRasterizer::VERTEX *curr, u8 index, bool facetColor)
 {
 	if (index < 2) {
-		mStrip[index] = curr;
+		mStrip[index] = *curr;
 		return;
 	}
 
@@ -587,14 +742,14 @@ void TE::PushStrip(const IAurRasterizer::VERTEX &curr, u8 index, bool facetColor
 		tri[0] = mStrip[1];
 		tri[1] = mStrip[0];
 	}
-	tri[2] = curr;
+	tri[2] = *curr;
 
 	// 面カラーと面法線は、三角形の最後の頂点に付いている 
 	if (facetColor) {
-		tri[0].C = curr.C;
-		tri[1].C = curr.C;
-		tri[0].I = curr.I;
-		tri[1].I = curr.I;
+		tri[0].C = curr->C;
+		tri[1].C = curr->C;
+		tri[0].I = curr->I;
+		tri[1].I = curr->I;
 	}
 
 	// ラスタライザに投げる 
@@ -602,7 +757,63 @@ void TE::PushStrip(const IAurRasterizer::VERTEX &curr, u8 index, bool facetColor
 
 	// 頂点をキャッシュする 
 	mStrip[0] = mStrip[1];
-	mStrip[1] = curr;
+	mStrip[1] = *curr;
+}
+//--------------------------------------------------------------------------------------------------
+// PushPolyline
+// Desc		: ポリラインの頂点を1つ受け取り、2つ目以降は、直前の頂点との線分をラスタライザに投げる 
+// Param	: 変換済みの頂点 
+//			: 頂点の番号 
+//			: 真=面カラー（線分の終点の色と倍率を、線分の2頂点に使う）
+//			: 真=法線がある（背面カリングの対象）
+//			: 法線がビュー座標系で裏向きか 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void TE::PushPolyline(
+	const IAurRasterizer::VERTEX *curr, u8 index, bool facetColor, bool hasNormal, bool back)
+{
+	if (index == 0) {
+		mPolyPrev = *curr;
+		mPolyBack = back;
+		return;
+	}
+
+	IAurRasterizer::VERTEX seg[2] = { mPolyPrev, *curr };
+	bool prevBack = mPolyBack;
+
+	// 面カラーと面法線は、線分の終点の頂点に付いている 
+	if (facetColor) {
+		seg[0].C = curr->C;
+		seg[0].I = curr->I;
+		prevBack = back;
+	}
+
+	KickLine(seg, LineCulled(hasNormal, prevBack, back));
+
+	// 頂点をキャッシュする 
+	mPolyPrev = *curr;
+	mPolyBack = back;
+}
+//--------------------------------------------------------------------------------------------------
+// LineCulled
+// Desc		: ラインの背面カリング。BCE=1のとき、法線を持つラインが対象になる（マニュアル 3.6.8.6）。
+//			: NNF=1のときは、裏向きの法線を反転して描くので、捨てない 
+// Param	: 真=法線がある 
+//			: 端点0、1の法線が、ビュー座標系で裏向き（Zが負）か 
+// Return	: 真=捨てる 
+// CAUTION	: 2端点の向きが違うときは、描く（両方が裏向きのときだけ捨てる）。
+//			: マニュアルに記述がない 
+//--------------------------------------------------------------------------------------------------
+bool TE::LineCulled(bool hasNormal, bool back0, bool back1)
+{
+	if (!hasNormal) {
+		return (false);
+	}
+	u16 cr = mReg->readControl();
+	if (((cr & C6273_TE_CR_BCE) == 0) || ((cr & C6273_TE_CR_NNF) != 0)) {
+		return (false);
+	}
+	return (back0 && back1);
 }
 //--------------------------------------------------------------------------------------------------
 // TransformV
@@ -701,6 +912,41 @@ u32 TE::KickTriangle(const IAurRasterizer::VERTEX *v)
 
 	// 段2: PEが処理する画素をピクセルFIFOに積む。
 	// 1画素あたりのクロックはPEが自分の設定（Z比較など）から決める 
+	mPixelFifo->push(pixels);
+	return (pixels);
+}
+//--------------------------------------------------------------------------------------------------
+// KickLine
+// Desc		: ラスタライザーに線分を飛ばす。頂点の変換は済んでいるので、その時間は
+//			: 呼び出し前に課金されている。ここは、ラスタライズの時間だけを課金する 
+// Param	: 入力 
+//			: 真=背面カリングで捨てる（ラスタライズの時間はかからない）
+// Return	: 画素数 
+// CAUTION	: 線分の画素数と時間は、実機の値が不明。三角形と同じ、1画素あたりの定数を使う 
+//--------------------------------------------------------------------------------------------------
+u32 TE::KickLine(const IAurRasterizer::VERTEX *v, bool culled)
+{
+	if (culled) {
+		return (0);
+	}
+	const s16 clip[4] = {
+		(s16)mReg->getReg(C6273_TEADDR_WINCLIP_LEFT),
+		(s16)mReg->getReg(C6273_TEADDR_WINCLIP_TOP),
+		(s16)mReg->getReg(C6273_TEADDR_WINCLIP_RIGHT),
+		(s16)mReg->getReg(C6273_TEADDR_WINCLIP_BOTTOM),
+	};
+	const s16 st[4] = {
+		(s16)mReg->getReg(C6273_TEADDR_WINSCALE_X),
+		(s16)mReg->getReg(C6273_TEADDR_WINTRANS_X),
+		(s16)mReg->getReg(C6273_TEADDR_WINSCALE_Y),
+		(s16)mReg->getReg(C6273_TEADDR_WINTRANS_Y),
+	};
+	u16 cr = mReg->getReg(C6273_TEADDR_CTRLREG);
+	u16 meshPattern = mReg->readMeshPattern();
+	u32 pixels = mRasterizer->drawLine(v, clip, st, cr, meshPattern);
+
+	// 段1、段2は三角形と同じ 
+	mBus->onCost(CmdCostKind::Raster, pixels * C6273_CLK_RASTER_PIXEL);
 	mPixelFifo->push(pixels);
 	return (pixels);
 }

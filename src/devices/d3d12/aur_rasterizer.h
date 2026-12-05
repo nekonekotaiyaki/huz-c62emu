@@ -38,6 +38,8 @@ public:
 	// IAurRasterizer
 	virtual u32 drawTriangle(
 		const VERTEX v[3], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern) override;
+	virtual u32 drawLine(
+		const VERTEX v[2], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern) override;
 	virtual void swap(
 		u16 dpctl,
 		u16 peControl,
@@ -158,6 +160,15 @@ private:
 	};
 
 	s32 InitBuffers(ID3D12Device *dev);
+	bool SetupVertex(
+		TRIANGLE::POINT *out,
+		const IAurRasterizer::VERTEX &v,
+		const s16 *st);
+	bool SetupLine(
+		TRIANGLE *out,
+		const IAurRasterizer::VERTEX v[2],
+		const s16 *clip,
+		const s16 *st);
 	bool SetupTriangle(
 		TRIANGLE *out,
 		const IAurRasterizer::VERTEX v[3],

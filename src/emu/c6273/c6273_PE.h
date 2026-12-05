@@ -51,6 +51,8 @@ public:
 	virtual void readRegAddr(u16 addr) override { }
 	virtual void writeReg(u8 option, u16 *data) override;
 	virtual void writeRegAddr(u16 addr, u16 data) override { }
+	virtual void pushPolyline(u8 option, u16 *cmd, u8 index) override { }
+	virtual void pushLine(u8 option, u16 *cmd) override { }
 
 	// IPixelTiming
 	virtual u32 clocksPerPixel() override;

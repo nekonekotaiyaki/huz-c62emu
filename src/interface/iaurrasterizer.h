@@ -67,6 +67,11 @@ public:
 	virtual ~IAurRasterizer() { }
 	virtual u32 drawTriangle(
 		const VERTEX v[3], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern) = 0;
+
+	// 線分（Poly line、Line list）の描画。引数は、drawTriangleと同じ（頂点が2つ）。
+	virtual u32 drawLine(
+		const VERTEX v[2], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern) = 0;
+		
 	virtual void swap(
 		u16 dpctl,
 		u16 peControl,
