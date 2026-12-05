@@ -616,53 +616,41 @@ void TE::matrixCopy(u8 kind)
 }
 //--------------------------------------------------------------------------------------------------
 // vertextest
-// Desc		: 頂点配列のバウンディングボックスデータをsource matrix[6]に返す 
-// Param	: 頂点配列 
+// Desc		: 頂点配列をビュー座標系へ変換し、最大値、最小値をsource matrix[0..5]へ返す。
+//			: source matrix[0..2]=X,Y,Z最大値、[3..5]=X,Y,Z最小値（1.8.7）。
+//			: 比較の初期値は、あらかじめsource matrix[0..5]に書いてある値 
+// Param	: 頂点配列（モデル座標 1.0.15） 
 //			: データ数（xyzばらばら） 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 void TE::vertextest(s16 *vertices, u16 num)
 {
-	VEC3 verts[256];
-	u32 n = 0;
-	for (s32 i = 0; i < (s32)num; i += 3) {
-		verts[n][0] = vertices[0];
-		verts[n][1] = vertices[1];
-		verts[n][2] = vertices[2];
-		vertices += 3;
-		n++;
-	}
+	// 初期値 
+	s16 result[6];
+	mReg->readSourceMtx6(result);
 
-	s16 result[6] = {
-		verts[0][0], verts[0][1], verts[0][2],
-		verts[0][0], verts[0][1], verts[0][2],
-	};
+	for (s32 i = 0; i + 2 < (s32)num; i += 3) {
+		// CAUTION: 変換にどの行列を使うかは、マニュアルに記述がない。
+		//          object matrixは、描画の頂点変換に使う行列で、Mobj = Mp・Mwv・Mmw（射影まで含む）。
+		//          ワールド座標系はハードウェアにないため、モデル座標系から透視変換の手前までが
+		//          Mwv・Mmwにあたる。用途が違う。
+		//          Vertex testは、ビュー座標系のバウンディングボックスを求めるため、
+		//          matrix opで作ったdestination matrix（ビュー行列）で変換するとした。
+		//          ビュー座標系なので透視除算はしない。source matrixは結果の置き場なので使えない 
+		VEC3 in = { vertices[i], vertices[i + 1], vertices[i + 2] };
+		VEC3 xyz;
+		mCop->transformVertexDest(xyz, in);
 
-
-	// 探す 
-	for (s32 i = 0; i < (s32)n; i++) {
-		VEC3 v = { verts[i][0], verts[i][1], verts[i][2] };
-
-		// 最小 xyz
-		if (v[0] < result[0]) {
-			result[0] = v[0];
-		}
-		if (v[1] < result[1]) {
-			result[1] = v[1];
-		}
-		if (v[2] < result[2]) {
-			result[2] = v[2];
-		}
-
-		// 最大 xyz
-		if (v[0] > result[3]) {
-			result[3] = v[0];
-		}
-		if (v[1] > result[4]) {
-			result[4] = v[1];
-		}
-		if (v[2] > result[5]) {
-			result[5] = v[2];
+		for (s32 k = 0; k < 3; k++) {
+			s16 v = xyz[k];
+			// 最大 
+			if (v > result[k]) {
+				result[k] = v;
+			}
+			// 最小 
+			if (v < result[3 + k]) {
+				result[3 + k] = v;
+			}
 		}
 	}
 	mReg->writeSourceMtx6(result);

@@ -35,6 +35,9 @@ public:
 	// Mtx4x4 x VEC4 を行う 
 	void transformVertex(VEC4 out, const VEC3 in);
 
+	// Mtx4x4（destination matrix） x VEC4 を行う。透視除算はしない（Vertex test用） 
+	void transformVertexDest(VEC3 out, const VEC3 in);
+
 	// Normal Matrix(3x3) x VEC3 を行う（結果は1.0.15）
 	void transformNormal(VEC3 out, const VEC3 in);
 

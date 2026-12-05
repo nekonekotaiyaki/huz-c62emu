@@ -153,6 +153,25 @@ void TECopMtx::transformVertex(VEC4 out, const VEC3 in)
 }
 
 //--------------------------------------------------------------------------------------------------
+// transformVertexDest
+// Desc		: destination matrixによる頂点変換（Vertex test用）。透視除算はしない 
+// Param	: 出力先（x,y,z） 
+//			: 入力（x,y,z。1.0.15） 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void TECopMtx::transformVertexDest(VEC3 out, const VEC3 in)
+{
+	const s32 v[4] = { in[0], in[1], in[2], (1 << 15) };	// w=1 (1.0.15)
+
+	for (s32 i = 0; i < 3; i++) {
+		s32 acc = 0;
+		for (s32 j = 0; j < 4; j++) {
+			acc += mCore->mul(mDest[i][j], v[j]);
+		}
+		out[i] = (s16)(acc >> 15);
+	}
+}
+//--------------------------------------------------------------------------------------------------
 // transformNormal
 // Desc		: 法線の変換（ビュー座標系へ）
 // Param	: 出力先 
