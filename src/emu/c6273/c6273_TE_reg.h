@@ -88,8 +88,8 @@
 #define C6273_TE_CR_TTST3				(3 << 6)	// TE test (CAUTION: 使用禁止)
 #define C6273_TE_CR_LTEN				(1 << 5)	// Light Enable
 #define C6273_TE_CR_SPEN				(1 << 4)	// Specular Enable
+#define C6273_TE_CR_SOVF				(1 << 3)	// Skip overflow check（オーバーフロー検出は未実装のため、動作は変わらない）
 #define C6273_TE_CR_BCE					(1 << 2)	// Backface Cull Enable
-#define C6273_TE_CR_BDE					(1 << 1)	// Backface Draw Enable
 #define C6273_TE_CR_NNF					(1 << 1)	// Negative Normal Flip
 #define C6273_TE_CR_ICM					(1 << 0)	// I-C Mode 
 
