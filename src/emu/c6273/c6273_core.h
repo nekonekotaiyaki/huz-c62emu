@@ -54,6 +54,7 @@ public:
 
 private:
 	void UpdateVblank();
+	void CompareRasterHit(bool interrupt);
 	void OnVblankStart();
 	void OnHblank();
 	void OnFrameSync();
@@ -71,6 +72,7 @@ private:
 	// ビデオタイミング 
 	u32		mDot;		// 水平カウンタ。HSYNC立ち下がりからのドット数 
 	s32		mRaster;	// 垂直カウンタ。VSYNC立ち下がりからのHSYNC数（ラスター）
+	bool	mRasterHit;	// Raster hitの比較器の出力。ラスターカウンタとRHCが一致している
 	u16		mHtim;		// HSYNCでラッチしたHTIM 
 	u16		mVtim;		// VSYNCでラッチしたVTIM 
 	u32		mVblRemain;	// Frame syncまでの残りVBlank数 
