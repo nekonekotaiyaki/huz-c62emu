@@ -52,6 +52,7 @@ Core::Core(IAurRasterizer *r)
 	// 内部カウンタ 
 	mDot = 0;
 	mRaster = 0;
+	mRasterHit = false;
 	mVblRemain = 0;
 }
 //--------------------------------------------------------------------------------------------------
@@ -106,6 +107,7 @@ void Core::reset()
 	// 内部カウンタはクリアする。HTIM、VTIMのラッチはレジスタに従う 
 	mDot = 0;
 	mRaster = 0;
+	mRasterHit = (mRaster == (s32)mReg->getReg(C6273_REG_RHIT));
 	mVblRemain = 0;
 	mHtim = mReg->getReg(C6273_REG_HTIM);
 	mVtim = mReg->getReg(C6273_REG_VTIM);
@@ -199,6 +201,9 @@ void Core::onHsync()
 	mRaster++;
 	UpdateVblank();
 
+	// Raster hit。ラスターカウンタが、RHCと一致したら割り込み 
+	CompareRasterHit(true);
+
 	// 次のラスターで読むfrontなどをラッチする 
 	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE);
 
@@ -226,6 +231,10 @@ void Core::onVsync()
 	// 垂直を数え直す。VTIMは次のVSYNCから有効 
 	mRaster = 0;
 	mVtim = mReg->getReg(C6273_REG_VTIM);
+
+	// Raster hit。VSYNCによるカウンタのリセットと、比較器の一致への移行が同時になるので、
+	// 第0ラスターでは割り込みは発生しない（マニュアル） 
+	CompareRasterHit(false);
 
 	// VSYNC 
 	u16 MSTAT = mReg->getReg(C6273_REG_MSTAT);
@@ -291,6 +300,9 @@ void Core::writeReg(u8 no, u16 data)
 	case C6273_REG_SPCLIPB:
 		data &= 0x00ff;
 		break;
+	case C6273_REG_RHIT:
+		data &= 0x01ff;
+		break;
 	}
 	mReg->setReg(no, data);
 
@@ -311,6 +323,11 @@ void Core::writeReg(u8 no, u16 data)
 	// Sprite control。書き込みで、スプライト描画が起動する 
 	case C6273_REG_SPCTL:
 		mSprite->kick();
+		break;
+
+	// Raster hit。書き込んだ時点から有効。書いた値が、いまのラスターと一致すれば、割り込みが発生する 
+	case C6273_REG_RHIT:
+		CompareRasterHit(true);
 		break;
 
 	// status control reg
@@ -427,6 +444,21 @@ u16 Core::readFromTBuff(bool packed, u32 offset)
 }
 //--------------------------------------------------------------------------------------------------
 // private
+//--------------------------------------------------------------------------------------------------
+// CompareRasterHit
+// Desc		: Raster hit register（RHC）と、ラスターカウンタを比べる。
+//			: 不一致から一致に移ったときに、Raster hit割り込みを発生する 
+// Param	: 割り込みを発生してよいか 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Core::CompareRasterHit(bool interrupt)
+{
+	const bool hit = (mRaster == (s32)mReg->getReg(C6273_REG_RHIT));
+	if (hit && !mRasterHit && interrupt) {
+		mReg->SET_IRQ(C6273_INT_RHIT);
+	}
+	mRasterHit = hit;
+}
 //--------------------------------------------------------------------------------------------------
 // UpdateVblank
 // Desc		: 垂直カウンタからVBlankの状態を更新する 
