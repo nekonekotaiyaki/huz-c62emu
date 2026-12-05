@@ -349,6 +349,41 @@ u32 AurRasterizer::drawTriangle(
 	return (tri.pixels);
 }
 //--------------------------------------------------------------------------------------------------
+// drawLine
+// Desc		: 線分をラスタライズする。PE_PROCESSとして積む（積み方は、三角形と同じ）
+// Param	: 頂点リスト（2つ）
+//			: window clip register x4
+//			: window scale registger x4 
+//			: TE control register
+//			: TE mesh pattern register
+// Return	: 描画される画素数の見積もり。リジェクトなら0
+//--------------------------------------------------------------------------------------------------
+u32 AurRasterizer::drawLine(
+	const IAurRasterizer::VERTEX v[2], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern)
+{
+	TRIANGLE tri;
+	if (!SetupLine(&tri, v, clip, st)) {
+		return (0);
+	}
+
+	// テクスチャはない。PEのレジスタは、積んだ時点の値を使う（三角形と同じ）
+	bool result = mFrame->pushLine(
+		&tri,
+		mPE->mask(),
+		mPE->target(),
+		mPE->control(),
+		mPE->clearZ(),
+		mFrameReg.dpctl,
+		mPE->icMask(),
+		cr,
+		meshPattern,
+		mPE->flashIc());
+	if (!result) {
+		mDropped++;
+	}
+	return (tri.pixels);
+}
+//--------------------------------------------------------------------------------------------------
 // drawSprites
 // Desc		: スプライトの描画。起動1回分を、PE_PROCESSとして1つ積む。描き込み先は、いまのback。
 //			: パターンは、積む時点（キックした時点）のバンクの内容を使う 
@@ -676,22 +711,18 @@ void AurRasterizer::swap(
 	u32 bsl = (frameControl & AUR_FC_BSL_MASK) >> AUR_FC_BSL_SHIFT;
 	u32 bcm = dpctl & AUR_DPCTL_BCM_MASK;
 
-	// スワップ後のクリアは、従来通りBCM（とDTT）で決まる。
-	// HCEは、Video outの動作とZ比較の動作を指定するだけで、クリア動作は変えない（Appendix B 注1）。
-	// BCM=01のクリアは、色もZも行う。BCM=10（CWT）は、テクスチャのコピーでクリアする。
-	// Hidden clear（HCE=1）は、PVLD（ピクセルバリッドフラグ）を操作することで、
-	// クリア動作の時間を0にする。切り替えたあとのbackのPVLDを「未描画」にし、
-	// そのバッファに描くときのZ比較と、frontになったあとのVideo outの読み出しで、
-	// 「未描画」の画素を扱う。時間は引かない（MC）。
-	// CAUTION: PVLDの2bitが何に対応するか、Video outが読むときのフラグの戻し方は、
-	// 			マニュアルに記述がない。内容はハードウェアが制御する（1.4.2.4）。
-	// 			ここでは、PVLDをbit13:12とし、DisplayとZで別々のフラグとする。
-	// 			PE target registerのWBENと同じ並びで、PVLD[1]=Z、PVLD[0]=Display。
-	//			それぞれの書き込み（WBEN）でフラグが立つ。
-	// 			立つかどうかは、PE maskに従う（マスクに忠実。矛盾した設定は実機と同じく壊れる）。
-	// CAUTION: 実機は、PVLDを、Video outのピクセル読み出し時に「未描画」にするはずだが、
-	// 			ここではスワップ時に行う。SWV=1（Vsync）のスワップなら、
-	// 			frontは全ラスターが読まれたあとなので、結果は同じ。
+	// スワップ後のクリアは、従来通りBCM（とDTT）で決まる。HCEは、Video outの動作とZ比較の動作を指定する
+	// だけで、クリア動作は変えない（Appendix B 注1）。BCM=01のクリアは、色もZも行う。BCM=10（CWT）は、テクスチャのコピーでクリアする。
+	// Hidden clear（HCE=1）は、PVLD（ピクセルバリッドフラグ）を操作することで、クリア動作の時間を0にする。
+	// 切り替えたあとのbackのPVLDを「未描画」にし、そのバッファに描くときのZ比較と、frontになったあとの
+	// Video outの読み出しで、「未描画」の画素を扱う。時間は引かない（MC）。
+	// CAUTION: PVLDの2bitが何に対応するか、Video outが読むときのフラグの戻し方は、マニュアルに記述がない。
+	//			内容はハードウェアが制御する（1.4.2.4）。ここでは、PVLDをbit13:12とし、DisplayとZで別々の
+	//			フラグとする。PE target registerのWBENと同じ並びで、PVLD[1]=Z、PVLD[0]=Display。
+	//			それぞれの書き込み（WBEN）でフラグが立つ。立つかどうかは、PE maskに従う（マスクに忠実。
+	//			矛盾した設定は実機と同じく壊れる）。
+	// CAUTION: 実機は、PVLDを、Video outのピクセル読み出し時に「未描画」にするはずだが、ここではスワップ時に行う。
+	//			SWV=1（Vsync）のスワップなら、frontは全ラスターが読まれたあとなので、結果は同じ。
 	// CAUTION: 未描画の画素のZは、Z比較のときにPE clear Z value registerの値とみなす。
 	//			マニュアルには、HCEがZ比較の動作を指定する、とだけある。
 	// CAUTION: 実機は、256x240モード、BSL=2、SWV=1でのみ正しく動作する（Appendix B）。
@@ -975,6 +1006,126 @@ void AurRasterizer::LatchSlot(RASTER *r, u32 pos)
 }
 
 //--------------------------------------------------------------------------------------------------
+// SetupVertex
+// Desc		: 頂点1つのチェックと、デバイス座標への変換（三角形と線分で共通）
+// Param	: 出力先 
+//			: 頂点 
+//			: window scale register x4
+// Return	: 真=変換した 
+//			: 偽=リジェクト 
+//--------------------------------------------------------------------------------------------------
+bool AurRasterizer::SetupVertex(
+	TRIANGLE::POINT *out,
+	const IAurRasterizer::VERTEX &v,
+	const s16 *st)
+{
+	// リジェクト1
+	{
+		// 透視投影の W が 0 以下（ビュー座標系のZがfより大きい）。
+		// 割り算ができないため、その頂点を含むプリミティブはリジェクトされる。
+		// TEはこのとき 1/W = 0 を渡す
+		if (v.rw <= 0) {
+			return (false);
+		}
+
+		// 正規スクリーン座標系の論理領域外 
+		if ((v.x < AUR_NSC_MIN_XY) || (v.x >= AUR_NSC_MAX_XY) ||
+			(v.y < AUR_NSC_MIN_XY) || (v.y >= AUR_NSC_MAX_XY) ||
+			(v.z < AUR_NSC_MIN_Z)  || (v.z > AUR_NSC_MAX_Z)) {
+			return (false);
+		}
+	}
+
+	// 正規スクリーン座標からデバイス座標へ変換 
+	{
+		//   xd = scx * xs + trx
+		//   yd = scy * ys + try
+		//   zd = 65536 * zs + 65535
+		// scx, trx, scy, try は 1.15.0（符号付き整数）。xs, ys, zs は小数(1.0.15)なので、
+		// 積を15bit算術右シフトして整数にする。
+		// 積はs32を超えるため、ScaleFrac()で整数部と小数部に分けて計算する（結果は同じ）。
+		// 透視除算(1/Wを掛ける)はTEのtransformVertexで済んでいる。ここでは行わない
+		out->dx = ScaleFrac(st[0], v.x) + st[1];
+		out->dy = ScaleFrac(st[2], v.y) + st[3];
+		out->z = 2 * v.z + 65535;
+		out->c = v.C;
+		out->light = v.I;
+		out->rw = v.rw;
+		out->uv = ((u32)v.u & 0xff) | (((u32)v.v & 0xff) << 8);
+	}
+
+	// リジェクト2: デバイス座標系の論理領域外 
+	if ((out->dx < AUR_DEV_MIN) || (out->dx >= AUR_DEV_MAX) ||
+		(out->dy < AUR_DEV_MIN) || (out->dy >= AUR_DEV_MAX)) {
+		return (false);
+	}
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// SetupLine
+// Desc		: 線分のセットアップ。端点は頂点0、1。頂点2には頂点1を入れる（色のCと、Iの補間は、
+//			: 三角形と同じ処理を使うため）
+// Param	: 出力先 
+//			: 頂点リスト（2つ）
+//			: window clip register x4
+//			: window scale register x4
+// Return	: 真=セットアップ 
+//			: 偽=リジェクト、またはクリップ矩形の外 
+// CAUTION	: 画素数の見積もりは、クリップ後のbboxの、長い軸の画素数。実機の値は不明 
+//--------------------------------------------------------------------------------------------------
+bool AurRasterizer::SetupLine(
+	TRIANGLE *out,
+	const IAurRasterizer::VERTEX v[2],
+	const s16 *clip,
+	const s16 *st)
+{
+	out->area = 0;
+	out->pixels = 0;
+
+	// チェック、座標変換 
+	for (s32 i = 0; i < 2; i++) {
+		if (!SetupVertex(&out->p[i], v[i], st)) {
+			return (false);
+		}
+	}
+	out->p[2] = out->p[1];
+
+	// XYクリップ：bboxをクリップ矩形で絞る 
+	s32 left	= clip[0] & 0x1ff;
+	s32 top		= clip[1] & 0xff;
+	s32 right	= clip[2] & 0x1ff;
+	s32 bottom	= clip[3] & 0xff;
+	s32 minX = (out->p[0].dx < out->p[1].dx) ? out->p[0].dx : out->p[1].dx;
+	s32 maxX = (out->p[0].dx < out->p[1].dx) ? out->p[1].dx : out->p[0].dx;
+	s32 minY = (out->p[0].dy < out->p[1].dy) ? out->p[0].dy : out->p[1].dy;
+	s32 maxY = (out->p[0].dy < out->p[1].dy) ? out->p[1].dy : out->p[0].dy;
+	const s32 absDx = maxX - minX;
+	const s32 absDy = maxY - minY;
+	if (minX < left) {
+		minX = left;
+	}
+	if (minY < top) {
+		minY = top;
+	}
+	if (maxX > right) {
+		maxX = right;
+	}
+	if (maxY > bottom) {
+		maxY = bottom;
+	}
+	if ((minX > maxX) || (minY > maxY)) {
+		return (false);
+	}
+	out->minX = minX;
+	out->maxX = maxX;
+	out->minY = minY;
+	out->maxY = maxY;
+
+	// 画素数の見積もり。長い軸（同じ長さならX）のクリップ後の画素数 
+	out->pixels = (u32)((absDx >= absDy) ? (maxX - minX + 1) : (maxY - minY + 1));
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
 // SetupTriangle
 // Desc		: セットアップ 
 // Param	: 出力先 
@@ -1002,51 +1153,9 @@ bool AurRasterizer::SetupTriangle(
 	s32 bottom	= clip[3] & 0xff;
 	//printf("clip: l=%d,t=%d,r=%d,b=%d\n", left, top, right, bottom);
 
-	// チェック 
+	// チェック、座標変換 
 	for (s32 i = 0; i < 3; i++) {
-		//printf("[%d]rw=%d\n", i, v[i].rw);
-
-		// リジェクト1
-		{
-			// 透視投影の W が 0 以下（ビュー座標系のZがfより大きい）。
-			// 割り算ができないため、その頂点を含むプリミティブはリジェクトされる。
-			// TEはこのとき 1/W = 0 を渡す
-			if (v[i].rw <= 0) {
-				//printf("reject1a\n");
-				return (false);
-			}
-
-			// 正規スクリーン座標系の論理領域外 
-			if ((v[i].x < AUR_NSC_MIN_XY) || (v[i].x >= AUR_NSC_MAX_XY) ||
-				(v[i].y < AUR_NSC_MIN_XY) || (v[i].y >= AUR_NSC_MAX_XY) ||
-				(v[i].z < AUR_NSC_MIN_Z)  || (v[i].z > AUR_NSC_MAX_Z)) {
-				//printf("reject1b\n");
-				return (false);
-			}
-		}
-
-		// 正規スクリーン座標からデバイス座標へ変換 
-		{
-			//   xd = scx * xs + trx
-			//   yd = scy * ys + try
-			//   zd = 65536 * zs + 65535
-			// scx, trx, scy, try は 1.15.0（符号付き整数）。xs, ys, zs は小数(1.0.15)なので、
-			// 積を15bit算術右シフトして整数にする。
-			// 積はs32を超えるため、ScaleFrac()で整数部と小数部に分けて計算する（結果は同じ）。
-			// 透視除算(1/Wを掛ける)はTEのtransformVertexで済んでいる。ここでは行わない
-			out->p[i].dx = ScaleFrac(st[0], v[i].x) + st[1];
-			out->p[i].dy = ScaleFrac(st[2], v[i].y) + st[3];
-			out->p[i].z = 2 * v[i].z + 65535;
-			out->p[i].c = v[i].C;
-			out->p[i].light = v[i].I;
-			out->p[i].rw = v[i].rw;
-			out->p[i].uv = ((u32)v[i].u & 0xff) | (((u32)v[i].v & 0xff) << 8);
-		}
-
-		// リジェクト2: デバイス座標系の論理領域外 
-		if ((out->p[i].dx < AUR_DEV_MIN) || (out->p[i].dx >= AUR_DEV_MAX) ||
-			(out->p[i].dy < AUR_DEV_MIN) || (out->p[i].dy >= AUR_DEV_MAX)) {
-			//printf("reject2\n");
+		if (!SetupVertex(&out->p[i], v[i], st)) {
 			return (false);
 		}
 	}
