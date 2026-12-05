@@ -123,7 +123,7 @@ private:
 		u32	dpctl;			// Display control register
 		u32	clearColor;		// PE clear color value register
 		u32	clearMask;		// PE clear mask register
-		u32	padding[3];
+		u32	overlayLut[3];	// Overlay LUT[1..3]
 	};
 
 	// swap()でラッチしたレジスタ。ビデオ出力に使う 
@@ -152,11 +152,12 @@ private:
 		bool	fetched;				// 結果を読み戻した 
 	};
 	struct RASTER {
-		u32	front;		// そのラスターで読むバッファ 
-		u32	pos;		// そのラスターの時点までに積まれたPE_PROCESSの数 
-		u32	dpctl;		// Display control register。HCE（Hidden clear）をVideo outが見る 
-		u32	clearColor;	// PE clear color value register。Hidden clearの未描画の画素に使う 
-		u32	clearMask;	// PE clear mask register 
+		u32	front;			// そのラスターで読むバッファ 
+		u32	pos;			// そのラスターの時点までに積まれたPE_PROCESSの数 
+		u32	dpctl;			// Display control register。HCE（Hidden clear）をVideo outが見る 
+		u32	clearColor;		// PE clear color value register。Hidden clearの未描画の画素に使う 
+		u32	clearMask;		// PE clear mask register 
+		u32	overlayLut[3];	// Overlay LUT[1..3]。オーバーレイ面の2bitを12bitへ拡張する 
 	};
 
 	s32 InitBuffers(ID3D12Device *dev);

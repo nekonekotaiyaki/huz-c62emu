@@ -63,7 +63,14 @@ s32 CmdProcessor::fetch(u16 word)
 	if (!mCurrentOp) {
 		u32 opcode = (word & CMD_HEADER_OPCODE_MASK) >> CMD_HEADER_OPCODE_SHIFT;
 		mCurrentOp = mCmdTable[opcode];
-		return (mCurrentOp->setHeader(word));
+		s32 result = mCurrentOp->setHeader(word);
+
+		// ヘッダだけで終わるコマンド（Read PE register、Matrix copyなど）は、ここで完了する。
+		// 現在のコマンドを残すと、次のコマンドのヘッダが、データとして読まれてしまう 
+		if (result == C62EMU_CMD_OP_STAT_COMPLETE) {
+			mCurrentOp = nullptr;
+		}
+		return (result);
 	}
 
 	// 処理 

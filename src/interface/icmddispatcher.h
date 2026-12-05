@@ -78,6 +78,10 @@ public:
 	virtual void matrixOp(u8 kind, s16 *m) = 0;
 	virtual void matrixCopy(u8 kind) = 0;
 
+	// Overlay LUT（opcode 0xe、0xf）。indexは1〜3 
+	virtual void writeLut(u8 index, u16 data) = 0;
+	virtual void readLut(u8 index) = 0;
+
 	// その他 
 	virtual void fillbuffer(u16 l, u16 t, u16 r, u16 b, u16 d, u16 z) = 0;
 	virtual void vertextest(s16 *vertices, u16 num) = 0;

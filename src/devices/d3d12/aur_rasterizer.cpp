@@ -115,6 +115,9 @@ AurRasterizer::AurRasterizer(GraphicsContext *gfxContext)
 		mRaster[i].dpctl = 0;
 		mRaster[i].clearColor = 0;
 		mRaster[i].clearMask = 0xffff;
+		mRaster[i].overlayLut[0] = 0;
+		mRaster[i].overlayLut[1] = 0;
+		mRaster[i].overlayLut[2] = 0;
 	}
 }
 //--------------------------------------------------------------------------------------------------
@@ -233,7 +236,10 @@ s32 AurRasterizer::dispatch()
 			&& (mRaster[end].front == r->front)
 			&& (mRaster[end].dpctl == r->dpctl)
 			&& (mRaster[end].clearColor == r->clearColor)
-			&& (mRaster[end].clearMask == r->clearMask)) {
+			&& (mRaster[end].clearMask == r->clearMask)
+			&& (mRaster[end].overlayLut[0] == r->overlayLut[0])
+			&& (mRaster[end].overlayLut[1] == r->overlayLut[1])
+			&& (mRaster[end].overlayLut[2] == r->overlayLut[2])) {
 			end++;
 		}
 
@@ -978,7 +984,7 @@ s32 AurRasterizer::TransferLines(const RASTER *r, u32 first, u32 end)
 		r->dpctl,
 		r->clearColor,
 		r->clearMask,
-		{0, 0, 0}
+		{r->overlayLut[0], r->overlayLut[1], r->overlayLut[2]}
 	};
 	s32 result = mCtl->write(mGfxContext->transfer(), &ctl, sizeof(ctl));
 	if (result < 0) {
@@ -1003,6 +1009,11 @@ void AurRasterizer::LatchSlot(RASTER *r, u32 pos)
 	r->dpctl = mFrameReg.dpctl;
 	r->clearColor = mPE->clearColor();
 	r->clearMask = mPE->clearMask();
+
+	// Overlay LUT。Write LUTの書き込み動作が終わったあとのラスターから有効になる 
+	for (u32 i = 0; i < 3; i++) {
+		r->overlayLut[i] = mPE->overlayLut(i + 1);
+	}
 }
 
 //--------------------------------------------------------------------------------------------------

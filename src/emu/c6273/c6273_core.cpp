@@ -564,6 +564,13 @@ void Core::KickMacro(u16 bank, u32 addr, u32 count)
 #ifndef C62EMU_TEST_LINE
 #define C62EMU_TEST_LINE 1
 #endif
+// Overlay LUTのテスト（1で有効）。オーバーレイ面（Display buffer[15..14]）に1、2、3を書いた四角形を描く
+// （BuildTestOverlay）。PE control registerのOLENを立て、PE maskでオーバーレイ面を保護する（TestInit）
+#ifndef C62EMU_TEST_OVERLAY
+#define C62EMU_TEST_OVERLAY 1
+#endif
+// テストのPE control registerに足すビット。OLENは、swapのあとで有効になるので、どのコマンド列にも足しておく 
+static const u16 TEST_PE_OLEN = C62EMU_TEST_OVERLAY ? C6273_PE_CR_OLEN : 0;
 void Core::TestInit()
 {
 	// 表示制御。自動スワップ、BCM=01、FSC=1 
@@ -618,7 +625,7 @@ void Core::TestInit()
 	SendCommand(mesh, 2);	
 
 	// PEコントロール 
-	const u16 pe_control[] = {0x9302, 0};
+	const u16 pe_control[] = {0x9302, TEST_PE_OLEN};
 	//const u16 pe_control[] = {0x9302, C6273_PE_CR_FLSHI};
 	//const u16 pe_control[] = {0x9302, C6273_PE_CR_FLSHC};
 	SendCommand(pe_control, 2);
@@ -635,6 +642,21 @@ void Core::TestInit()
 	const u16 icMask[] = {0x9702, 0x0fc7};
 	SendCommand(icMask, 2);
 
+#if C62EMU_TEST_OVERLAY
+	// Overlay LUT。LUT[1..3]は、パレットのインデックス（下位9bit）。0〜15は灰色、16以降は色 
+	const u16 lut1[] = {0xe102, 0x0011};
+	const u16 lut2[] = {0xe202, 0x0015};
+	const u16 lut3[] = {0xe302, 0x000f};
+	SendCommand(lut1, 2);
+	SendCommand(lut2, 2);
+	SendCommand(lut3, 2);
+
+	// PE mask。3Dなどの描画で、オーバーレイ面（bit15:14）を書き換えないようにする。
+	// オーバーレイ面は、BuildTestOverlayが、一時的にマスクを変えて書く 
+	const u16 peMask[] = {0x9202, 0x3fff};
+	SendCommand(peMask, 2);
+#endif
+
 	// オブジェクト行列。1.8.7の単位行列 
 	u16 mtx[1 + 16] = {0x8011};
 	for (s32 i = 0; i < 4; i++) {
@@ -648,14 +670,14 @@ void Core::TestInit()
 		const u16 a = (k == 0) ? (u16)-16384 : (u16)16384;
 		const u16 list[] = {
 			// PE control 
-			0x9302, 0,
+			0x9302, TEST_PE_OLEN,
 			// Triangle list（法線つき。ライトで I が変わる）。[c,x,y,z,nx,ny,nz] x3
 			0x2116,
 			0x0fc1, 0,            (u16)a,  0,  0x0000, 0x0000, 0x7fff,	// 正面向き
 			0x0fc1, (u16)-16384, (u16)-a, 0,  0x5a82, 0x0000, 0x5a82,	// 45度
 			0x0fc1, 16384,       (u16)-a, 0,  0x7fff, 0x0000, 0x0000,	// 横向き
 			// PE control（シャドウ）
-			0x9302, C6273_PE_CR_SDW,
+			0x9302, C6273_PE_CR_SDW | TEST_PE_OLEN,
 			0x200d,
 			0x0001, 0,           (u16)4096,  0,
 			0x0001, (u16)-4096,  (u16)-4096, 0,
@@ -821,6 +843,38 @@ u32 Core::BuildTestLines(u16 *out, u32 capacity)
 		end();
 	}
 	(void)capacity;
+	return (w);
+}
+// Overlay LUTのテスト用のコマンド列を作る（TestTextureInitが、ラインのコマンド列のあとにつなぐ）。
+// 期待する絵（256x240の表示。座標はディスプレイ座標）：
+//   (200,110)、(220,110)、(240,110)  16x16の四角形。オーバーレイ面の値が、左から1、2、3。
+//        TestInitのLUT（LUT[1]=0x011、LUT[2]=0x015、LUT[3]=0x00f）のパレットの色で表示される。
+//        四角形の外は、オーバーレイ面が0（透明）で、ディスプレイ面が見える 
+// 戻り値は、書いたワード数 
+u32 Core::BuildTestOverlay(u16 *out, u32 capacity)
+{
+	u32 w = 0;
+	if (capacity < 32) {
+		return (0);
+	}
+
+	// PE mask。オーバーレイ面（bit15:14）とPVLD[0]（bit12）だけを書く。Hidden clearで消されないように、
+	// PVLD[0]も立てる 
+	out[w++] = 0x9202;
+	out[w++] = 0xd000;
+	for (u32 i = 0; i < 3; i++) {
+		// Fill buffer。[left, top, right, bottom, D, Z]。Dは、オーバーレイ面の値 | PVLD[0] 
+		const u16 x = (u16)(200 + i * 20);
+		out[w++] = 0xa007;
+		out[w++] = x;
+		out[w++] = 110;
+		out[w++] = (u16)(x + 15);
+		out[w++] = 125;
+		out[w++] = (u16)(((i + 1) << 14) | 0x1000);
+		out[w++] = 0xffff;
+	}
+	out[w++] = 0x9202;
+	out[w++] = 0x3fff;
 	return (w);
 }
 // スプライトのテスト。パターンは、TestTextureInitがバンク2の左上に置いた16x16のチェッカー
@@ -1177,9 +1231,9 @@ void Core::TestTextureInit()
 
 		words[k][w++] = (u16)TEX_BANK;
 		words[k][w++] = 0x9302;						// PE control
-		words[k][w++] = (kind == 0) ? 0
+		words[k][w++] = TEST_PE_OLEN | ((kind == 0) ? 0
 					  : (kind == 1) ? C6273_PE_CR_TLEN
-					  : (C6273_PE_CR_TLEN | C6273_PE_CR_TLM);
+					  : (C6273_PE_CR_TLEN | C6273_PE_CR_TLM));
 		words[k][w++] = (kind == 0) ? 0x241f : 0x2531;	// 三角形リスト option4 / option5
 		for (u32 t = 0; t < 2; t++) {
 			for (u32 j = 0; j < 3; j++) {
@@ -1240,7 +1294,7 @@ void Core::TestTextureInit()
 		words[k][w++] = (u16)QUAD_BANK;
 		words[k][w++] = 0x9302;						// PE control（TLEN、TLMはテクスチャ付きだけに効く）
 		// PESも書く。このコマンドまでの描画が終わると、PESYNCが立つ 
-		words[k][w++] = C6273_PE_CR_PES | ((kind == 1 || kind == 3) ? C6273_PE_CR_TLEN
+		words[k][w++] = C6273_PE_CR_PES | TEST_PE_OLEN | ((kind == 1 || kind == 3) ? C6273_PE_CR_TLEN
 			: (kind == 2) ? (C6273_PE_CR_TLEN | C6273_PE_CR_TLM)
 			: 0);
 		const u32 header = w++;						// 三角形コマンドのヘッダ（あとで長さを入れる）
@@ -1298,9 +1352,9 @@ void Core::TestTextureInit()
 		words[k][w++] = 0x9002;						// texture select
 		words[k][w++] = (u16)TEX_BANK;
 		words[k][w++] = 0x9302;						// PE control
-		words[k][w++] = (kind == 0) ? 0
+		words[k][w++] = TEST_PE_OLEN | ((kind == 0) ? 0
 			: (kind == 1 || kind == 3) ? C6273_PE_CR_TLEN
-			: (C6273_PE_CR_TLEN | C6273_PE_CR_TLM);
+			: (C6273_PE_CR_TLEN | C6273_PE_CR_TLM));
 		const u32 header = w++;						// 三角形コマンドのヘッダ（あとで長さを入れる）
 		const u32 option = (kind == 0) ? 4 : (kind == 3) ? 6 : 5;
 		const u32 vtx = strip ? 4 : 6;
@@ -1339,6 +1393,12 @@ void Core::TestTextureInit()
 	// ラインのテスト（Poly line、Line list）を、三角形のあとに続ける 
 	for (u32 k = 0; k < 2; k++) {
 		count[k] += BuildTestLines(&words[k][count[k]], TEST_MACRO_WORDS_MAX - count[k]);
+	}
+#endif
+#if C62EMU_TEST_OVERLAY
+	// Overlay LUTのテストを、続ける 
+	for (u32 k = 0; k < 2; k++) {
+		count[k] += BuildTestOverlay(&words[k][count[k]], TEST_MACRO_WORDS_MAX - count[k]);
 	}
 #endif
 

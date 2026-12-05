@@ -51,6 +51,8 @@ public:
 	virtual void readRegAddr(u16 addr) override { }
 	virtual void writeReg(u8 option, u16 *data) override;
 	virtual void writeRegAddr(u16 addr, u16 data) override { }
+	virtual void writeLut(u8 index, u16 data) override;
+	virtual void readLut(u8 index) override;
 	virtual void pushPolyline(u8 option, u16 *cmd, u8 index) override { }
 	virtual void pushLine(u8 option, u16 *cmd) override { }
 
@@ -72,6 +74,7 @@ public:
 	virtual u16 clearTexture() override;
 	virtual u16 cwtXOffset() override;
 	virtual u16 cwtYOffset() override;
+	virtual u16 overlayLut(u32 index) override;
 	virtual u16 packColor(u16 color, u16 icMask) override;
 	virtual u16 unpackColor(u16 value, u16 icMask) override;
 	virtual u16 clearMask() override;
@@ -117,6 +120,7 @@ private:
 	PixelFifo		*mPixelFifo;
 	IPEBusReceiver	*mReceiver;
 	PERegister		*mReg;
+	u16	mOverlayLut[4];		// Overlay LUT。[0]は常に0（透明）
 	s32	mCycles;
 };
 
