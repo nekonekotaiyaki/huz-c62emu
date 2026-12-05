@@ -120,7 +120,7 @@ void Core::reset()
 
 	// test: 当時のライブラリの初期化値
 	mReg->setReg(C6273_REG_SCTL, C6273_SCTL_HRST);
-	mReg->setReg(C6273_REG_ICLR, 0xffff);
+	writeReg(C6273_REG_ICLR, 0xffff);
 	mReg->setReg(C6273_REG_IMSK, 0x0);
 	mReg->setReg(C6273_REG_MSTAT, C6273_MSTAT_SEL | C6273_MSTAT_NTRM);
 	mReg->setReg(C6273_REG_DPCTL, C6273_DPCTL_BCM1);
@@ -308,6 +308,11 @@ void Core::writeReg(u8 no, u16 data)
 	case C6273_REG_RHIT:
 		data &= 0x01ff;
 		break;
+	case C6273_REG_IMSK:
+	case C6273_REG_ICLR:
+	case C6273_REG_ISTAT:
+		data &= 0xfffe;		// bit0は未使用（zero） 
+		break;
 	}
 	mReg->setReg(no, data);
 
@@ -328,6 +333,18 @@ void Core::writeReg(u8 no, u16 data)
 	// Sprite control。書き込みで、スプライト描画が起動する 
 	case C6273_REG_SPCTL:
 		mSprite->kick();
+		break;
+
+	// Interrupt clear（W/O）。1を書いたビットを、Interrupt statusから0にする 
+	// CAUTION: 同一サイクル内のセットとクリアの優先順位は、マニュアル（2.3.8）に記述がある。
+	//          1. Interrupt status registerへの書き込みによるセット、クリア
+	//          2. ハード的な各種要因による割り込みの発生
+	//          3. Interrupt clear registerへの書き込みによるクリア
+	//          エミュレータは、レジスタの書き込みと要因の発生を別々に処理するため、
+	//          同一サイクルの衝突は起きない。優先順位は再現していない 
+	case C6273_REG_ICLR:
+		mReg->setReg(C6273_REG_ISTAT, (u16)(mReg->getReg(C6273_REG_ISTAT) & ~data));
+		mReg->setReg(C6273_REG_ICLR, 0x0000);
 		break;
 
 	// Raster hit。書き込んだ時点から有効。書いた値が、いまのラスターと一致すれば、割り込みが発生する 
@@ -359,6 +376,17 @@ void Core::writeReg(u8 no, u16 data)
 		}
 		break;
 	}
+}
+//--------------------------------------------------------------------------------------------------
+// isIrqAsserted
+// Desc		: 割り込み出力の状態。Interrupt statusのビットは、マスクに関わらず立つ。
+//			: 割り込みを発生するのは、Interrupt maskで1を書いたビットだけ 
+// Param	: なし 
+// Return	: 割り込み出力があれば真 
+//--------------------------------------------------------------------------------------------------
+bool Core::isIrqAsserted()
+{
+	return ((mReg->getReg(C6273_REG_ISTAT) & mReg->getReg(C6273_REG_IMSK)) != 0);
 }
 //--------------------------------------------------------------------------------------------------
 // readReg
