@@ -277,6 +277,11 @@ void Core::kickVideo()
 //--------------------------------------------------------------------------------------------------
 void Core::writeReg(u8 no, u16 data)
 {
+	// Result register[0..15]はリードオンリー 
+	if ((no >= C6273_REG_RES0) && (no <= C6273_REG_RES15)) {
+		return;
+	}
+
 	// 書き込めないビットは、変えない。CMTのレジスタは、使わないビットが読み出し時に常に0 
 	switch (no) {
 	case C6273_REG_MSTAT:

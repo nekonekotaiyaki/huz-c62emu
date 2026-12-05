@@ -605,6 +605,14 @@ void TE::matrixOp(u8 kind, s16 *m)
 void TE::matrixCopy(u8 kind)
 {
 	mCop->matrixCopy(kind);
+
+	// Result registerへ行き先があるコピーは、CPUから読めるResult register[0..15]へ反映する 
+	if ((kind == C62EMU_ICMD_DISPATCH_KIND_MTXCP_DR) || (kind == C62EMU_ICMD_DISPATCH_KIND_MTXCP_SR)) {
+		const s16 *r = mCop->result();
+		for (u8 i = 0; i < 16; i++) {
+			mBus->onResult((u8)(C6273_REG_RES0 + i), (u16)r[i]);
+		}
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // vertextest

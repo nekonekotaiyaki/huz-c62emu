@@ -28,6 +28,9 @@ public:
 	void matrixOp(u8 kind, const s16 *cmdWords);
 	void matrixCopy(u8 kind);
 
+	// result matrix（Result register[0..15]へ渡す内容）
+	const s16 *result() const { return (&mResult[0][0]); }
+
 	// TE内部用（コマンド非公開）
 	// Mtx4x4 x VEC4 を行う 
 	void transformVertex(VEC4 out, const VEC3 in);
