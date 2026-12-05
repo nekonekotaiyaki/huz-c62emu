@@ -91,8 +91,8 @@ CmdBus::CmdBus(
 	mCmdProcessor->entry(0xa, new CmdOpA(mTE, mPE));		// Misc command
 	mCmdProcessor->entry(0xc, new CmdOpC(mTE));				// Read TE register
 	mCmdProcessor->entry(0xd, new CmdOpD(mPE));				// Read PE register
-	mCmdProcessor->entry(0xe, new CmdOpE(nullptr));			// Write LUT
-	mCmdProcessor->entry(0xf, new CmdOpF(nullptr));			// Read LUT
+	mCmdProcessor->entry(0xe, new CmdOpE(mPE));				// Write LUT
+	mCmdProcessor->entry(0xf, new CmdOpF(mPE));				// Read LUT
 }
 //--------------------------------------------------------------------------------------------------
 // ~CmdBus
@@ -288,7 +288,7 @@ ICmdBusDevice *CmdBus::RouteDevice(u32 opcode, u32 option)
 
 	case 0xe:	// Write LUT
 	case 0xf:	// Read LUT
-		return (nullptr);
+		return (mPE);
 
 	case 0xa:	// Misc command
 		// option 0 = fill buffer

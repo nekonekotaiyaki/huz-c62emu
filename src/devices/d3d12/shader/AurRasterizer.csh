@@ -10,6 +10,7 @@
 //   ・垂直のずらし（VTIMのEVB - VCEの表示開始ラスター）
 //   ・320x200モードの水平間引き（320 -> 256）と、物理アドレスの折り返しの解消
 //   ・12bit -> 9bit（I-Cモードは IC mask register で I と C をつなぐ。Indexモードは下位9bit）
+//   ・オーバーレイ面（Display buffer[15..14]。OLEN=1）をOverlay LUTで置き換える
 //   範囲外は0（透明）。
 //
 // 320x200モードのFrameの物理アドレス（マニュアル）
@@ -17,7 +18,6 @@
 //
 // CAUTION: 12bitモード（IC mask=全ビット1）で、HuC6261へ何が出るかは不明。下位9bitにする。
 // TODO: I-Cモードの出力下位4bitが全部0のとき、HuC6261で透明になる（マニュアル）。未実装
-// TODO: Overlay LUT（ブロック図でVideooutの中にある。オーバーレイ面2bitをLUTで12bitに拡張）
 // TODO: Hidden clear中のVideo outは、読んだときにDisplay buffer[15..14]を、PE clear mask / clear colorに
 //       従ってクリアする（衝突判定のフラグ用。マニュアルAppendix B 注3）。衝突判定と一緒に入れる
 //
@@ -45,6 +45,9 @@ cbuffer Control : register(b0) {
 	uint	DpCtl;		// Display control register
 	uint	ClearColor;	// PE clear color value register
 	uint	ClearMask;	// PE clear mask register
+	uint	Lut1;		// Overlay LUT[1]（12bit）
+	uint	Lut2;		// Overlay LUT[2]
+	uint	Lut3;		// Overlay LUT[3]
 };
 
 // PE control register 
@@ -105,6 +108,16 @@ void main(
 		uint low = (1u << firstbitlow(hole)) - 1;	// Cのビット
 		bool ic = (IndexMode == 0) && (hole != 0);
 		o = ic ? ((c & low) | ((c >> 3) & ~low & 0x1ff)) : (c & 0x1ff);
+
+		// オーバーレイ面（Display buffer[15..14]）。OLEN=1のとき、ディスプレイ面より優先して表示する。
+		// 2bitをLUTで12bitへ拡張し、下位9bitがパレットのインデックスになる（上位3bitは無視）。
+		// 0は透明で、ディスプレイ面が見える。OLENはswapのあとで有効になる（PeControlはswapでラッチした値）
+		if ((PeControl & PE_CR_OLEN) != 0) {
+			uint ov = (pix >> 14) & 3;
+			if (ov != 0) {
+				o = ((ov == 1) ? Lut1 : ((ov == 2) ? Lut2 : Lut3)) & 0x1ff;
+			}
+		}
 	}
 	Output[pos] = o;
 }

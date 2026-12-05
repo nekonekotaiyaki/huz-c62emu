@@ -18,6 +18,7 @@ public:
 	virtual ~CmdOpF();
 
 	// ICmdOp
+	virtual s32 setHeader(u16 word) override;
 	virtual s32 exec(u16 word) override;
 
 private:

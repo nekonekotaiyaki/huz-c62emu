@@ -88,6 +88,7 @@ private:
 	void TestInit();
 	void TestDraw();
 	u32 BuildTestLines(u16 *out, u32 capacity);
+	u32 BuildTestOverlay(u16 *out, u32 capacity);
 	void TestSpriteInit();
 	void TestSprite();
 	static const u32 TEST_SPRITE_COUNT = 10;	// テスト用SCTの数 

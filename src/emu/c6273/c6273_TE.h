@@ -85,6 +85,8 @@ public:
 	virtual void putImage(u8 kind, u16 *data, u16 size) override { }
 	virtual void readPixel(u8 kind, u16 x, u16 y) override { }
 	virtual void fillbuffer(u16 l, u16 t, u16 r, u16 b, u16 d, u16 z) override { }
+	virtual void writeLut(u8 index, u16 data) override { }
+	virtual void readLut(u8 index) override { }
 
 private:
 	void TransformV(IAurRasterizer::VERTEX *out, const u16 *p);
