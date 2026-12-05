@@ -45,14 +45,16 @@ public:
 	virtual void onReceiveClock(u32 cycles) override;
 
 	// MSTATのBusy用。課金された時間が、まだ経過していないか 
+	// TE hold中も、TEはBusy（TE code control register: TEHLD、2.3.18.1）
 	inline bool isTeBusy() {
-		return (mTeDebt > 0);
+		return ((mTeDebt > 0) || IsTeHeld());
 	}
 	inline bool isRzBusy() {
 		return (mRzDebt > 0);
 	}
 
 private:
+	bool IsTeHeld();
 	ICmdBusDevice *RouteDevice(u32 opcode, u32 option);
 	void DispatchWord(u16 word);
 	void RunCommands();

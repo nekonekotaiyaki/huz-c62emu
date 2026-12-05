@@ -277,8 +277,12 @@ void Core::kickVideo()
 //--------------------------------------------------------------------------------------------------
 void Core::writeReg(u8 no, u16 data)
 {
-	// Error status registerはリードオンリー 
-	if (no == C6273_REG_ESTAT) {
+	// リードオンリー、ライトオンリーのレジスタ。
+	// CAUTION: TE code address（R/O）は、TEのマイクロコードの実行アドレス、Rasterizer registers
+	// （W/O、64本）は、ラスタライザの入力レジスタで、実機にはある。どちらも内部の動作を再現できないため、
+	// エミュレータでは定義しなかった。書き込みは無視する 
+	if ((no == C6273_REG_ESTAT) || (no == C6273_REG_TECA) ||
+		((no >= C6273_REG_RASTERIZER0) && (no < C6273_REG_RASTERIZER0 + 64))) {
 		return;
 	}
 
@@ -312,6 +316,9 @@ void Core::writeReg(u8 no, u16 data)
 		break;
 	case C6273_REG_RHIT:
 		data &= 0x01ff;
+		break;
+	case C6273_REG_TECC:
+		data &= C6273_TECC_TEHLD;	// TEHLDだけ（bit15..1は常に0） 
 		break;
 	case C6273_REG_IMSK:
 	case C6273_REG_ICLR:
@@ -440,6 +447,13 @@ u16 Core::readReg(u8 no)
 			busy |= C6273_MSTAT_MBSY;
 		}
 		return ((u16)(mReg->getReg(no) | busy));
+	}
+	// TE code address（R/O）、Rasterizer registers（W/O）。
+	// CAUTION: 実機にはあるが、再現できないためエミュレータでは定義しなかった（書き込み側と同じ）。
+	// 読み出しは0とする 
+	if ((no == C6273_REG_TECA) ||
+		((no >= C6273_REG_RASTERIZER0) && (no < C6273_REG_RASTERIZER0 + 64))) {
+		return (0);
 	}
 	// Error status。各モジュールの内部ステートを、ラッチなしで直接見せる。読んだ時点の状態から作る 
 	if (no == C6273_REG_ESTAT) {
