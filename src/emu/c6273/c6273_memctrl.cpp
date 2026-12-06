@@ -109,8 +109,8 @@ void MemoryController::onVblankStart(u16 dpctl, s32 shiftY)
 void MemoryController::onHblank(u16 dpctl, s32 shiftY)
 {
 	// SWV=0は、次のHblankで切り替える。
-	// TODO: Hblankスワップとクリアが、フレームシンクの自動スワップと重なったときは、
-	//		フレームシンクのスワップとクリアは無視される（マニュアル）。未実装 
+	// クリアの期間中にFrame syncが起こったときは、
+	// Frame syncのバッファ切替えとクリアは無視される（onFrameSync）。
 	if ((mFrameControl & C6273_PE_FC_SWP) && !(mFrameControl & C6273_PE_FC_SWV)) {
 		Swap(dpctl, shiftY, mFrameControl);
 		mFrameControl &= ~C6273_PE_FC_SWP;
