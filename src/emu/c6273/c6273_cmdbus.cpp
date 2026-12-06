@@ -77,6 +77,7 @@ CmdBus::CmdBus(
 	mCycles = 0;
 	mTeDebt = 0;
 	mRzDebt = 0;
+	mFrameSyncIdle = false;
 
 	// コマンドを登録 
 	mCmdProcessor->entry(0x0, new CmdOp0());				// NOP
@@ -119,6 +120,7 @@ void CmdBus::reset()
 	mCycles = 0;
 	mTeDebt = 0;
 	mRzDebt = 0;
+	mFrameSyncIdle = false;
 
 	mCmdProcessor->reset();
 	mTE->reset();
@@ -188,6 +190,21 @@ void CmdBus::onCost(CmdCostKind kind, u32 clocks)
 	}
 }
 //--------------------------------------------------------------------------------------------------
+// onFrameSync
+// Desc		: Auto swap modeのFrame sync。TEとラスタライザは全動作を中断してアイドル状態になる。
+//			: 課金されて経過していない時間は、中断した仕事の分なので捨てる。
+//			: PEは、実行中のピクセル処理を完了してから、アイドル状態になる（RunCommands）。
+//			: アイドル状態から抜けるのは、SRST（Status control register）のとき 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void CmdBus::onFrameSync()
+{
+	mFrameSyncIdle = true;
+	mTeDebt = 0;
+	mRzDebt = 0;
+}
+//--------------------------------------------------------------------------------------------------
 // onReceiveClock
 // Desc		: 使える時間を受け取る 
 // Param	: クロック数 
@@ -196,7 +213,9 @@ void CmdBus::onCost(CmdCostKind kind, u32 clocks)
 void CmdBus::onReceiveClock(u32 cycles)
 {
 	mCycles += (s32)cycles;
-	mPE->onReceiveClock(cycles);
+	if (!mFrameSyncIdle) {
+		mPE->onReceiveClock(cycles);
+	}
 	PayDebt();
 }
 //--------------------------------------------------------------------------------------------------
@@ -209,6 +228,15 @@ void CmdBus::onReceiveClock(u32 cycles)
 //--------------------------------------------------------------------------------------------------
 void CmdBus::RunCommands()
 {
+	// Frame syncのアイドル状態は、SRSTまで抜けない。TEもPEも進めない。
+	// 待っていた時間は戻らない（貯めない）。
+	// CAUTION: PEは、実行中のピクセル処理を完了してからアイドルになる（マニュアル）が、
+	// 1ピクセル分の時間は無視して、その場で止める。Pixel FIFOに残った仕事は、SRSTでクリアされる 
+	if (mFrameSyncIdle) {
+		mCycles = 0;
+		return;
+	}
+
 	// PEの別の段として自分の時間で進む 
 	mPE->process();
 
