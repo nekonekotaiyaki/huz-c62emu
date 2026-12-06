@@ -382,7 +382,7 @@ void Core::writeReg(u8 no, u16 data)
 			// このエミュレータでは意図的に再現していない。FPGA化などハードウェア実装時は
 			// 実際にこの待ち時間が生じる点に留意すること 
 			mCmdFifo->reset();
-			mCmdBus->reset();
+			mCmdBus->restart();
 			mSprite->abort();
 			mMemCtrl->abortCmt();
 		}

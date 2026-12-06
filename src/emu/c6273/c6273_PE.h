@@ -32,12 +32,12 @@ class PE :
 public:
 	PE(ICmdBus *bus, CmdProcessor *cmdProcessor, IAurRasterizer *r, PixelFifo *pixelFifo);
 	virtual ~PE();
-
-	void onFrameSync(u16 dpctl);
-
+	void restart();
+	
 	// IDevice
 	virtual void reset() override;
 	virtual void process() override;
+
 
 	// ICmdBusDevice
 	virtual s32 onPacket(u16 data) override;

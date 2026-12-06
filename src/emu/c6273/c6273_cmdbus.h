@@ -30,6 +30,9 @@ public:
 		IAurRasterizer *rasterizer,
 		MemoryController *memCtrl);
 	virtual ~CmdBus();
+	
+	// SRST。ステートマシンとFIFOをクリアする。レジスタは変えない
+	void restart();
 
 	// IDevice
 	virtual void reset() override;
