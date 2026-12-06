@@ -50,6 +50,7 @@ public:
 
 	// 割り込みの出力。Interrupt status registerのビットのうち、Interrupt mask registerで許可されたものがあれば真 
 	bool isIrqAsserted();
+	bool isMemoryBusy();
 
 	// Texture bufferへのCPUダイレクトアクセス。バンクはCMTBKで決まる 
 	void writeToTBuff(bool packed, u32 offset, u16 data);
