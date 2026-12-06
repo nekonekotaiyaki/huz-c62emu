@@ -39,7 +39,7 @@ s32 CmdOp7::exec(u16 word)
 	mWordBuffer[mWordCounter++] = word;
 	if (mWordCounter >= 2) {
 		if (mPE) {
-			// ヘッダのオプション：0=D/Z bufferから、1=Texture bufferから（未実装）
+			// ヘッダのオプション：0=D/Z bufferから、1=Texture bufferから
 			u32 option = (mHeader & 0x0f00) >> 8;
 			u8 kind = (option == 0x1) ? C62EMU_ICMD_DISPATCH_KIND_FROM_TBUF : C62EMU_ICMD_DISPATCH_KIND_FROM_DZBUF;
 			mPE->readPixel(kind, mWordBuffer[0], mWordBuffer[1]);
