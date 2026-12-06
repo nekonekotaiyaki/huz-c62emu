@@ -442,8 +442,7 @@ u16 Core::readReg(u8 no)
 		if (mSprite->isBusy()) {
 			busy |= C6273_MSTAT_SBSY;
 		}
-		// D/Z/Tバッファにアクセス中。PEの仕事があるか、CMTの転送中、スプライトの動作中 
-		if (!mPixelFifo->isEmpty() || mMemCtrl->isBusy() || mSprite->isBusy()) {
+		if (isMemoryBusy()) {
 			busy |= C6273_MSTAT_MBSY;
 		}
 		return ((u16)(mReg->getReg(no) | busy));
@@ -501,10 +500,20 @@ u16 Core::readReg(u8 no)
 	return (mReg->getReg(no));
 }
 //--------------------------------------------------------------------------------------------------
+// isMemoryBusy
+// Desc		: Texture bufferにアクセス中か（MSTAT: MBSY）。PEの仕事があるか、CMTの転送中、スプライトの動作中 
+// Param	: なし 
+// Return	: 真=アクセス中 
+//--------------------------------------------------------------------------------------------------
+bool Core::isMemoryBusy()
+{
+	return (!mPixelFifo->isEmpty() || mMemCtrl->isBusy() || mSprite->isBusy());
+}
+//--------------------------------------------------------------------------------------------------
 // writeToTBuff
 // Desc		: Texture bufferへのCPUダイレクトアクセス（書き込み）。
 //			: バンクは、CMT bank selectレジスタ（CMTBK[4..0]）で、アクセスのたびに決まる。
-//			: メモリコントローラーを通る。PEと同じ口なので、先に呼ばれたほうが先に実行される 
+//			: メモリコントローラーを通る。MBSY=1の間は無視される 
 // Param	: パックモードか否か 
 //			: 領域内のオフセット（パック: 0000〜FFFE、アンパック: 00000〜1FFFE） 
 //			: データ 
@@ -512,6 +521,11 @@ u16 Core::readReg(u8 no)
 //--------------------------------------------------------------------------------------------------
 void Core::writeToTBuff(bool packed, u32 offset, u16 data)
 {
+	// CAUTION: マニュアルに記述がない。MBSY=1（PE・CMT・スプライトが使用中）の書き込みは無視する。
+	// 同時に走るとデータが壊れるため。待たせる処理は、CPUバスにウェイトを返す口を作るときに決める 
+	if (isMemoryBusy()) {
+		return;
+	}
 	u16 bank = mReg->getReg(C6273_REG_CMTBK) & 0x1f;
 	mMemCtrl->directWrite(bank, packed, offset, data);
 }

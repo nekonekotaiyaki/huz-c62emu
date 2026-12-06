@@ -291,7 +291,7 @@ void MemoryController::process()
 //			: データ（下位9bitを書く）
 // Return	: 真=書いた 
 //			: 偽=範囲外 
-// TODO		: CPUのアクセスとの調停、Busyは、CPUを作るときにここに入れる 
+// Note		: CPUのダイレクトアクセスとの調停は、Core::writeToTBuff()でMBSYを見て行う
 //--------------------------------------------------------------------------------------------------
 bool MemoryController::writeTexel(u32 bank, u32 x, u32 y, u16 data)
 {
