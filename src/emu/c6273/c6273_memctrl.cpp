@@ -378,8 +378,7 @@ bool MemoryController::isBufferClearBusy()
 //--------------------------------------------------------------------------------------------------
 void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 {
-	// 実機はここでTEとラスタライザの動作を中断し、PEは実行中の画素処理を終えて
-	// アイドルになり、CPUのSRSTを待つ（未実装）。
+	// TE、ラスタライザ、PEのアイドル状態、スプライトとCMTの中断は、Frame syncでCore::OnFrameSync()が行う。
 	// DTT（Display to Texture copy）は、swap()のあと、新しくbackになった面を、ラスタライザへコピーさせる。
 	// BCM=10（テクスチャからのコピー。CWT）は、テクスチャのスナップショットを取って、
 	// クリアとして積む（ラスタライザ）。

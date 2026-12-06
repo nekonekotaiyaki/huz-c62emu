@@ -44,6 +44,9 @@ public:
 	// IClockReceiver
 	virtual void onReceiveClock(u32 cycles) override;
 
+	// Auto swap modeのFrame sync。TE・PEがアイドル状態になる。SRSTまで抜けない
+	void onFrameSync();
+
 	// MSTATのBusy用。課金された時間が、まだ経過していないか 
 	// TE hold中も、TEはBusy（TE code control register: TEHLD、2.3.18.1）
 	inline bool isTeBusy() {
@@ -69,8 +72,9 @@ private:
 		Hung,	// コマンドバスパニック状態 
 	} mState;
 	s32	mCycles;
-	u32	mTeDebt;	// TEに課金された時間のうち、まだ経過していない分 
-	u32	mRzDebt;	// ラスタライザに課金された時間のうち、まだ経過していない分 
+	u32	mTeDebt;			// TEに課金された時間のうち、まだ経過していない分 
+	u32	mRzDebt;			// ラスタライザに課金された時間のうち、まだ経過していない分 
+	bool mFrameSyncIdle;	// Frame syncで入るアイドル状態（SRSTで抜ける）。TE、PEが止まる 
 	Register		*mReg;
 	CmdFifo			*mCmdFifo;
 	PixelFifo		*mPixelFifo;

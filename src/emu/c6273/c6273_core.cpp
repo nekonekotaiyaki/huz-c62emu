@@ -641,8 +641,11 @@ void Core::OnFrameSync()
 		return;
 	}
 
-	// Auto swap modeのFrame syncで、スプライトの動作は中断される（マニュアル）
+	// Auto swap modeのFrame syncで、TE・ラスタライザ・PEはアイドル状態になり、スプライトとコマンドマクロ転送は中断される。
+	// アイドル状態から抜けるのは、CPUのSRSTのとき（マニュアル）
+	mCmdBus->onFrameSync();
 	mSprite->abort();
+	mMemCtrl->abortCmt();
 
 	// スワップとクリアはメモリコントローラの仕事。
 	// ビデオ出力の垂直のずらしは、EVBがVCEの表示開始ラスターと同じなら0。
