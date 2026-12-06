@@ -164,12 +164,14 @@ private:
 	bool SetupVertex(
 		TRIANGLE::POINT *out,
 		const IAurRasterizer::VERTEX &v,
-		const s16 *st);
+		const s16 *st,
+		u16 cr);
 	bool SetupLine(
 		TRIANGLE *out,
 		const IAurRasterizer::VERTEX v[2],
 		const s16 *clip,
-		const s16 *st);
+		const s16 *st,
+		u16 cr);
 	bool SetupTriangle(
 		TRIANGLE *out,
 		const IAurRasterizer::VERTEX v[3],
