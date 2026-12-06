@@ -44,7 +44,7 @@ s32 CmdOp6::exec(u16 word)
 	// 終了チェック 
 	if (mWordCounter >= length) {
 		if (mPE) {
-			// ヘッダのオプション：0=D/Z bufferへ（default Z）、1=Texture bufferへ（未実装）、
+			// ヘッダのオプション：0=D/Z bufferへ（default Z）、1=Texture bufferへ、
 			// 2=D/Z bufferへ（D/Z値つき）
 			u32 option = (mHeader & 0x0f00) >> 8;
 			switch (option) {
