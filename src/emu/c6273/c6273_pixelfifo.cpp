@@ -93,20 +93,6 @@ PixelFifo::ITEM *PixelFifo::front()
 	return (&mQueue.front());
 }
 //--------------------------------------------------------------------------------------------------
-// isBufferClearing
-// Desc		: 先頭の仕事が、バッファクリアか 
-// Param	: なし 
-// Return	: 真=バッファクリア中 
-//--------------------------------------------------------------------------------------------------
-bool PixelFifo::isBufferClearing()
-{
-	if (mQueue.empty()) {
-		return (false);
-	}
-	const ITEM &item = mQueue.front();
-	return ((item.kind == Kind::Clocks) && (item.clockKind == PEClockKind::BufferClear));
-}
-//--------------------------------------------------------------------------------------------------
 // consume
 // Desc		: 先頭の仕事を、指定の量だけ処理した
 // Param	: 画素数またはクロック数

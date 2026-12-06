@@ -27,6 +27,7 @@ MemoryController::MemoryController(IAurRasterizer *r)
 	mPE = nullptr;
 	mTexBuff = nullptr;
 	mFrameControl = C6273_PE_FC_RESET;	// ハードリセット時の値 
+	mClearRemain = 0;
 	mReg = nullptr;
 	mCmdFifo = nullptr;
 	mCmtBusy = false;
@@ -72,6 +73,14 @@ bool MemoryController::isWideMode()
 //--------------------------------------------------------------------------------------------------
 void MemoryController::onFrameSync(u16 dpctl, s32 shiftY)
 {
+	// 水平ブランク期間中のバッファ切替えとクリアの期間中に、Frame syncのバッファ切替えが起こったときは、
+	// Frame syncのバッファ切替えとクリアは無視される（3.6.9.6）。MCがクリア中（Busy）のときは受け付けない。
+	// CAUTION: 無視するのはバッファ切替えとクリアだけで、Frame syncの割り込み、各ブロックの中断は、
+	//			マニュアルに記述がないので、そのまま行う 
+	if (isBufferClearBusy()) {
+		return;
+	}
+
 	// 自動スワップは、frontとbackを入れ替える。
 	// CAUTION: 自動スワップがframe control registerのBSLに従うかは、マニュアルに記述がない 
 	Swap(dpctl, shiftY, C6273_PE_FC_BSL_SWAP);
@@ -205,6 +214,7 @@ void MemoryController::abortCmt()
 void MemoryController::reset()
 {
 	mFrameControl = C6273_PE_FC_RESET;
+	mClearRemain = 0;
 	abortCmt();
 
 	// DTTの保留は、書かずに捨てる（チケットを解放するため、読むだけ読む）
@@ -223,6 +233,9 @@ void MemoryController::reset()
 void MemoryController::onReceiveClock(u32 cycles)
 {
 	mCmtCycles += (s32)cycles;
+
+	// バッファクリアは、MCがスワップのあとに行う。終わるまでBuffer Clear Busy 
+	mClearRemain = (mClearRemain > cycles) ? (mClearRemain - cycles) : 0;
 }
 //--------------------------------------------------------------------------------------------------
 // process
@@ -344,6 +357,16 @@ bool MemoryController::isFrameControlBusy()
 	return ((mFrameControl & C6273_PE_FC_SWP) != 0);
 }
 //--------------------------------------------------------------------------------------------------
+// isBufferClearBusy
+// Desc		: MCのBuffer Clear Busy信号（MSTAT: BCBSY）。バッファクリアの期間中、真 
+// Param	: なし 
+// Return	: 真ならビジー 
+//--------------------------------------------------------------------------------------------------
+bool MemoryController::isBufferClearBusy()
+{
+	return (mClearRemain > 0);
+}
+//--------------------------------------------------------------------------------------------------
 // private
 //--------------------------------------------------------------------------------------------------
 // Swap
@@ -388,6 +411,7 @@ void MemoryController::Swap(u16 dpctl, s32 shiftY, u16 frameControl)
 	}
 	if ((bcm == C6273_DPCTL_BCM1) || (bcm == C6273_DPCTL_BCM2) || dtt) {
 		mPE->consumeClocks(PEClockKind::BufferClear, C6273_CLK_BUFFER_CLEAR);
+		mClearRemain = C6273_CLK_BUFFER_CLEAR;
 	}
 }
 //--------------------------------------------------------------------------------------------------

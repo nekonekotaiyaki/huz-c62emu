@@ -75,6 +75,7 @@ public:
 	// IPEBusReceiver
 	virtual void onFrameControl(u16 value) override;
 	virtual bool isFrameControlBusy() override;
+	virtual bool isBufferClearBusy() override;
 	virtual bool writeTexel(u32 bank, u32 x, u32 y, u16 data) override;
 	virtual bool readTexel(u32 bank, u32 x, u32 y, u16 *data) override;
 
@@ -105,7 +106,8 @@ private:
 	IAurRasterizer	*mRasterizer;
 	IPEBus	*mPE;
 	TextureBuffer	*mTexBuff;	// PEと、CPUのアクセスを、ここで受ける。CWT、DTTでも使う
-	u16		mFrameControl;	// PE frame control register
+	u16		mFrameControl;		// PE frame control register
+	u32		mClearRemain;		// バッファクリアの残り時間（クロック）。0でない間、Buffer Clear Busy
 
 	// コマンドマクロ（CMT）
 	Register	*mReg;

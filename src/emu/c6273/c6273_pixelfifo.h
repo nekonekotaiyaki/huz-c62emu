@@ -63,9 +63,6 @@ public:
 		return (mQueue.empty());
 	}
 
-	// 先頭の仕事が、バッファクリアか。処理中のバッファクリアがあるかを知るために使う 
-	bool isBufferClearing();
-
 	// 次のコマンドを取ってよいか。画素数だけで決める。Clocksは、画素の列と同じく、
 	// 後ろに溜まる画素がFIFOを埋めることで、コマンドバスを止める
 	inline bool hasSpace() {
