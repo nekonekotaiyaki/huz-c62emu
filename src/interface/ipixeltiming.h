@@ -13,7 +13,7 @@ class IPixelTiming {
 public:
 	IPixelTiming() { }
 	virtual ~IPixelTiming() { }
-	virtual u32 clocksPerPixel() = 0;
+	virtual u32 clocksPerPixel(bool textured) = 0;
 };
 
 }	// c62emu

@@ -39,21 +39,24 @@ void PixelFifo::reset()
 }
 //--------------------------------------------------------------------------------------------------
 // push
-// Desc		: 画素を積む。直前も画素なら、まとめる
+// Desc		: 画素を積む。直前も画素で、テクスチャの使用が同じなら、まとめる
 // Param	: 画素数
+//			: 画素がテクスチャを使う
 // Return	: なし
 //--------------------------------------------------------------------------------------------------
-void PixelFifo::push(u32 pixels)
+void PixelFifo::push(u32 pixels, bool textured)
 {
 	if (pixels == 0) {
 		return;
 	}
 	mPixels += pixels;
-	if (!mQueue.empty() && (mQueue.back().kind == Kind::Pixels)) {
+	if (!mQueue.empty() &&
+		(mQueue.back().kind == Kind::Pixels) &&
+		(mQueue.back().textured == textured)) {
 		mQueue.back().value += pixels;
 		return;
 	}
-	mQueue.push_back({ Kind::Pixels, pixels, PEClockKind::General });
+	mQueue.push_back({ Kind::Pixels, pixels, PEClockKind::General, textured });
 }
 //--------------------------------------------------------------------------------------------------
 // pushClocks

@@ -57,7 +57,7 @@ public:
 	virtual void pushLine(u8 option, u16 *cmd) override { }
 
 	// IPixelTiming
-	virtual u32 clocksPerPixel() override;
+	virtual u32 clocksPerPixel(bool textured) override;
 
 	// IClockReceiver
 	virtual void onReceiveClock(u32 cycles) override {

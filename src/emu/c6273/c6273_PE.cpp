@@ -160,7 +160,7 @@ void PE::process()
 		}
 
 		if (item->kind == PixelFifo::Kind::Pixels) {
-			u32 clocks = clocksPerPixel();
+			u32 clocks = clocksPerPixel(item->textured);
 			u32 pixels = (u32)mCycles / clocks;
 			if (pixels == 0) {
 				return;
@@ -214,20 +214,23 @@ bool PE::isBlocked(u32 opcode, u32 option)
 //--------------------------------------------------------------------------------------------------
 // clocksPerPixel
 // Desc		: ピクセルあたりのクロック数を求める 
-// Param	: なし 
+// Param	: 画素がテクスチャを使う 
 // Return	: クロック数 
 //--------------------------------------------------------------------------------------------------
-u32 PE::clocksPerPixel()
+u32 PE::clocksPerPixel(bool textured)
 {
 	// CAUTION: Z比較なし/ありの境目はマニュアルに記述がなく、カタログスペックの読み替えである。
 	//			ZCAT=1でZ書き込みありの場合（リセット直後の状態）にZバッファへの書き込みだけで
 	//			速くなるかは不明。ここでは遅い（Z比較あり）側で数える。
-	//			テクスチャを使う場合も遅い側になるが、未実装。
 	//
 	
 	// 現在のPEの設定での、1画素あたりのクロック数 
+	// テクスチャを使う画素は、Z比較ありと同じ遅い側（約5M画素/秒。マニュアル）。
 	// Zバッファに触れない（Z比較が常に真で、Z書き込みも無効）ときはZ比較なしの速度、
-	//それ以外はZ比較ありの速度とする。
+	// それ以外はZ比較ありの速度とする。
+	if (textured) {
+		return (C6273_CLK_PIXEL_Z_OR_TEX);
+	}
 	
 	// z cmpare always true
 	bool zcat = (mReg->getReg(C6273_PE_REG_CONTROL) & C6273_PE_CR_ZCAT) != 0;	
