@@ -41,7 +41,8 @@ struct TRIANGLE {
 //          flashIcはPE flash IC value register（いずれも積んだ時点の値）
 //   kind=1 クリア。maskはPE clear mask register、clearColorはPE clear color value register（16bit）、
 //          clearZはPE clear Z value register
-//   kind=2 PVLD（ピクセルバリッドフラグ）を全画素「未描画」にする（Hidden clear）
+//   kind=2 PVLD（ピクセルバリッドフラグ）を全画素「未描画」にし、Display buffer[15..14]をクリアする（Hidden clear）。
+//          maskはPE clear mask register、clearColorはPE clear color value register（bit15..14だけ使う）
 //   kind=3 Fill buffer。maskはPE mask register、peTargetはPE target register、
 //			left/top/right/bottomは矩形（論理座標）、clearColorがDisplay bufferの値、clearZがZ bufferの値
 //   kind=4 Put image。peTargetはPE target register、矩形、imageOffset/imageCountはイメージ（t1）の範囲（ワード）、
@@ -698,8 +699,11 @@ void main(
 		}
 		else if (e.kind == PE_PROCESS_INVALIDATE) {
 
-			// Hidden clear。画素の色は触らず、PVLDだけを「未描画」にする 
-			color[t] = color[t] & ~PVLD_MASK;
+			// Hidden clear。画素の色は触らず、PVLDを「未描画」にする。
+			// Video outが実際にクリアするのは、Display buffer[15..14]の2bitだけ（Appendix B 注3）。
+			// clear maskが1のビットが、clear colorになる。衝突判定のフラグと併用するときのため 
+			uint vmask = mask & 0xc000;
+			color[t] = (color[t] & ~PVLD_MASK & ~vmask) | (e.clearColor & vmask);
 		}
 		else if (e.kind == PE_PROCESS_READ) {
 

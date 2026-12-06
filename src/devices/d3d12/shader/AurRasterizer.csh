@@ -20,8 +20,6 @@
 // CAUTION: 12bitモード（IC mask=全ビット1）で、HuC6261へ何が出るかは不明。下位9bitにする。
 // I-Cモードの出力下位4bitが全部0のとき、HuC6261で透明になる（マニュアル）。HuC6273は特別な処理をしない
 // （アプリがそのカラーコードを使わない）ので、ここでは何もしない。
-// TODO: Hidden clear中のVideo outは、読んだときにDisplay buffer[15..14]を、PE clear mask / clear colorに
-//       従ってクリアする（衝突判定のフラグ用。マニュアルAppendix B 注3）。衝突判定と一緒に入れる
 //
 // Hidden clear（マニュアルAppendix B）
 //   Hidden clear（HCE=1）のとき、Displayの画素が「未描画」（PVLD[0]=bit12が0）のものは、

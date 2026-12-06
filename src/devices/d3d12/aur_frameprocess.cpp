@@ -692,14 +692,17 @@ void AurFrameProcess::swap(
 		}
 	}
 
-	// Hidden clear。画素は消さず、PVLDだけを「未描画」にする。
-	// 実機は、Video outがfrontを読むときにPVLDを操作する。SWV=1のスワップ（Vsync）のときは、
+	// Hidden clear。画素の色は消さず、PVLDを「未描画」にし、Display buffer[15..14]だけを
+	// PE clear mask / clear colorでクリアする（Appendix B 注3。衝突判定のフラグ用）。
+	// 実機は、Video outがfrontを読むときに操作する。SWV=1のスワップ（Vsync）のときは、
 	// frontは全ラスターが読まれたあとなので、切り替えた時点で全画素が「未描画」になっているのと同じ 
 	if (hidden) {
 		if (mQueue.size() < AUR_QUEUE_MAX) {
 			PE_PROCESS process = {};
 			process.kind = PE_PROCESS_INVALIDATE;
 			process.buffer = mFrameBack;
+			process.mask = clearMask;
+			process.clearColor = clearColor;
 			mQueue.push_back(process);
 		}
 		else {

@@ -733,8 +733,8 @@ void AurRasterizer::swap(
 	//			マニュアルには、HCEがZ比較の動作を指定する、とだけある。
 	// CAUTION: 実機は、256x240モード、BSL=2、SWV=1でのみ正しく動作する（Appendix B）。
 	//			WDM=1などの条件を外れたときの動作は不明。ここでは条件を見ずに同じ動作をする。
-	// TODO: Video outが読んだときにDisplay buffer[15..14]をPE clear mask / clear colorでクリアする
-	//		（衝突判定のフラグ用。Appendix B 注3）。衝突判定と一緒に入れる 
+	// CAUTION: Video outがDisplay buffer[15..14]をPE clear mask / clear colorでクリアする動作（Appendix B 注3）も、
+	//			PVLDと同じくスワップ時に行う。 
 	bool hidden = (dpctl & AUR_DPCTL_HCE) != 0;
 	bool clear = (bcm == AUR_DPCTL_BCM1);
 

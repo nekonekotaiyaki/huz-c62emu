@@ -68,7 +68,7 @@ public:
 	enum {
 		PE_PROCESS_TRIANGLE = 0,
 		PE_PROCESS_CLEAR = 1,
-		PE_PROCESS_INVALIDATE = 2,		// PVLDを全画素「未描画」にする（Hidden clear）
+		PE_PROCESS_INVALIDATE = 2,		// PVLDを全画素「未描画」にし、Display buffer[15..14]をクリアする（Hidden clear）
 		PE_PROCESS_FILL = 3,			// Fill buffer
 		PE_PROCESS_PUT = 4,				// Put image
 		PE_PROCESS_READ = 5,			// Read pixel
