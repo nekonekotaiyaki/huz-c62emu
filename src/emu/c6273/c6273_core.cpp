@@ -384,6 +384,9 @@ void Core::writeReg(u8 no, u16 data)
 			mCmdFifo->reset();
 			mCmdBus->restart();
 			mSprite->abort();
+			// CAUTION: CMTの転送は、Command FIFOへ流すコマンドの転送系統なので、SRSTで一緒に中断する。
+			// メモリーコントローラー本体（スワップ、クリア、Busy）は、SRSTの影響を受けない（マニュアル）。
+			// CMTの中断がSRSTの対象かは、マニュアルに明記がない 
 			mMemCtrl->abortCmt();
 		}
 		break;
