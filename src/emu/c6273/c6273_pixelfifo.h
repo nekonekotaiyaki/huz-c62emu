@@ -34,6 +34,7 @@ public:
 		Kind	kind;
 		u32		value;				// Pixels=残りの画素数、Clocks=残りのクロック数、Sync=0
 		PEClockKind	clockKind;		// Clocksのときの種類 
+		bool	textured = false;	// Pixelsのとき、画素がテクスチャを使う（ラスタライザからの画素に付く）
 	};
 
 	PixelFifo();
@@ -44,7 +45,7 @@ public:
 	virtual void process() override { }
 
 	// 積む
-	void push(u32 pixels);
+	void push(u32 pixels, bool textured);
 	void pushClocks(PEClockKind kind, u32 clocks);
 	void pushSync();
 

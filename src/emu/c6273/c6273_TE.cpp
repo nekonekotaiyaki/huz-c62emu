@@ -907,8 +907,8 @@ u32 TE::KickTriangle(const IAurRasterizer::VERTEX *v)
 	mBus->onCost(CmdCostKind::Raster, pixels * C6273_CLK_RASTER_PIXEL);
 
 	// 段2: PEが処理する画素をピクセルFIFOに積む。
-	// 1画素あたりのクロックはPEが自分の設定（Z比較など）から決める 
-	mPixelFifo->push(pixels);
+	// 1画素あたりのクロックはPEが自分の設定（Z比較など）と、画素がテクスチャを使うかから決める 
+	mPixelFifo->push(pixels, v[0].tex != 0);
 	return (pixels);
 }
 //--------------------------------------------------------------------------------------------------
@@ -943,7 +943,7 @@ u32 TE::KickLine(const IAurRasterizer::VERTEX *v, bool culled)
 
 	// 段1、段2は三角形と同じ 
 	mBus->onCost(CmdCostKind::Raster, pixels * C6273_CLK_RASTER_PIXEL);
-	mPixelFifo->push(pixels);
+	mPixelFifo->push(pixels, false);
 	return (pixels);
 }
 
