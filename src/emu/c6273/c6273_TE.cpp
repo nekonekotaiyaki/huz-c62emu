@@ -820,8 +820,17 @@ bool TE::LineCulled(bool hasNormal, bool back0, bool back1)
 //--------------------------------------------------------------------------------------------------
 void TE::TransformV(IAurRasterizer::VERTEX *out, const u16 *p)
 {
-	// 頂点1個の変換にかかる時間。ストリップもリストも、変換する頂点の数だけかかる 
-	mBus->onCost(CmdCostKind::TE, C6273_CLK_VERTEX);
+	// 頂点1個の変換にかかる時間。ストリップもリストも、変換する頂点の数だけかかる。
+	// SOVF=1（オーバーフローのチェックを行わない）のときは、チェックの分だけ速い（マニュアル）。
+	// CAUTION: 速くなる量は、マニュアルに記述がない（「若干」とだけある）。論理領域のチェックの比較を、
+	//			正規スクリーン座標系で6回（x、y、zの上下限）、デバイス座標系で4回（x、yの上下限）の
+	//			計10回とし、1回を加算と同じ1クロックとして、10クロックとした（C6273_CLK_VERTEX_OVF_CHECK）。
+	//			チェックが演算と並列に動くか、1回の比較が何クロックかは不明 
+	u32 cost = C6273_CLK_VERTEX;
+	if ((mReg->readControl() & C6273_TE_CR_SOVF) != 0) {
+		cost -= C6273_CLK_VERTEX_OVF_CHECK;
+	}
+	mBus->onCost(CmdCostKind::TE, cost);
 
 	VEC3 in = {
 		(s16)p[1],

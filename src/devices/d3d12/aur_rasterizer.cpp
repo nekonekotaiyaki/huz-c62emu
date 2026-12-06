@@ -16,32 +16,32 @@
 // 論理領域(-7.0 <= x < 8.0 など)は、16bitに切り詰める前の値に対する範囲と解釈している。
 // そのためRasterVertexのx, y, zはs32で、切り詰め前の値を受け取る。
 // CAUTION: この解釈はマニュアルの記述から推測したもの。確認できていない 
-#define	AUR_XS_FRAC_BITS	(15)
-#define	AUR_XS_ONE			(1 << AUR_XS_FRAC_BITS)
-#define	AUR_NSC_MIN_XY		(-7 * AUR_XS_ONE)			// -7.0 <= x, y
-#define	AUR_NSC_MAX_XY		(8 * AUR_XS_ONE)			// x, y < 8.0
-#define	AUR_NSC_MIN_Z		(-17 * AUR_XS_ONE / 2)		// -8.5 <= z
-#define	AUR_NSC_MAX_Z		(7 * AUR_XS_ONE)			// z <= 7.0
-#define	AUR_DEV_MIN			(-4088)
-#define	AUR_DEV_MAX			(4096)
+#define	AUR_XS_FRAC_BITS		(15)
+#define	AUR_XS_ONE				(1 << AUR_XS_FRAC_BITS)
+#define	AUR_NSC_MIN_XY			(-7 * AUR_XS_ONE)			// -7.0 <= x, y
+#define	AUR_NSC_MAX_XY			(8 * AUR_XS_ONE)			// x, y < 8.0
+#define	AUR_NSC_MIN_Z			(-17 * AUR_XS_ONE / 2)		// -8.5 <= z
+#define	AUR_NSC_MAX_Z			(7 * AUR_XS_ONE)			// z <= 7.0
+#define	AUR_DEV_MIN				(-4088)
+#define	AUR_DEV_MAX				(4096)
 
 // display control registerのクリアモード 
-#define AUR_DPCTL_BCM_MASK	(3 << 9)	// BCM Mask
-#define AUR_DPCTL_BCM3		(3 << 9)	// Buffer Clear Mode
-#define AUR_DPCTL_BCM2		(2 << 9)	// Buffer Clear Mode
-#define AUR_DPCTL_BCM1		(1 << 9)	// Buffer Clear Mode
-#define AUR_DPCTL_BCM0		(0 << 9)	// Buffer Clear Mode
-#define AUR_DPCTL_HCE		(1 << 7)	// Hidden Clear Enable
+#define AUR_DPCTL_BCM_MASK		(3 << 9)	// BCM Mask
+#define AUR_DPCTL_BCM3			(3 << 9)	// Buffer Clear Mode
+#define AUR_DPCTL_BCM2			(2 << 9)	// Buffer Clear Mode
+#define AUR_DPCTL_BCM1			(1 << 9)	// Buffer Clear Mode
+#define AUR_DPCTL_BCM0			(0 << 9)	// Buffer Clear Mode
+#define AUR_DPCTL_HCE			(1 << 7)	// Hidden Clear Enable
  
 // PE frame control registerのBSL（Buffer select）。値はaur_frameprocess.hのAUR_FC_BSL_*
-#define	AUR_FC_BSL_SHIFT	(1)
-#define	AUR_FC_BSL_MASK		(3 << 1)
+#define	AUR_FC_BSL_SHIFT		(1)
+#define	AUR_FC_BSL_MASK			(3 << 1)
 
 // PE control registerのWDM（Wide display mode）。320x200 
-#define	AUR_PE_CR_WDM	(1 << 11)
+#define	AUR_PE_CR_WDM			(1 << 11)
 
 // TE control registerのBCE（Backface Cull Enable）
-#define	AUR_CR_BCE	(1 << 2)
+#define	AUR_CR_BCE				(1 << 2)
  
 // 表は反時計回り(CCW)で定義する（マニュアル）。
 // デバイス座標はyが下向きなので、画面上でCCWの三角形は外積(cross)が負になる。
@@ -50,9 +50,12 @@
 // CAUTION: 向きの判定をデバイス座標と正規スクリーン座標のどちらで行うかは未確認 
 #define	AUR_BACKFACE_CROSS_SIGN	(+1)
 
+// TE control registerのSOVF（Skip overflow check）。1で、論理領域のチェックを行わない
+#define	AUR_CR_SOVF				(1 << 3)
+
 // TE control registerのRJM（Reject mode）
 // 2頂点または3頂点のx,yが重なったとき、0=描画せず破棄、1=描画する 
-#define	AUR_CR_RJM	(1 << 9)
+#define	AUR_CR_RJM				(1 << 9)
 
 namespace c62emu {
 
@@ -368,7 +371,7 @@ u32 AurRasterizer::drawLine(
 	const IAurRasterizer::VERTEX v[2], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern)
 {
 	TRIANGLE tri;
-	if (!SetupLine(&tri, v, clip, st)) {
+	if (!SetupLine(&tri, v, clip, st, cr)) {
 		return (0);
 	}
 
@@ -1022,14 +1025,25 @@ void AurRasterizer::LatchSlot(RASTER *r, u32 pos)
 // Param	: 出力先 
 //			: 頂点 
 //			: window scale register x4
+//			: TE control register。SOVF=1のときは、論理領域のチェックをしない
 // Return	: 真=変換した 
 //			: 偽=リジェクト 
 //--------------------------------------------------------------------------------------------------
 bool AurRasterizer::SetupVertex(
 	TRIANGLE::POINT *out,
 	const IAurRasterizer::VERTEX &v,
-	const s16 *st)
+	const s16 *st,
+	u16 cr)
 {
+	// CAUTION	: SOVF=1のとき、論理領域の外の頂点は、折り返された位置に演算される（マニュアル）。
+	//			: 折り返しは、正規スクリーン座標（1.0.15）とデバイス座標（1.15.0）のそれぞれの16bitで行うと解釈した。
+	//			: マニュアルに桁数の記述はない。また、座標変換が少し速くなる分の時間は入れていない 
+
+	const bool skipOverflow = ((cr & AUR_CR_SOVF) != 0);
+	s32 xs = v.x;
+	s32 ys = v.y;
+	s32 zs = v.z;
+
 	// リジェクト1
 	{
 		// 透視投影の W が 0 以下（ビュー座標系のZがfより大きい）。
@@ -1039,8 +1053,13 @@ bool AurRasterizer::SetupVertex(
 			return (false);
 		}
 
-		// 正規スクリーン座標系の論理領域外 
-		if ((v.x < AUR_NSC_MIN_XY) || (v.x >= AUR_NSC_MAX_XY) ||
+		// 正規スクリーン座標系の論理領域外。SOVF=1のときは、リジェクトせず、16bitに折り返す 
+		if (skipOverflow) {
+			xs = (s16)v.x;
+			ys = (s16)v.y;
+			zs = (s16)v.z;
+		}
+		else if ((v.x < AUR_NSC_MIN_XY) || (v.x >= AUR_NSC_MAX_XY) ||
 			(v.y < AUR_NSC_MIN_XY) || (v.y >= AUR_NSC_MAX_XY) ||
 			(v.z < AUR_NSC_MIN_Z)  || (v.z > AUR_NSC_MAX_Z)) {
 			return (false);
@@ -1056,17 +1075,21 @@ bool AurRasterizer::SetupVertex(
 		// 積を15bit算術右シフトして整数にする。
 		// 積はs32を超えるため、ScaleFrac()で整数部と小数部に分けて計算する（結果は同じ）。
 		// 透視除算(1/Wを掛ける)はTEのtransformVertexで済んでいる。ここでは行わない
-		out->dx = ScaleFrac(st[0], v.x) + st[1];
-		out->dy = ScaleFrac(st[2], v.y) + st[3];
-		out->z = 2 * v.z + 65535;
+		out->dx = ScaleFrac(st[0], xs) + st[1];
+		out->dy = ScaleFrac(st[2], ys) + st[3];
+		out->z = 2 * zs + 65535;
 		out->c = v.C;
 		out->light = v.I;
 		out->rw = v.rw;
 		out->uv = ((u32)v.u & 0xff) | (((u32)v.v & 0xff) << 8);
 	}
 
-	// リジェクト2: デバイス座標系の論理領域外 
-	if ((out->dx < AUR_DEV_MIN) || (out->dx >= AUR_DEV_MAX) ||
+	// リジェクト2: デバイス座標系の論理領域外。SOVF=1のときは、リジェクトせず、16bitに折り返す 
+	if (skipOverflow) {
+		out->dx = (s16)out->dx;
+		out->dy = (s16)out->dy;
+	}
+	else if ((out->dx < AUR_DEV_MIN) || (out->dx >= AUR_DEV_MAX) ||
 		(out->dy < AUR_DEV_MIN) || (out->dy >= AUR_DEV_MAX)) {
 		return (false);
 	}
@@ -1080,22 +1103,25 @@ bool AurRasterizer::SetupVertex(
 //			: 頂点リスト（2つ）
 //			: window clip register x4
 //			: window scale register x4
+//			: TE control register
 // Return	: 真=セットアップ 
 //			: 偽=リジェクト、またはクリップ矩形の外 
-// CAUTION	: 画素数の見積もりは、クリップ後のbboxの、長い軸の画素数。実機の値は不明 
 //--------------------------------------------------------------------------------------------------
 bool AurRasterizer::SetupLine(
 	TRIANGLE *out,
 	const IAurRasterizer::VERTEX v[2],
 	const s16 *clip,
-	const s16 *st)
+	const s16 *st,
+	u16 cr)
 {
+	// CAUTION	: 画素数の見積もりは、クリップ後のbboxの、長い軸の画素数。実機の値は不明 
+	
 	out->area = 0;
 	out->pixels = 0;
 
 	// チェック、座標変換 
 	for (s32 i = 0; i < 2; i++) {
-		if (!SetupVertex(&out->p[i], v[i], st)) {
+		if (!SetupVertex(&out->p[i], v[i], st, cr)) {
 			return (false);
 		}
 	}
@@ -1166,15 +1192,16 @@ bool AurRasterizer::SetupTriangle(
 
 	// チェック、座標変換 
 	for (s32 i = 0; i < 3; i++) {
-		if (!SetupVertex(&out->p[i], v[i], st)) {
+		if (!SetupVertex(&out->p[i], v[i], st, cr)) {
 			return (false);
 		}
 	}
 
 	// 外積。符号が向き、絶対値の半分が面積。
-	// デバイス座標は-4088以上4096未満なので、差は8192未満。積の差は2^27に収まる
-	s32 cross = (out->p[1].dx - out->p[0].dx) * (out->p[2].dy - out->p[0].dy)
-			  - (out->p[2].dx - out->p[0].dx) * (out->p[1].dy - out->p[0].dy);
+	// デバイス座標は、リジェクトされなければ-4088以上4096未満で、積の差は2^27に収まる。
+	// SOVF=1では16bitに折り返した値なので、積の差が32bitを超えうる。64bitで求める
+	s64 cross = (s64)(out->p[1].dx - out->p[0].dx) * (out->p[2].dy - out->p[0].dy)
+			  - (s64)(out->p[2].dx - out->p[0].dx) * (out->p[1].dy - out->p[0].dy);
 	// 面積0。塗る画素がないので、通常は捨てる。
 	// ただし、頂点が重なっていてRJM=1のときは捨てない（シェーダーに渡す）。
 	// RJM=1で2頂点が重なった三角形は直線、3頂点が重なれば点として描かれ、
@@ -1201,8 +1228,9 @@ bool AurRasterizer::SetupTriangle(
 	}
 
 	// エリア 
-	u32 absCross = (u32)((cross < 0) ? -cross : cross);
-	u32 area = (absCross + 1) / 2;
+	u64 absCross = (u64)((cross < 0) ? -cross : cross);
+	u64 half = (absCross + 1) / 2;
+	u32 area = (half > 0xffffffffull) ? 0xffffffffu : (u32)half;
 	out->area = area;
  
 	// XYクリップ：bboxをクリップ矩形で絞る 
