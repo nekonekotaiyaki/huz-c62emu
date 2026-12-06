@@ -436,7 +436,7 @@ u16 Core::readReg(u8 no)
 		if (!mPixelFifo->isEmpty()) {
 			busy |= C6273_MSTAT_PBSY;
 		}
-		if (mPixelFifo->isBufferClearing()) {
+		if (mMemCtrl->isBufferClearBusy()) {
 			busy |= C6273_MSTAT_BCBSY;
 		}
 		if (mSprite->isBusy()) {

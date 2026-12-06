@@ -205,12 +205,11 @@ s32 PE::onPacket(u16 data)
 bool PE::isBlocked(u32 opcode, u32 option)
 {
 	// CAUTION	: 実機は、MCがバッファ切替えの待ちとバッファクリアのあいだBusyを出して、PEがそれを見る。
-	//			: エミュレータは、クリアの時間をPEの仕事の列で持っているので、そちらはPEが直接見る。
 	//			: CMTの転送は、マニュアルに記述がないので含めない 
 	if ((opcode != 0x9) || (option != C6273_PE_REG_FRAME_CONTROL) || !mReceiver) {
 		return (false);
 	}
-	return (mReceiver->isFrameControlBusy() || mPixelFifo->isBufferClearing());
+	return (mReceiver->isFrameControlBusy() || mReceiver->isBufferClearBusy());
 }
 //--------------------------------------------------------------------------------------------------
 // clocksPerPixel
