@@ -1,13 +1,14 @@
 //--------------------------------------------------------------------------------------------------
-// File		: icmdbus.h
+// File		: c6273_icmdbus.h
 // Desc		: コマンドパケット用バス 
 //--------------------------------------------------------------------------------------------------
-#ifndef	__C62EMU_ICMDBUS_H__
-#define	__C62EMU_ICMDBUS_H__
+#ifndef	__C62EMU_C6273_ICMDBUS_H__
+#define	__C62EMU_C6273_ICMDBUS_H__
 
 #include "common/types.h"
 
 namespace c62emu {
+namespace c6273 {
 
 // 処理時間の出どころ 
 enum class CmdCostKind : u8 {
@@ -25,8 +26,9 @@ public:
 	virtual void onCost(CmdCostKind kind, u32 clocks) = 0;
 };
 
+}	// c6273
 }	// c62emu
 
-#endif	// __C62EMU_ICMDBUS_H__
+#endif	// __C62EMU_C6273_ICMDBUS_H__
 
 

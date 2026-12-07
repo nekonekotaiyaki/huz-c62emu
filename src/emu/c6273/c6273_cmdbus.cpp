@@ -381,7 +381,7 @@ void CmdBus::DispatchWord(u16 word)
 	case State::Body:
 		{
 			s32 status = mCurrentDev->onPacket(word);
-			if (status == C62EMU_CMD_OP_STAT_COMPLETE) {
+			if (status == C6273_CMD_OP_STAT_COMPLETE) {
 				mState = State::Term;
 			}
 		}
@@ -475,7 +475,7 @@ void CmdBus::HandleHeaderWord(u16 word)
 	}
 
 	s32 status = mCurrentDev->onPacket(word);
-	mState = (status == C62EMU_CMD_OP_STAT_COMPLETE) ? State::Term : State::Body;	
+	mState = (status == C6273_CMD_OP_STAT_COMPLETE) ? State::Term : State::Body;	
 }
 //--------------------------------------------------------------------------------------------------
 // HandleTermination

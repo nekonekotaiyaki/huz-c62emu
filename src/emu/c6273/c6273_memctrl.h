@@ -9,7 +9,7 @@
 #include "interface/idevice.h"
 #include "interface/iaurrasterizer.h"
 #include "interface/ipebus.h"
-#include "interface/ipebusreceiver.h"
+#include "c6273_ipebusreceiver.h"
 #include "c6273_texbuff.h"
 #include "c6273_cmdfifo.h"
 #include "c6273_reg.h"

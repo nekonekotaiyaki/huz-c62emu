@@ -6,7 +6,7 @@
 #define	__C62EMU_C6273_CMDOP_H__
 
 #include "common/types.h"
-#include "interface/icmdop.h"
+#include "c6273_icmdop.h"
 
 namespace c62emu {
 namespace c6273 {
@@ -24,7 +24,7 @@ public:
 		mHeader = word;
 		mWordCounter = 0;
 		mGroupCounter = 0;
-		return (C62EMU_CMD_OP_STAT_CONTINUE);
+		return (C6273_CMD_OP_STAT_CONTINUE);
 	}
 
 protected:

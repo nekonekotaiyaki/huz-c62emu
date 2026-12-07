@@ -49,19 +49,19 @@ s32 CmdOp6::exec(u16 word)
 			u32 option = (mHeader & 0x0f00) >> 8;
 			switch (option) {
 			case 0x0:
-				mPE->putImage(C62EMU_ICMD_DISPATCH_KIND_TO_DZBUF, mWordBuffer, length);
+				mPE->putImage(C6273_ICMD_DISPATCH_KIND_TO_DZBUF, mWordBuffer, length);
 				break;
 			case 0x1:
-				mPE->putImage(C62EMU_ICMD_DISPATCH_KIND_TO_TBUF, mWordBuffer, length);
+				mPE->putImage(C6273_ICMD_DISPATCH_KIND_TO_TBUF, mWordBuffer, length);
 				break;
 			case 0x2:
-				mPE->putImage(C62EMU_ICMD_DISPATCH_KIND_TO_DZBUF_DZ, mWordBuffer, length);
+				mPE->putImage(C6273_ICMD_DISPATCH_KIND_TO_DZBUF_DZ, mWordBuffer, length);
 				break;
 			}
 		}
-		return (C62EMU_CMD_OP_STAT_COMPLETE);
+		return (C6273_CMD_OP_STAT_COMPLETE);
 	}
-	return (C62EMU_CMD_OP_STAT_CONTINUE);
+	return (C6273_CMD_OP_STAT_CONTINUE);
 }
 
 }	// c6273

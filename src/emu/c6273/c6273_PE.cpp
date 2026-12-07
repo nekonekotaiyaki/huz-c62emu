@@ -400,17 +400,17 @@ void PE::putImage(u8 kind, u16 *data, u16 size)
 	u32 head = 0;
 	u16 defaultZ = 0;
 	switch (kind) {
-	case C62EMU_ICMD_DISPATCH_KIND_TO_TBUF:
+	case C6273_ICMD_DISPATCH_KIND_TO_TBUF:
 		PutImageToTBuf(data, size);
 		return;
-	case C62EMU_ICMD_DISPATCH_KIND_TO_DZBUF:
+	case C6273_ICMD_DISPATCH_KIND_TO_DZBUF:
 		if (size < 5) {
 			return;
 		}
 		defaultZ = data[0];
 		head = 1;
 		break;
-	case C62EMU_ICMD_DISPATCH_KIND_TO_DZBUF_DZ:
+	case C6273_ICMD_DISPATCH_KIND_TO_DZBUF_DZ:
 		if (size < 4) {
 			return;
 		}
@@ -449,11 +449,11 @@ void PE::readPixel(u8 kind, u16 x, u16 y)
 	// 結果は、ラスタライザが、1フレーム後から、pullReadBack()で返す。
 	// CoreのreadReg()が、RDBKを読まれた時点で呼ぶ。
 	// 座標は、x=9bit、y=8bit（下位のビットだけ使う）
-	if (kind == C62EMU_ICMD_DISPATCH_KIND_FROM_TBUF) {
+	if (kind == C6273_ICMD_DISPATCH_KIND_FROM_TBUF) {
 		ReadPixelFromTBuf(x & 0x1ff, y & 0xff);
 		return;
 	}
-	if (kind != C62EMU_ICMD_DISPATCH_KIND_FROM_DZBUF) {
+	if (kind != C6273_ICMD_DISPATCH_KIND_FROM_DZBUF) {
 		return;
 	}
 	// 積む順序は、コマンドの順のまま（ラスタライザのFIFO）。結果は、次のフレームの先頭でRBDONEが立ち、

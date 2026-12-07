@@ -1,35 +1,36 @@
 //--------------------------------------------------------------------------------------------------
-// File		: icmddispatcher.h
+// File		: c6273_icmddispatcher.h
 // Desc		: コマンドディスパッチャー 
 //--------------------------------------------------------------------------------------------------
-#ifndef	__C62EMU_ICMD_DISPATCHER_H__
-#define	__C62EMU_ICMD_DISPATCHER_H__
+#ifndef	__C62EMU_C6273_ICMDDISPATCHER_H__
+#define	__C62EMU_C6273_ICMDDISPATCHER_H__
 
 #include "common/types.h"
 #include "interface/idevice.h"
 
 // kind
-#define	C62EMU_ICMD_DISPATCH_KIND_TO_DZBUF			(0x60)
-#define	C62EMU_ICMD_DISPATCH_KIND_TO_TBUF			(0x61)
-#define	C62EMU_ICMD_DISPATCH_KIND_TO_DZBUF_DZ		(0x62)
-#define	C62EMU_ICMD_DISPATCH_KIND_FROM_DZBUF		(0x70)
-#define	C62EMU_ICMD_DISPATCH_KIND_FROM_TBUF			(0x71)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x1_1015	(0xa3)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_1015	(0xa4)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_1015	(0xa5)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_187		(0xa6)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_187		(0xa7)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXCP_DS			(0xa8)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXCP_DO			(0xa9)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXCP_DN			(0xaa)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXCP_DR			(0xab)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXCP_SR			(0xac)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXCP_RS			(0xad)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXCP_DL1			(0xae)
-#define	C62EMU_ICMD_DISPATCH_KIND_MTXCP_DL2			(0xaf)
+#define	C6273_ICMD_DISPATCH_KIND_TO_DZBUF			(0x60)
+#define	C6273_ICMD_DISPATCH_KIND_TO_TBUF			(0x61)
+#define	C6273_ICMD_DISPATCH_KIND_TO_DZBUF_DZ		(0x62)
+#define	C6273_ICMD_DISPATCH_KIND_FROM_DZBUF		(0x70)
+#define	C6273_ICMD_DISPATCH_KIND_FROM_TBUF			(0x71)
+#define	C6273_ICMD_DISPATCH_KIND_MTXOP_3x1_1015	(0xa3)
+#define	C6273_ICMD_DISPATCH_KIND_MTXOP_4x4_1015	(0xa4)
+#define	C6273_ICMD_DISPATCH_KIND_MTXOP_3x3_1015	(0xa5)
+#define	C6273_ICMD_DISPATCH_KIND_MTXOP_4x4_187		(0xa6)
+#define	C6273_ICMD_DISPATCH_KIND_MTXOP_3x3_187		(0xa7)
+#define	C6273_ICMD_DISPATCH_KIND_MTXCP_DS			(0xa8)
+#define	C6273_ICMD_DISPATCH_KIND_MTXCP_DO			(0xa9)
+#define	C6273_ICMD_DISPATCH_KIND_MTXCP_DN			(0xaa)
+#define	C6273_ICMD_DISPATCH_KIND_MTXCP_DR			(0xab)
+#define	C6273_ICMD_DISPATCH_KIND_MTXCP_SR			(0xac)
+#define	C6273_ICMD_DISPATCH_KIND_MTXCP_RS			(0xad)
+#define	C6273_ICMD_DISPATCH_KIND_MTXCP_DL1			(0xae)
+#define	C6273_ICMD_DISPATCH_KIND_MTXCP_DL2			(0xaf)
 
 
 namespace c62emu {
+namespace c6273 {
 
 class ICmdDispatcher {
 public:
@@ -88,7 +89,8 @@ public:
 	virtual void syncTE() = 0;
 };
 
+}	// c6273
 }	// c62emu
 
-#endif	// __C62EMU_ICMD_DISPATCHER_H__
+#endif	// __C62EMU_C6273_ICMDDISPATCHER_H__
 

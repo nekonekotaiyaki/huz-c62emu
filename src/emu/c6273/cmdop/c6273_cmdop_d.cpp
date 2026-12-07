@@ -41,7 +41,7 @@ s32 CmdOpD::setHeader(u16 word)
 	// ヘッダのみのコマンドをここで処理する 
 	u32 option = (word & 0x0f00) >> 8;
 	mPE->readReg(option);
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C6273_CMD_OP_STAT_COMPLETE);
 }
 //--------------------------------------------------------------------------------------------------
 // exec
@@ -52,7 +52,7 @@ s32 CmdOpD::setHeader(u16 word)
 s32 CmdOpD::exec(u16 word)
 {
 	(void)word;
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C6273_CMD_OP_STAT_COMPLETE);
 }
 
 }	// c6273

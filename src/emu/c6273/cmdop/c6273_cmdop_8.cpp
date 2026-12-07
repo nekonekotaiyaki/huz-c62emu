@@ -51,9 +51,9 @@ s32 CmdOp8::exec(u16 word)
 				mTE->writeReg(option, mWordBuffer);
 			}
 		}
-		return (C62EMU_CMD_OP_STAT_COMPLETE);
+		return (C6273_CMD_OP_STAT_COMPLETE);
 	}
-	return (C62EMU_CMD_OP_STAT_CONTINUE);
+	return (C6273_CMD_OP_STAT_CONTINUE);
 }
 
 }	// c6273

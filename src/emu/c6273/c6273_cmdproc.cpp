@@ -67,7 +67,7 @@ s32 CmdProcessor::fetch(u16 word)
 
 		// ヘッダだけで終わるコマンド（Read PE register、Matrix copyなど）は、ここで完了する。
 		// 現在のコマンドを残すと、次のコマンドのヘッダが、データとして読まれてしまう 
-		if (result == C62EMU_CMD_OP_STAT_COMPLETE) {
+		if (result == C6273_CMD_OP_STAT_COMPLETE) {
 			mCurrentOp = nullptr;
 		}
 		return (result);
@@ -75,7 +75,7 @@ s32 CmdProcessor::fetch(u16 word)
 
 	// 処理 
 	s32 result = mCurrentOp->exec(word);
-	if (result == C62EMU_CMD_OP_STAT_COMPLETE) {
+	if (result == C6273_CMD_OP_STAT_COMPLETE) {
 		mCurrentOp = nullptr;
 	}
 	return (result);

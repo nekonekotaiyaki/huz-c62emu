@@ -582,15 +582,15 @@ void TE::matrixOp(u8 kind, s16 *m)
 {
 	// 単体の行列演算コマンドの時間。演算器は、種類ごとの演算回数で決まる 
 	switch (kind) {
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_1015:
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_187:
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_4x4_1015:
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_4x4_187:
 		mBus->onCost(CmdCostKind::TE, C6273_CLK_MTXOP_4X4);
 		break;
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_1015:
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_187:
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_3x3_1015:
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_3x3_187:
 		mBus->onCost(CmdCostKind::TE, C6273_CLK_MTXOP_3X3);
 		break;
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x1_1015:
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_3x1_1015:
 		mBus->onCost(CmdCostKind::TE, C6273_CLK_MTXOP_3X1);
 		break;
 	}
@@ -607,7 +607,7 @@ void TE::matrixCopy(u8 kind)
 	mCop->matrixCopy(kind);
 
 	// Result registerへ行き先があるコピーは、CPUから読めるResult register[0..15]へ反映する 
-	if ((kind == C62EMU_ICMD_DISPATCH_KIND_MTXCP_DR) || (kind == C62EMU_ICMD_DISPATCH_KIND_MTXCP_SR)) {
+	if ((kind == C6273_ICMD_DISPATCH_KIND_MTXCP_DR) || (kind == C6273_ICMD_DISPATCH_KIND_MTXCP_SR)) {
 		const s16 *r = mCop->result();
 		for (u8 i = 0; i < 16; i++) {
 			mBus->onResult((u8)(C6273_REG_RES0 + i), (u16)r[i]);

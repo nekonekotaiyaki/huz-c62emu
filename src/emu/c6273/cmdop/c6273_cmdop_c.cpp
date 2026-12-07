@@ -45,9 +45,9 @@ s32 CmdOpC::exec(u16 word)
 		if (mTE) {
 			mTE->readRegAddr(mWordBuffer[0]);
 		}
-		return (C62EMU_CMD_OP_STAT_COMPLETE);
+		return (C6273_CMD_OP_STAT_COMPLETE);
 	}
-	return (C62EMU_CMD_OP_STAT_CONTINUE);
+	return (C6273_CMD_OP_STAT_CONTINUE);
 }
 
 }	// c6273

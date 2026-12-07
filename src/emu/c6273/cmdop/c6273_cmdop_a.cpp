@@ -45,18 +45,18 @@ s32 CmdOpA::setHeader(u16 word)
 	u32 option = (word & 0x0f00) >> 8;
 	switch (option) {
 	case 0x2: return (TEsync());
-	case 0x8: return (MatrixCopy(C62EMU_ICMD_DISPATCH_KIND_MTXCP_DS));
-	case 0x9: return (MatrixCopy(C62EMU_ICMD_DISPATCH_KIND_MTXCP_DO));
-	case 0xa: return (MatrixCopy(C62EMU_ICMD_DISPATCH_KIND_MTXCP_DN));
-	case 0xb: return (MatrixCopy(C62EMU_ICMD_DISPATCH_KIND_MTXCP_DR));
-	case 0xc: return (MatrixCopy(C62EMU_ICMD_DISPATCH_KIND_MTXCP_SR));
-	case 0xd: return (MatrixCopy(C62EMU_ICMD_DISPATCH_KIND_MTXCP_RS));
-	case 0xe: return (MatrixCopy(C62EMU_ICMD_DISPATCH_KIND_MTXCP_DL1));
-	case 0xf: return (MatrixCopy(C62EMU_ICMD_DISPATCH_KIND_MTXCP_DL2));
+	case 0x8: return (MatrixCopy(C6273_ICMD_DISPATCH_KIND_MTXCP_DS));
+	case 0x9: return (MatrixCopy(C6273_ICMD_DISPATCH_KIND_MTXCP_DO));
+	case 0xa: return (MatrixCopy(C6273_ICMD_DISPATCH_KIND_MTXCP_DN));
+	case 0xb: return (MatrixCopy(C6273_ICMD_DISPATCH_KIND_MTXCP_DR));
+	case 0xc: return (MatrixCopy(C6273_ICMD_DISPATCH_KIND_MTXCP_SR));
+	case 0xd: return (MatrixCopy(C6273_ICMD_DISPATCH_KIND_MTXCP_RS));
+	case 0xe: return (MatrixCopy(C6273_ICMD_DISPATCH_KIND_MTXCP_DL1));
+	case 0xf: return (MatrixCopy(C6273_ICMD_DISPATCH_KIND_MTXCP_DL2));
 	}
 
 	// その他は継続 
-	return (C62EMU_CMD_OP_STAT_CONTINUE);
+	return (C6273_CMD_OP_STAT_CONTINUE);
 }
 //--------------------------------------------------------------------------------------------------
 // exec
@@ -70,13 +70,13 @@ s32 CmdOpA::exec(u16 word)
 	switch (option) {
 	case 0x0: return (Fillbuffer(word));
 	case 0x1: return (Vertextest(word));
-	case 0x3: return (MatrixOp(C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x1_1015, word));
-	case 0x4: return (MatrixOp(C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_1015, word));
-	case 0x5: return (MatrixOp(C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_1015, word));
-	case 0x6: return (MatrixOp(C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_187, word));
-	case 0x7: return (MatrixOp(C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_187, word));
+	case 0x3: return (MatrixOp(C6273_ICMD_DISPATCH_KIND_MTXOP_3x1_1015, word));
+	case 0x4: return (MatrixOp(C6273_ICMD_DISPATCH_KIND_MTXOP_4x4_1015, word));
+	case 0x5: return (MatrixOp(C6273_ICMD_DISPATCH_KIND_MTXOP_3x3_1015, word));
+	case 0x6: return (MatrixOp(C6273_ICMD_DISPATCH_KIND_MTXOP_4x4_187, word));
+	case 0x7: return (MatrixOp(C6273_ICMD_DISPATCH_KIND_MTXOP_3x3_187, word));
 	}
-	return (C62EMU_CMD_OP_STAT_ERROR);
+	return (C6273_CMD_OP_STAT_ERROR);
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -105,9 +105,9 @@ s32 CmdOpA::Fillbuffer(u16 word)
 			u16 z = mWordBuffer[5];
 			mPE->fillbuffer(left, top, right, bottom, d, z);
 		}
-		return (C62EMU_CMD_OP_STAT_COMPLETE);
+		return (C6273_CMD_OP_STAT_COMPLETE);
 	}
-	return (C62EMU_CMD_OP_STAT_CONTINUE);
+	return (C6273_CMD_OP_STAT_CONTINUE);
 }
 //--------------------------------------------------------------------------------------------------
 // Vertextest
@@ -127,9 +127,9 @@ s32 CmdOpA::Vertextest(u16 word)
 		if (mTE) {
 			mTE->vertextest((s16*)mWordBuffer, length);
 		}
-		return (C62EMU_CMD_OP_STAT_COMPLETE);
+		return (C6273_CMD_OP_STAT_COMPLETE);
 	}
-	return (C62EMU_CMD_OP_STAT_CONTINUE);
+	return (C6273_CMD_OP_STAT_CONTINUE);
 }
 //--------------------------------------------------------------------------------------------------
 // TEsync
@@ -142,7 +142,7 @@ s32 CmdOpA::TEsync()
 	if (mTE) {
 		mTE->syncTE();
 	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C6273_CMD_OP_STAT_COMPLETE);
 }
 //--------------------------------------------------------------------------------------------------
 // MatrixOp
@@ -163,9 +163,9 @@ s32 CmdOpA::MatrixOp(u8 kind, u16 word)
 		if (mTE) {
 			mTE->matrixOp(kind, (s16*)mWordBuffer);
 		}
-		return (C62EMU_CMD_OP_STAT_COMPLETE);
+		return (C6273_CMD_OP_STAT_COMPLETE);
 	}
-	return (C62EMU_CMD_OP_STAT_CONTINUE);
+	return (C6273_CMD_OP_STAT_CONTINUE);
 }
 //--------------------------------------------------------------------------------------------------
 // MatrixCopy
@@ -178,7 +178,7 @@ s32 CmdOpA::MatrixCopy(u8 kind)
 	if (mTE) {
 		mTE->matrixCopy(kind);
 	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C6273_CMD_OP_STAT_COMPLETE);
 }
 
 }	// c6273
