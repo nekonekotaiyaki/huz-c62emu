@@ -45,7 +45,7 @@ public:
 	}
 
 private:
-	void SendToMixer(Source *src, u32 input);
+	void SendToMixer(ISource *src, u32 input);
 
 	ISoundBox	*mMixer;
 	Psg			*mPsg;

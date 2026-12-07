@@ -7,7 +7,7 @@
 
 #include "common/types.h"
 #include "interface/iclock.h"
-#include "c6230_source.h"
+#include "c6230_isource.h"
 #include "c6230_reg.h"
 #include "c6230_psg_chan.h"
 #include "c6230_psg_lfo.h"
@@ -16,7 +16,7 @@
 namespace c62emu {
 namespace c6230 {
 
-class Psg : public Source, public IClock {
+class Psg : public ISource, public IClock {
 public:
 	Psg(Register *r);
 	virtual ~Psg();
@@ -25,7 +25,7 @@ public:
 	// IClock(7.16MHz)
 	virtual void onClock(u32 cycles) override;
 
-	// Source
+	// ISource
 	// チャンネルをミックスしたステレオバッファ 
 	virtual const s32 *frames() override {
 		return (mFrames);

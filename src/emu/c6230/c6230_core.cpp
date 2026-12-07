@@ -149,12 +149,12 @@ void Core::process()
 // private
 //--------------------------------------------------------------------------------------------------
 // SendToMixer
-// Desc		: Sourceのフレームそs16へクランプして指定した入力口へ渡す 
+// Desc		: ISourceのフレームそs16へクランプして指定した入力口へ渡す 
 // Param	: 音源 
 //			: 入力口 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Core::SendToMixer(Source *src, u32 input)
+void Core::SendToMixer(ISource *src, u32 input)
 {
 	u32 n = src->frameCount();
 	const s32 *frames = src->frames();

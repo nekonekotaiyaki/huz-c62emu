@@ -10,12 +10,12 @@
 #include "interface/ikbusreceiver.h"
 #include "c6230_reg.h"
 #include "c6230_adp_chan.h"
-#include "c6230_source.h"
+#include "c6230_isource.h"
 
 namespace c62emu {
 namespace c6230 {
 
-class Adpcm : public IKbusReceiver, public Source {
+class Adpcm : public IKbusReceiver, public ISource {
 public:
 	Adpcm(Register *r);
 	virtual ~Adpcm();
@@ -24,7 +24,7 @@ public:
 	// IKbusReceiver
 	virtual void onTick(IKbus *kbus) override;
 
-	// Source
+	// ISource
 	// チャンネルをミックスしたステレオバッファ 
 	virtual const s32 *frames() override {
 		return (mFrames);
