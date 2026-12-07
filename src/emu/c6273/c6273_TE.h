@@ -6,11 +6,11 @@
 #define	__C62EMU_C6273_TE_H__
 
 #include "common/types.h"
-#include "interface/icmdbus.h"
-#include "interface/icmdbusdevice.h"
-#include "interface/icmddispatcher.h"
+#include "c6273_icmdbus.h"
+#include "c6273_icmdbusdevice.h"
+#include "c6273_icmddispatcher.h"
 #include "interface/iaurrasterizer.h"
-#include "interface/ipixeltiming.h"
+#include "c6273_ipixeltiming.h"
 #include "c6273_cmdproc.h"
 #include "c6273_pixelfifo.h"
 #include "c6273_TE_reg.h"

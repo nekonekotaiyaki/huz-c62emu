@@ -47,9 +47,9 @@ s32 CmdOp3::setHeader(u16 word)
 	// ヘッダの長さで続くか決める 
 	u32 length = (mHeader & 0xff) - 1;
 	if (length == 0) {
-		return (C62EMU_CMD_OP_STAT_COMPLETE);
+		return (C6273_CMD_OP_STAT_COMPLETE);
 	}
-	return (C62EMU_CMD_OP_STAT_CONTINUE);
+	return (C6273_CMD_OP_STAT_CONTINUE);
 }
 //--------------------------------------------------------------------------------------------------
 // exec
@@ -62,7 +62,7 @@ s32 CmdOp3::exec(u16 word)
 	u32 length = (mHeader & 0xff) - 1;
 	s32 result = Decode(word);
 	if (++mWordCounter >= length) {
-		return (C62EMU_CMD_OP_STAT_COMPLETE);
+		return (C6273_CMD_OP_STAT_COMPLETE);
 	}
 	return (result);
 }
@@ -77,7 +77,7 @@ s32 CmdOp3::exec(u16 word)
 s32 CmdOp3::Decode(u16 word)
 {
 	u8 option = (mHeader >> 8) & 0xf;
-	s32 result = C62EMU_CMD_OP_STAT_ERROR;
+	s32 result = C6273_CMD_OP_STAT_ERROR;
 	switch (option) {
 	case 0x0:	// 頂点カラー、法線なし 
 	case 0x1:	// 頂点カラー、頂点法線 
@@ -132,7 +132,7 @@ s32 CmdOp3::DecodeVertex(u8 option, u16 word)
 		mVertexIndex++;
 		mGroupCounter = 0;
 	}
-	return (C62EMU_CMD_OP_STAT_CONTINUE);
+	return (C6273_CMD_OP_STAT_CONTINUE);
 }
 
 }	// c6273

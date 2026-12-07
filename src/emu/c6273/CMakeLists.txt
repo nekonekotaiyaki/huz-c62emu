@@ -4,6 +4,13 @@ add_subdirectory(cmdop)
 
 add_library(c62emu_c6273 STATIC
 	c6273_reg.h
+	c6273_iclockreceiver.h
+	c6273_icmdbus.h
+	c6273_icmdbusdevice.h
+	c6273_icmddispatcher.h
+	c6273_icmdop.h
+	c6273_ipebusreceiver.h
+	c6273_ipixeltiming.h
 	c6273_core.h
 	c6273_core.cpp
 	c6273_cmdfifo.h

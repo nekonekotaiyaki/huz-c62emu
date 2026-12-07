@@ -19,7 +19,7 @@ public:
 	// ICmdOp
 	virtual s32 exec(u16 word) override {
 		(void)word;
-		return (C62EMU_CMD_OP_STAT_COMPLETE);
+		return (C6273_CMD_OP_STAT_COMPLETE);
 	}
 };
 

@@ -43,7 +43,7 @@ s32 CmdOpF::setHeader(u16 word)
 		u32 option = (word & 0x0f00) >> 8;
 		mOverlay->readLut((u8)option);
 	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C6273_CMD_OP_STAT_COMPLETE);
 }
 //--------------------------------------------------------------------------------------------------
 // exec
@@ -54,7 +54,7 @@ s32 CmdOpF::setHeader(u16 word)
 s32 CmdOpF::exec(u16 word)
 {
 	(void)word;
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C6273_CMD_OP_STAT_COMPLETE);
 }
 
 }	// c6273

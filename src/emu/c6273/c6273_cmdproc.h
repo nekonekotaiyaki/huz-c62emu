@@ -7,7 +7,7 @@
 
 #include "common/types.h"
 #include "interface/idevice.h"
-#include "interface/icmdop.h"
+#include "c6273_icmdop.h"
 #include <map>
 
 namespace c62emu {

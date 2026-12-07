@@ -7,9 +7,9 @@
 
 #include "common/types.h"
 #include "interface/idevice.h"
-#include "interface/icmdbus.h"
+#include "c6273_icmdbus.h"
 #include "interface/iaurrasterizer.h"
-#include "interface/iclockreceiver.h"
+#include "c6273_iclockreceiver.h"
 #include "c6273_cmdproc.h"
 #include "c6273_reg.h"
 #include "c6273_cmdfifo.h"

@@ -6,7 +6,7 @@
 #define	__C62EMU_C6273_CMDOP_6_H__
 
 #include "common/types.h"
-#include "interface/icmddispatcher.h"
+#include "c6273_icmddispatcher.h"
 #include "c6273_cmdop.h"
 
 namespace c62emu {

@@ -3,7 +3,7 @@
 // Desc		: AURORA TE 行列演算ユニット（コプロセッサ上位層）
 //--------------------------------------------------------------------------------------------------
 #include "c6273_TE_cop_mtx.h"
-#include "interface/icmddispatcher.h"
+#include "c6273_icmddispatcher.h"
 #include <string.h>
 
 namespace c62emu {
@@ -43,11 +43,11 @@ TECopMtx::~TECopMtx()
 void TECopMtx::matrixOp(u8 kind, const s16 *cmdWords)
 {
 	switch (kind) {
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_1015: MatrixOp4x4(cmdWords, false); break;
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_4x4_187:  MatrixOp4x4(cmdWords, true);  break;
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_1015: MatrixOp3x3(cmdWords, false); break;
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x3_187:  MatrixOp3x3(cmdWords, true);  break;
-	case C62EMU_ICMD_DISPATCH_KIND_MTXOP_3x1_1015: MatrixOp3x1(cmdWords); break;
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_4x4_1015: MatrixOp4x4(cmdWords, false); break;
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_4x4_187:  MatrixOp4x4(cmdWords, true);  break;
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_3x3_1015: MatrixOp3x3(cmdWords, false); break;
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_3x3_187:  MatrixOp3x3(cmdWords, true);  break;
+	case C6273_ICMD_DISPATCH_KIND_MTXOP_3x1_1015: MatrixOp3x1(cmdWords); break;
 	}
 }
 //--------------------------------------------------------------------------------------------------
@@ -59,17 +59,17 @@ void TECopMtx::matrixOp(u8 kind, const s16 *cmdWords)
 void TECopMtx::matrixCopy(u8 kind)
 {
 	switch (kind) {
-	case C62EMU_ICMD_DISPATCH_KIND_MTXCP_DS:
+	case C6273_ICMD_DISPATCH_KIND_MTXCP_DS:
 		// Dest -> SrcMtx（既存定義アドレスへの範囲コピー） 
 		mReg->writeSourceMtx4x4(&mDest[0][0]);
 		break;
  
-	case C62EMU_ICMD_DISPATCH_KIND_MTXCP_DO:
+	case C6273_ICMD_DISPATCH_KIND_MTXCP_DO:
 		// Dest -> ObjMtx（既存定義アドレスへの範囲コピー） 
 		mReg->writeObjectMtx(&mDest[0][0]);
 		break;
  
-	case C62EMU_ICMD_DISPATCH_KIND_MTXCP_DN:
+	case C6273_ICMD_DISPATCH_KIND_MTXCP_DN:
 		// Dest(先頭からの範囲、左上3x3) -> NormalMtx（既存定義アドレスへの範囲コピー） 
 		{
 			MTX3x3 n;
@@ -82,27 +82,27 @@ void TECopMtx::matrixCopy(u8 kind)
 		}
 		break;
  
-	case C62EMU_ICMD_DISPATCH_KIND_MTXCP_DR:
+	case C6273_ICMD_DISPATCH_KIND_MTXCP_DR:
 		// Dest -> Result（MMIO同期。Result自体はTECopMtx内部の別変数） 
 		memcpy(mResult, mDest, sizeof(mDest));
 		break;
  
-	case C62EMU_ICMD_DISPATCH_KIND_MTXCP_SR:
+	case C6273_ICMD_DISPATCH_KIND_MTXCP_SR:
 		// SrcMtx -> Result（MMIO同期） 
 		mReg->readSourceMtx4x4(&mResult[0][0]);
 		break;
  
-	case C62EMU_ICMD_DISPATCH_KIND_MTXCP_RS:
+	case C6273_ICMD_DISPATCH_KIND_MTXCP_RS:
 		// Result -> SrcMtx（既存定義アドレスへの範囲コピー） 
 		mReg->writeSourceMtx4x4(&mResult[0][0]);
 		break;
  
-	case C62EMU_ICMD_DISPATCH_KIND_MTXCP_DL1:
+	case C6273_ICMD_DISPATCH_KIND_MTXCP_DL1:
 		// Dest(先頭からの範囲、1行目) -> Light1Vec（既存定義アドレスへの範囲コピー） 
 		mReg->writeLight1Vec(mDest[0]);
 		break;
  
-	case C62EMU_ICMD_DISPATCH_KIND_MTXCP_DL2:
+	case C6273_ICMD_DISPATCH_KIND_MTXCP_DL2:
 		// Dest(先頭からの範囲、1行目) -> Light2Vec（既存定義アドレスへの範囲コピー） 
 		mReg->writeLight2Vec(mDest[0]);
 		break;

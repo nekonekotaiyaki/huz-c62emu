@@ -39,7 +39,7 @@ s32 CmdOp9::exec(u16 word)
 		u32 option = (mHeader & 0x0f00) >> 8;
 		mPE->writeReg(option, &word);
 	}
-	return (C62EMU_CMD_OP_STAT_COMPLETE);
+	return (C6273_CMD_OP_STAT_COMPLETE);
 }
 
 }	// c6273
