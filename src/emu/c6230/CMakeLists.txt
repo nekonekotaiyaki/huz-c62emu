@@ -4,7 +4,7 @@ add_library(c62emu_c6230 STATIC
 	c6230_reg.h
 	c6230_core.h
 	c6230_core.cpp
-	c6230_source.h
+	c6230_isource.h
 	c6230_psg.h
 	c6230_psg.cpp
 	c6230_psg_chan.h
