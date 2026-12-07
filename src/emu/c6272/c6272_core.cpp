@@ -26,6 +26,7 @@ Core::Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks)
 
 	mReg = new Register();
 	mBus = new Kbus(mReg, kr, ks);
+	mBg = new Bg(mReg);
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core
@@ -35,6 +36,7 @@ Core::Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks)
 //--------------------------------------------------------------------------------------------------
 Core::~Core()
 {
+	delete mBg;
 	delete mReg;
 	delete mBus;
 }
@@ -56,6 +58,9 @@ void Core::reset()
 
 	// ステータスをクリア 
 	mReg->clearSR();
+
+	// BG面処理部をリセット 
+	mBg->reset();
 
 	// ドットカウンタをクリア 
 	mDot = 0;
@@ -150,6 +155,16 @@ void Core::onDotClock(u32 cycles)
 	}
 }
 //--------------------------------------------------------------------------------------------------
+// onHsync
+// Desc		: 水平同期 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Core::onHsync()
+{
+	mBg->onHsync();
+}
+//--------------------------------------------------------------------------------------------------
 // kickVideo
 // Desc		: ビデオデータをVCEに流す 
 // Param	: なし 
@@ -170,6 +185,11 @@ void Core::WriteRegL(u16 data)
 {
 	u8 ar = mReg->readStatusReg() & C6272_SR_MASK_AR;
 	mReg->writeRegL(ar, data);
+
+	// BG マイクロプログラムデータ 
+	if (ar == C6272_REG_BG_MPDR) {
+		mBg->onWriteMicroData(data);
+	}
 
 	// WriteKRAM（L/H 関係なくKRAMにアクセスする）
 	if (ar == C6272_REG_KRAM_DATA) {
