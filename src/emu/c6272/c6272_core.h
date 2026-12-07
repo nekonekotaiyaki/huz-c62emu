@@ -11,6 +11,7 @@
 #include "interface/ikingrasterizer.h"
 #include "c6272_reg.h"
 #include "c6272_kbus.h"
+#include "c6272_bg.h"
 
 namespace c62emu {
 namespace c6272 {
@@ -43,7 +44,7 @@ public:
 
 	// IVideoDevice
 	virtual void onDotClock(u32 cycles) override;
-	virtual void onHsync() override { }
+	virtual void onHsync() override;
 	virtual void onVsync() override { }
 	virtual void kickVideo() override;
 
@@ -56,6 +57,7 @@ private:
 	IKingRasterizer	*mRasterizer;
 	Register	*mReg;
 	Kbus		*mBus;
+	Bg			*mBg;
 	u32	mDot;
 };
 

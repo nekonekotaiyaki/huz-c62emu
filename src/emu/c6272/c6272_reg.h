@@ -62,6 +62,8 @@
 #define	C6272_REG_BG_AFINB			(0x39)	// アフィン係数 B
 #define	C6272_REG_BG_AFINC			(0x3a)	// アフィン係数 C
 #define	C6272_REG_BG_AFIND			(0x3b)	// アフィン係数 D
+#define	C6272_REG_BG_AFINX0			(0x3c)	// アフィン中心 X0
+#define	C6272_REG_BG_AFINY0			(0x3d)	// アフィン中心 Y0
 #define	C6272_REG_KR_CR				(0x40)	// KR 転送制御 
 #define	C6272_REG_KR_TSA			(0x41)	// KR 転送データ開始アドレス 
 #define	C6272_REG_KR_TSR			(0x42)	// KR 転送データ開始ラスター 
@@ -84,6 +86,9 @@
 #define	C6272_KRAM_PAGE_BGP			(1 << 4)	// BG 転送ページ 
 #define	C6272_KRAM_PAGE_SOP			(1 << 8)	// HuC6230 転送ページ 
 #define	C6272_KRAM_PAGE_RAP			(1 << 12)	// HuC6271 転送ページ 
+
+// BG MPCR (REG.15) のビット
+#define	C6272_BG_MPCR_MPSW			(1 << 0)	// マイクロプログラム有効 
 
 // KR CR
 #define	C6272_KR_CR_REN				(1 << 0)	// KRを有効 

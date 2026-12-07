@@ -2,6 +2,8 @@
 
 add_library(c62emu_c6272 STATIC
 	c6272_reg.h
+	c6272_bg.h
+	c6272_bg.cpp
 	c6272_core.h
 	c6272_core.cpp
 	c6272_kbus.h
