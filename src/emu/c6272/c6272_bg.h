@@ -55,13 +55,27 @@ private:
 		u8	sp;			// REG.16 副画面円筒（1=副画面、0=透明）
 		u8	n[2];		// 画面サイズ X の指数（0=主画面、1=副画面）
 		u8	m[2];		// 画面サイズ Y の指数 
+		u32	bat[2];		// BATアドレス（17bit のワードアドレス）。内部ドットでは使わない 
 		u32	cg[2];		// CGアドレス（17bit のワードアドレス）
 		u32	mask;		// 座標のマスク。BG0=2047、BG1-3=1023 
 		s32	bsx;		// 水平スクロール 
 		s32	bsy;		// 垂直スクロール 
 	};
+
+	// BAT。KRAMから読んで2サイクル後に、BAT参照のCG読み出しから見える 
+	struct BAT {
+		u8	pending;	// このパイプ段に、読み出した BAT があるか 
+		u8	tr;			// 1=その位置は透明（副画面円筒でない主画面の外）。CGは読まない 
+		u8	s;			// 0=主画面、1=副画面 
+		u16	data;		// BATデータ（D15-12=パレットバンク、D11-0=キャラクタ）
+	};
 	void SetupPlanes();
+	void AdvanceBat();
+	bool Locate(const PLANE *pl, s32 line, s32 g, u32 *x, u32 *y, u32 *s);
 	void ExecMicro(s32 line, s32 m, u32 bank, u32 cycle);
+	void ExecBat(s32 line, s32 m, u32 bank, u32 cycle, u32 p);
+	void ExecInternalCg(s32 line, s32 m, u32 bank, u32 j, u32 p);
+	void ExecExternalCg(s32 line, u32 bank, u32 j, u32 p);
 
 	Register		*mReg;
 	Kbus			*mBus;
@@ -72,6 +86,8 @@ private:
 	PLANE	mPl[C62EMU_KING_BG_PLANES];
 	u8		mPage;		// BGが読むKRAMのページ 
 	u16		mW[C62EMU_KING_BG_PLANES][8];	// CGワードバッファ（面ごと）
+	BAT		mBatPipe[C62EMU_KING_BG_PLANES][2];	// BAT遅延パイプ（2段。[0]が新しい側）
+	BAT		mBatLatch[C62EMU_KING_BG_PLANES];	// BATラッチ。BAT参照CGが使う 
 
 	// Hレジスタ（レジスタ番号で引く。使うのは REG.12, 20-2B, 30-3D）
 	u16	mHReg[C6272_REG_BG_AFINY0 + 1];
