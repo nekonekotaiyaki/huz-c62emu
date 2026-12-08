@@ -26,7 +26,7 @@ Core::Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks)
 
 	mReg = new Register();
 	mBus = new Kbus(mReg, kr, ks);
-	mBg = new Bg(mReg);
+	mBg = new Bg(mReg, r);
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core
@@ -138,6 +138,9 @@ void Core::onDotClock(u32 cycles)
 	while (mDot >= C62EMU_CLOCK_DCLK_256) {
 		mDot -= C62EMU_CLOCK_DCLK_256;
 
+		// BG面処理部（表示期間。KS/KRより先）
+		mBg->onDotClock(C62EMU_CLOCK_DCLK_256);
+
 		// バスを更新 
 		mBus->tick();
 
@@ -165,6 +168,16 @@ void Core::onHsync()
 	mBg->onHsync();
 }
 //--------------------------------------------------------------------------------------------------
+// onVsync
+// Desc		: 垂直同期 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Core::onVsync()
+{
+	mBg->onVsync();
+}
+//--------------------------------------------------------------------------------------------------
 // kickVideo
 // Desc		: ビデオデータをVCEに流す 
 // Param	: なし 
@@ -172,6 +185,9 @@ void Core::onHsync()
 //--------------------------------------------------------------------------------------------------
 void Core::kickVideo()
 {
+	if (mRasterizer) {
+		mRasterizer->dispatch();
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // private

@@ -7,6 +7,7 @@
 
 #include "common/types.h"
 #include "interface/ivideodevice.h"
+#include "interface/ikingrasterizer.h"
 #include "c6272_reg.h"
 
 namespace c62emu {
@@ -14,7 +15,7 @@ namespace c6272 {
 
 class Bg : public IVideoDevice {
 public:
-	Bg(Register *r);
+	Bg(Register *r, IKingRasterizer *rasterizer);
 	virtual ~Bg();
 
 	// IDevice
@@ -22,10 +23,10 @@ public:
 	virtual void process() override { }
 
 	// IVideoDevice
-	// onDotClock、onVsync、kickVideo は、使うようになったら Core から呼ぶ 
-	virtual void onDotClock(u32) override { }
+	// kickVideo は、使うようになったら Core から呼ぶ 
+	virtual void onDotClock(u32 cycles) override;
 	virtual void onHsync() override;
-	virtual void onVsync() override { }
+	virtual void onVsync() override;
 	virtual void kickVideo() override { }
 
 	// CPUからの書き込み（Registerへ書き込んだあとに呼ぶ）
@@ -45,7 +46,10 @@ public:
 	}
 
 private:
-	Register	*mReg;
+	Register		*mReg;
+	IKingRasterizer	*mRasterizer;
+	s32				mRaster;		// VSYNCからのラスター数 
+	IKingRasterizer::BGLINE	mLine;	// ラスタライザへ渡す1ライン分 
 
 	// Hレジスタ（レジスタ番号で引く。使うのは REG.12, 20-2B, 30-3D）
 	u16	mHReg[C6272_REG_BG_AFINY0 + 1];

@@ -3,6 +3,7 @@
 // Desc		: KING BG面処理部 
 //--------------------------------------------------------------------------------------------------
 #include "c6272_bg.h"
+#include <string.h>
 
 namespace c62emu {
 namespace c6272 {
@@ -11,12 +12,14 @@ namespace c6272 {
 // Bg
 // Desc		: コンストラクタ 
 // Param	: レジスタ 
+//			: ラスタライザ
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-Bg::Bg(Register *r)
+Bg::Bg(Register *r, IKingRasterizer *rasterizer)
 {
 	// 破棄しちゃダメ 
 	mReg = r;
+	mRasterizer = rasterizer;
 }
 //--------------------------------------------------------------------------------------------------
 // ~Bg
@@ -46,6 +49,38 @@ void Bg::reset()
 		mMpA[i] = 0;
 	}
 	mMpsw = 0;
+
+	mRaster = 0;
+}
+//--------------------------------------------------------------------------------------------------
+// onDotClock
+// Desc		: 1ラスター分のドットクロック。表示ラインのとき、1ライン分をラスタライザへ渡す 
+// Param	: サイクル数（1ラスター分 C62EMU_CLOCK_DCLK_256）
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Bg::onDotClock(u32 cycles)
+{
+	// 表示ライン 
+	s32 line = mRaster - C62EMU_VIDEO_TOP_LINE;
+	if ((line < 0) || (line >= C62EMU_VIDEO_LINES)) {
+		return;
+	}
+	if (mRasterizer == nullptr) {
+		return;
+	}
+
+	// グループは、KRAMから取り出すようになるまで0（透明）のまま 
+	memset(&mLine, 0, sizeof(mLine));
+
+	// ライン先頭のレジスタ。REG.10 は即有効、他はA側 
+	mLine.mode = mReg->readRegL(C6272_REG_BG_MODE);
+	mLine.priority = mHReg[C6272_REG_BG_PRI];
+	mLine.fine[0] = (u8)(mHReg[C6272_REG_BG_BSX0] & 0x7);
+	mLine.fine[1] = (u8)(mHReg[C6272_REG_BG_BSX1] & 0x7);
+	mLine.fine[2] = (u8)(mHReg[C6272_REG_BG_BSX2] & 0x7);
+	mLine.fine[3] = (u8)(mHReg[C6272_REG_BG_BSX3] & 0x7);
+
+	mRasterizer->latchBgLine(line, &mLine);
 }
 //--------------------------------------------------------------------------------------------------
 // onHsync
@@ -71,6 +106,19 @@ void Bg::onHsync()
 		mMpA[i] = mMpW[i];
 	}
 	mMpsw = (u8)(mReg->readRegL(C6272_REG_BG_MPCR) & C6272_BG_MPCR_MPSW);
+
+	// 次のラスターへ 
+	mRaster++;
+}
+//--------------------------------------------------------------------------------------------------
+// onVsync
+// Desc		: 垂直同期。ラスター0（同期パルスの先頭）に戻る 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Bg::onVsync()
+{
+	mRaster = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // onWriteMicroData
