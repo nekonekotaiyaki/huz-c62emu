@@ -23,6 +23,16 @@ Bg::Bg(Register *r, Kbus *bus, IKingRasterizer *rasterizer)
 	mReg = r;
 	mBus = bus;
 	mRasterizer = rasterizer;
+
+	// エミュレータとして不定にしないための初期値。ハードの初期値ではない（リセットでは触らない）
+	memset(mW, 0, sizeof(mW));
+	memset(mBatPipe, 0, sizeof(mBatPipe));
+	memset(mBatLatch, 0, sizeof(mBatLatch));
+	memset(mMpW, 0, sizeof(mMpW));
+	memset(mMpA, 0, sizeof(mMpA));
+	memset(mHReg, 0, sizeof(mHReg));
+	mMpsw = 0;
+	mRaster = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // ~Bg
@@ -46,18 +56,14 @@ void Bg::reset()
 		mHReg[i] = 0;
 	}
 
-	// CAUTION: マイクロプログラム RAM の初期値は、マニュアルに記述がない。0 にしておく 
+	// マイクロプログラム RAM は、リセットで初期化されるという記述がない。変更しない。
+	// A側は、その時のマイクロプログラムをラッチする。MPSW はレジスタなので0 
 	for (u32 i = 0; i < 16; i++) {
-		mMpW[i] = 0;
-		mMpA[i] = 0;
+		mMpA[i] = mMpW[i];
 	}
 	mMpsw = 0;
 
-	for (u32 p = 0; p < C62EMU_KING_BG_PLANES; p++) {
-		for (u32 i = 0; i < 8; i++) {
-			mW[p][i] = 0;
-		}
-	}
+	// CGワードバッファ、BATパイプ、BATラッチは、リセットで初期化されるという記述がない。変更しない 
 
 	mRaster = 0;
 }
@@ -95,6 +101,7 @@ void Bg::onDotClock(u32 cycles)
 		SetupPlanes();
 		for (s32 m = -2; m < 32; m++) {
 			for (u32 c = 0; c < 8; c++) {
+				AdvanceBat();				// 1DCKごとにBATが進む 
 				ExecMicro(line, m, 0, c);	// Aバンク 
 				ExecMicro(line, m, 1, c);	// Bバンク 
 			}
@@ -106,6 +113,11 @@ void Bg::onDotClock(u32 cycles)
 				if (m >= -1) {
 					for (u32 i = 0; i < 8; i++) {
 						mLine.group[p][m + 1].w[i] = mW[p][i];
+					}
+
+					// パレットバンクは、BATラッチの D15-12。4色、16色の外部ブロックだけ有効 
+					if ((mPl[p].mode == 0x9) || (mPl[p].mode == 0xa)) {
+						mLine.group[p][m + 1].bank = (u8)((mBatLatch[p].data >> 12) & 0xf);
 					}
 				}
 				for (u32 i = 0; i < 8; i++) {
@@ -178,6 +190,12 @@ void Bg::onWriteMicroData(u16 data)
 //--------------------------------------------------------------------------------------------------
 void Bg::SetupPlanes()
 {
+	static const u8 batReg[C62EMU_KING_BG_PLANES][2] = {
+		{ C6272_REG_BG_BAT0, C6272_REG_BG_SBAT0 },
+		{ C6272_REG_BG_BAT1, C6272_REG_BG_BAT1 },
+		{ C6272_REG_BG_BAT2, C6272_REG_BG_BAT2 },
+		{ C6272_REG_BG_BAT3, C6272_REG_BG_BAT3 },
+	};
 	static const u8 cgReg[C62EMU_KING_BG_PLANES][2] = {
 		{ C6272_REG_BG_CG0, C6272_REG_BG_SCG0 },
 		{ C6272_REG_BG_CG1, C6272_REG_BG_CG1 },
@@ -205,6 +223,8 @@ void Bg::SetupPlanes()
 		pl->m[1] = (p == 0) ? ((size >> 8) & 0xf) : pl->m[0];
 
 		// アドレスレジスタの A0-A9 は 0。A/B ビットは使わない 
+		pl->bat[0] = ((u32)(mHReg[batReg[p][0]] & 0x7f)) << 10;
+		pl->bat[1] = ((u32)(mHReg[batReg[p][1]] & 0x7f)) << 10;
 		pl->cg[0] = ((u32)(mHReg[cgReg[p][0]] & 0x7f)) << 10;
 		pl->cg[1] = ((u32)(mHReg[cgReg[p][1]] & 0x7f)) << 10;
 
@@ -221,9 +241,57 @@ void Bg::SetupPlanes()
 	}
 }
 //--------------------------------------------------------------------------------------------------
+// AdvanceBat
+// Desc		: 1DCK分、BATを進める。パイプの出口にあるBATが、ラッチに入る（読んでから2DCK後）。
+//			: 読み出しがなかったDCKでは、ラッチは前の値のまま 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Bg::AdvanceBat()
+{
+	for (u32 p = 0; p < C62EMU_KING_BG_PLANES; p++) {
+		if (mBatPipe[p][1].pending) {
+			mBatLatch[p] = mBatPipe[p][1];
+			mBatLatch[p].pending = 0;
+		}
+		mBatPipe[p][1] = mBatPipe[p][0];
+		mBatPipe[p][0].pending = 0;
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// Locate
+// Desc		: 原画のグループ g の位置から、使う画面と画面内の座標を求める。
+//			: 主画面の外は、副画面円筒（SP=1）なら副画面を敷き詰める。SP=0 は透明 
+// Param	: 面 
+//			: 表示ライン 
+//			: 原画のグループ（8ドット単位）
+//			: 画面内のX（出力）
+//			: 画面内のY（出力）
+//			: 画面（出力。0=主画面、1=副画面）
+// Return	: true=画面がある、false=透明 
+//--------------------------------------------------------------------------------------------------
+bool Bg::Locate(const PLANE *pl, s32 line, s32 g, u32 *x, u32 *y, u32 *s)
+{
+	u32 xx = (u32)(8 * g) & pl->mask;
+	u32 yy = (u32)(line + pl->bsy) & pl->mask;
+	u32 ss = 0;
+	if ((xx >= (1u << pl->n[0])) || (yy >= (1u << pl->m[0]))) {
+		if (!pl->sp) {
+			return (false);
+		}
+		ss = 1;
+		xx &= (1u << pl->n[1]) - 1;
+		yy &= (1u << pl->m[1]) - 1;
+	}
+	*x = xx;
+	*y = yy;
+	*s = ss;
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
 // ExecMicro
 // Desc		: マイクロプログラムの1サイクル分（1バンク）を実行する。
-//			: 今は、内部ドットの非回転面のCG読み出しだけ。他は何もしない 
+//			: 今は、非回転面の内部ドットと外部ブロックだけ。他は何もしない 
 // Param	: 表示ライン 
 //			: ブロック 
 //			: バンク（0=A、1=B）
@@ -232,9 +300,6 @@ void Bg::SetupPlanes()
 //--------------------------------------------------------------------------------------------------
 void Bg::ExecMicro(s32 line, s32 m, u32 bank, u32 cycle)
 {
-	// 1画素あたりのビット数のlog2。モード 1-5（4色、16色、256色、64K、16M）
-	static const u8 bpp[6] = { 0, 1, 2, 3, 4, 4 };
-
 	u16 mi = mMpA[bank * 8 + cycle];
 	if (mi & 0x100) {
 		return;		// NOP 
@@ -247,32 +312,92 @@ void Bg::ExecMicro(s32 line, s32 m, u32 bank, u32 cycle)
 		return;
 	}
 
-	// TODO: 回転面（bit5）、BAT読み出し（bit4）、BAT参照CG（bit3）、外部ブロック/ドット（モード 9-F）は未実装 
-	if ((mi & 0x38) != 0) {
+	// TODO: 回転面（bit5）、外部ドット（モード E,F）は未実装 
+	if (mi & 0x20) {
 		return;
 	}
-	if ((pl->mode < 1) || (pl->mode > 5)) {
+	bool external = ((pl->mode >= 0x9) && (pl->mode <= 0xd));
+	bool internal = ((pl->mode >= 0x1) && (pl->mode <= 0x5));
+	if (mi & 0x10) {
+		// BAT読み出し。bit3 は無視 
+		if (external) {
+			ExecBat(line, m, bank, cycle, p);
+		}
 		return;
 	}
+
+	// CAUTION: 面形式に合わない読み出し（外部ブロックの直接CG、内部ドットのBAT参照CG）は、
+	//			マニュアルに記述がない。何もしない 
+	if (mi & 0x08) {
+		if (external) {
+			ExecExternalCg(line, bank, mi & 0x7, p);
+		}
+	}
+	else if (internal) {
+		ExecInternalCg(line, m, bank, mi & 0x7, p);
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// ExecBat
+// Desc		: BAT読み出し（外部ブロック）。DCK T=8m+c に読んだBATは、T+2 のCGから見える。
+//			: そのBATが参照されるCGの位置は 8m+c+2 なので、その位置のグループのBATを読む 
+// Param	: 表示ライン 
+//			: ブロック 
+//			: バンク 
+//			: サイクル 
+//			: 面 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Bg::ExecBat(s32 line, s32 m, u32 bank, u32 cycle, u32 p)
+{
+	const PLANE *pl = &mPl[p];
+	BAT *e = &mBatPipe[p][0];
+	memset(e, 0, sizeof(*e));
+	e->pending = 1;
+
+	// 参照されるCGのブロック。サイクル6,7のBATは次のブロックのBATになる 
+	s32 mc = m + (s32)((cycle + 2) >> 3);
+	s32 f = pl->bsx & 0x7;
+	s32 q = (pl->bsx - f) / 8;
+	u32 x, y, s;
+	if (!Locate(pl, line, mc + q + 1, &x, &y, &s)) {
+		e->tr = 1;
+		return;
+	}
+
+	// CAUTION: サイズの範囲（3-10）の外は未定義。シフトが負になるときは0にする 
+	s32 sh = (s32)pl->n[s] - 3;
+	if (sh < 0) {
+		sh = 0;
+	}
+	u32 addr = (pl->bat[s] + ((y >> 3) << sh) + (x >> 3)) & 0x1ffff;
+	e->s = (u8)s;
+	e->data = mBus->read(mPage, (bank << 17) | addr);
+}
+//--------------------------------------------------------------------------------------------------
+// ExecInternalCg
+// Desc		: 内部ドットのCG読み出し（直接）
+// Param	: 表示ライン 
+//			: ブロック 
+//			: バンク 
+//			: CGオフセット 
+//			: 面 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Bg::ExecInternalCg(s32 line, s32 m, u32 bank, u32 j, u32 p)
+{
+	// 1画素あたりのビット数のlog2。モード 1-5（4色、16色、256色、64K、16M）
+	static const u8 bpp[6] = { 0, 1, 2, 3, 4, 4 };
+
+	const PLANE *pl = &mPl[p];
 	u32 b = bpp[pl->mode];
-	u32 j = mi & 0x7;
 
 	// 読み出すグループ。BSX = 8q + f（f=0-7）のとき、ブロックmで原画のグループ m+q+1 を読む 
 	s32 f = pl->bsx & 0x7;
 	s32 q = (pl->bsx - f) / 8;
-	s32 g = m + q + 1;
-	u32 x = (u32)(8 * g) & pl->mask;
-	u32 y = (u32)(line + pl->bsy) & pl->mask;
-
-	// 主画面の外は、副画面円筒（SP=1）なら副画面を敷き詰める。SP=0 は透明（読まない）
-	u32 s = 0;
-	if ((x >= (1u << pl->n[0])) || (y >= (1u << pl->m[0]))) {
-		if (!pl->sp) {
-			return;
-		}
-		s = 1;
-		x &= (1u << pl->n[1]) - 1;
-		y &= (1u << pl->m[1]) - 1;
+	u32 x, y, s;
+	if (!Locate(pl, line, m + q + 1, &x, &y, &s)) {
+		return;
 	}
 
 	// CAUTION: サイズの範囲（3-10）の外は未定義。シフトが負になるときは0にする 
@@ -281,6 +406,39 @@ void Bg::ExecMicro(s32 line, s32 m, u32 bank, u32 cycle)
 		sh = 0;
 	}
 	u32 addr = (pl->cg[s] + (y << sh) + ((x >> 3) << (b - 1)) + j) & 0x1ffff;
+	mW[p][j] = mBus->read(mPage, (bank << 17) | addr);
+}
+//--------------------------------------------------------------------------------------------------
+// ExecExternalCg
+// Desc		: 外部ブロックのCG読み出し（BAT参照）。使うBATは、その時点のBATラッチ。
+//			: BATが間に合っていなければ前のBATのままで、「8ドット左」の絵になる 
+// Param	: 表示ライン 
+//			: バンク 
+//			: CGオフセット 
+//			: 面 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Bg::ExecExternalCg(s32 line, u32 bank, u32 j, u32 p)
+{
+	// 1画素あたりのビット数のlog2（モード 9-D の下位3bit が色）と、キャラクタのシフト量 
+	static const u8 bpp[6] = { 0, 1, 2, 3, 4, 4 };
+	static const u8 chrShift[6] = { 0, 3, 4, 5, 6, 6 };
+
+	const PLANE *pl = &mPl[p];
+	const BAT *bat = &mBatLatch[p];
+	if (bat->tr) {
+		return;
+	}
+	u32 color = pl->mode & 0x7;
+	u32 b = bpp[color];
+
+	// 行は、画面内のY。ラスターごとに同じなので、ここで求める 
+	u32 y = (u32)(line + pl->bsy) & pl->mask;
+	if (bat->s) {
+		y &= (1u << pl->m[1]) - 1;
+	}
+	u32 chr = bat->data & 0xfff;
+	u32 addr = (pl->cg[bat->s] + (chr << chrShift[color]) + ((y & 7) << (b - 1)) + j) & 0x1ffff;
 	mW[p][j] = mBus->read(mPage, (bank << 17) | addr);
 }
 
