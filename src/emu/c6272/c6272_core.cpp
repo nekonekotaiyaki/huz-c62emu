@@ -26,7 +26,7 @@ Core::Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks)
 
 	mReg = new Register();
 	mBus = new Kbus(mReg, kr, ks);
-	mBg = new Bg(mReg, r);
+	mBg = new Bg(mReg, mBus, r);
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core
