@@ -199,6 +199,7 @@ void Core::process()
 
 	// ビデオ出力 
 	mVdcBusSel->kickVideo();
+	mKing->kickVideo();
 
 	// 画面表示 
 	mVce->output();

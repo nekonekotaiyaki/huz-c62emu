@@ -46,7 +46,7 @@ Machine::Machine(
 	// アタッチ 
 	vce->attachVideoDevice(
 		vdcsel,
-		nullptr,
+		static_cast<IKingRasterizer*>(king),
 		nullptr);
 
 	// New鉄観音 

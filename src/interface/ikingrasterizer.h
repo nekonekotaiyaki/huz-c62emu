@@ -8,12 +8,33 @@
 #include "common/types.h"
 #include "irasterizer.h"
 
+#define	C62EMU_KING_BG_PLANES	(4)		// BG面の数 
+#define	C62EMU_KING_BG_GROUPS	(33)	// 1ラインで保存するグループの数（8ドット単位のブロック -1 〜 31）
+
 namespace c62emu {
 
 class IKingRasterizer : public IRasterizer {
 public:
+	// BG面処理部がKRAMから取り出した、水平8ドット分のデータ 
+	struct BGGROUP {
+		u16	w[8];		// CGワード 
+		u8	sub[8];		// 回転面のワード内の画素位置 
+		u8	bank;		// BATのパレットバンク 
+	};
+
+	// BG面処理部が1ラインの間に取り出したデータと、そのラインのレジスタ（A側）
+	struct BGLINE {
+		BGGROUP	group[C62EMU_KING_BG_PLANES][C62EMU_KING_BG_GROUPS];
+		u16	mode;		// REG.10 BG面形式 
+		u16	priority;	// REG.12 BGプライオリティ 
+		u8	fine[C62EMU_KING_BG_PLANES];	// 水平スクロールの下位3bit（微スクロール量）
+	};
+
 	IKingRasterizer() { }
 	virtual ~IKingRasterizer() { }
+
+	// raster は表示ライン（0-239）
+	virtual void latchBgLine(s32 raster, const BGLINE *line) = 0;
 };
 
 }	// c62emu
