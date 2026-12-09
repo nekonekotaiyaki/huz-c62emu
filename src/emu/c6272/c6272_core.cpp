@@ -138,11 +138,8 @@ void Core::onDotClock(u32 cycles)
 	while (mDot >= C62EMU_CLOCK_DCLK_256) {
 		mDot -= C62EMU_CLOCK_DCLK_256;
 
-		// BG面処理部（表示期間。KS/KRより先）
+		// BG面処理部（表示期間。K-BUS最優先なので調停なしで先に処理する）
 		mBg->onDotClock(C62EMU_CLOCK_DCLK_256);
-
-		// バスを更新 
-		mBus->tick();
 
 		// 水平カウンタを更新 
 		u16 raster = mReg->readRegL(C6272_REG_RASTER_COUNT) + 1;
@@ -166,6 +163,10 @@ void Core::onDotClock(u32 cycles)
 void Core::onHsync()
 {
 	mBg->onHsync();
+
+	// K-BUS調停（KS/KR）。表示期間のBGが済んだあと、帰線期間に1ラスター分を割り当てる。
+	// KSの転送間隔（2H/4H/8H/16H）はHSYNC単位なので、ここで1回刻む 
+	mBus->tick();
 }
 //--------------------------------------------------------------------------------------------------
 // onVsync
