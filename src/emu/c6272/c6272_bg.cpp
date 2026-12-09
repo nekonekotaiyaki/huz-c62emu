@@ -260,19 +260,19 @@ void Bg::AdvanceBat()
 }
 //--------------------------------------------------------------------------------------------------
 // Locate
-// Desc		: 原画のグループ g の位置から、使う画面と画面内の座標を求める。
+// Desc		: 原画のX座標（ドット単位）から、使う画面と画面内の座標を求める。
 //			: 主画面の外は、副画面円筒（SP=1）なら副画面を敷き詰める。SP=0 は透明 
 // Param	: 面 
 //			: 表示ライン 
-//			: 原画のグループ（8ドット単位）
+//			: 原画のX（ドット単位。スクロール済みの座標）
 //			: 画面内のX（出力）
 //			: 画面内のY（出力）
 //			: 画面（出力。0=主画面、1=副画面）
 // Return	: true=画面がある、false=透明 
 //--------------------------------------------------------------------------------------------------
-bool Bg::Locate(const PLANE *pl, s32 line, s32 g, u32 *x, u32 *y, u32 *s)
+bool Bg::Locate(const PLANE *pl, s32 line, s32 xs, u32 *x, u32 *y, u32 *s)
 {
-	u32 xx = (u32)(8 * g) & pl->mask;
+	u32 xx = (u32)xs & pl->mask;
 	u32 yy = (u32)(line + pl->bsy) & pl->mask;
 	u32 ss = 0;
 	if ((xx >= (1u << pl->n[0])) || (yy >= (1u << pl->m[0]))) {
@@ -312,11 +312,11 @@ void Bg::ExecMicro(s32 line, s32 m, u32 bank, u32 cycle)
 		return;
 	}
 
-	// TODO: 回転面（bit5）、外部ドット（モード E,F）は未実装 
+	// TODO: 回転面（bit5）は未実装 
 	if (mi & 0x20) {
 		return;
 	}
-	bool external = ((pl->mode >= 0x9) && (pl->mode <= 0xd));
+	bool external = ((pl->mode >= 0x9) && (pl->mode <= 0xf));
 	bool internal = ((pl->mode >= 0x1) && (pl->mode <= 0x5));
 	if (mi & 0x10) {
 		// BAT読み出し。bit3 は無視 
@@ -330,7 +330,7 @@ void Bg::ExecMicro(s32 line, s32 m, u32 bank, u32 cycle)
 	//			マニュアルに記述がない。何もしない 
 	if (mi & 0x08) {
 		if (external) {
-			ExecExternalCg(line, bank, mi & 0x7, p);
+			ExecExternalCg(line, bank, cycle, mi & 0x7, p);
 		}
 	}
 	else if (internal) {
@@ -339,8 +339,9 @@ void Bg::ExecMicro(s32 line, s32 m, u32 bank, u32 cycle)
 }
 //--------------------------------------------------------------------------------------------------
 // ExecBat
-// Desc		: BAT読み出し（外部ブロック）。DCK T=8m+c に読んだBATは、T+2 のCGから見える。
-//			: そのBATが参照されるCGの位置は 8m+c+2 なので、その位置のグループのBATを読む 
+// Desc		: BAT読み出し（外部ブロック、外部ドット）。DCK T=8m+c に読んだBATは、T+2 のCGから見える。
+//			: そのBATが参照されるCGの位置は 8m+c+2（ブロック (c+2)/8、サイクル (c+2)%8）なので、
+//			: その位置のBATを読む。外部ブロックはグループのBAT、外部ドットはサイクル=ドット位置のBAT
 // Param	: 表示ライン 
 //			: ブロック 
 //			: バンク 
@@ -359,18 +360,36 @@ void Bg::ExecBat(s32 line, s32 m, u32 bank, u32 cycle, u32 p)
 	s32 mc = m + (s32)((cycle + 2) >> 3);
 	s32 f = pl->bsx & 0x7;
 	s32 q = (pl->bsx - f) / 8;
+	bool dot = (pl->mode >= 0xe);
 	u32 x, y, s;
-	if (!Locate(pl, line, mc + q + 1, &x, &y, &s)) {
+	if (!Locate(pl, line, 8 * (mc + q + 1) + (dot ? (s32)((cycle + 2) & 7) : 0), &x, &y, &s)) {
 		e->tr = 1;
 		return;
 	}
 
 	// CAUTION: サイズの範囲（3-10）の外は未定義。シフトが負になるときは0にする 
-	s32 sh = (s32)pl->n[s] - 3;
-	if (sh < 0) {
-		sh = 0;
+	u32 addr;
+	if (pl->mode == 0xe) {
+		// 外部ドット 64K: 1ドット1ワード 
+		s32 sh = (s32)pl->n[s];
+		addr = pl->bat[s] + (y << sh) + x;
 	}
-	u32 addr = (pl->bat[s] + ((y >> 3) << sh) + (x >> 3)) & 0x1ffff;
+	else if (pl->mode == 0xf) {
+		// 外部ドット 16M: 2ドット（YYとUV）で1ワード 
+		s32 sh = (s32)pl->n[s] - 1;
+		if (sh < 0) {
+			sh = 0;
+		}
+		addr = pl->bat[s] + (y << sh) + (x >> 1);
+	}
+	else {
+		s32 sh = (s32)pl->n[s] - 3;
+		if (sh < 0) {
+			sh = 0;
+		}
+		addr = pl->bat[s] + ((y >> 3) << sh) + (x >> 3);
+	}
+	addr &= 0x1ffff;
 	e->s = (u8)s;
 	e->data = mBus->read(mPage, (bank << 17) | addr);
 }
@@ -396,7 +415,7 @@ void Bg::ExecInternalCg(s32 line, s32 m, u32 bank, u32 j, u32 p)
 	s32 f = pl->bsx & 0x7;
 	s32 q = (pl->bsx - f) / 8;
 	u32 x, y, s;
-	if (!Locate(pl, line, m + q + 1, &x, &y, &s)) {
+	if (!Locate(pl, line, 8 * (m + q + 1), &x, &y, &s)) {
 		return;
 	}
 
@@ -410,15 +429,16 @@ void Bg::ExecInternalCg(s32 line, s32 m, u32 bank, u32 j, u32 p)
 }
 //--------------------------------------------------------------------------------------------------
 // ExecExternalCg
-// Desc		: 外部ブロックのCG読み出し（BAT参照）。使うBATは、その時点のBATラッチ。
+// Desc		: 外部ブロック、外部ドットのCG読み出し（BAT参照）。使うBATは、その時点のBATラッチ。
 //			: BATが間に合っていなければ前のBATのままで、「8ドット左」の絵になる 
 // Param	: 表示ライン 
 //			: バンク 
+//			: サイクル（外部ドットでは、ワードの格納位置）
 //			: CGオフセット 
 //			: 面 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Bg::ExecExternalCg(s32 line, u32 bank, u32 j, u32 p)
+void Bg::ExecExternalCg(s32 line, u32 bank, u32 cycle, u32 j, u32 p)
 {
 	// 1画素あたりのビット数のlog2（モード 9-D の下位3bit が色）と、キャラクタのシフト量 
 	static const u8 bpp[6] = { 0, 1, 2, 3, 4, 4 };
@@ -427,6 +447,21 @@ void Bg::ExecExternalCg(s32 line, u32 bank, u32 j, u32 p)
 	const PLANE *pl = &mPl[p];
 	const BAT *bat = &mBatLatch[p];
 	if (bat->tr) {
+		return;
+	}
+	u32 addr;
+	if (pl->mode >= 0xe) {
+		// 外部ドット。1ドットごとにBATを読むので、ワードの位置はサイクル 
+		// 64K: CG = cgb + キャラ。16M: CG = cgb + キャラ*2 + オフセット（YY が 0、UV が 1）
+		// CAUTION: 16M のオフセットは 0,1 だけ。範囲外は下位1bitだけ使う。64K はオフセットを使わない 
+		u32 chr = bat->data;
+		if (pl->mode == 0xe) {
+			addr = (pl->cg[bat->s] + chr) & 0x1ffff;
+		}
+		else {
+			addr = (pl->cg[bat->s] + (chr << 1) + (j & 1)) & 0x1ffff;
+		}
+		mW[p][cycle] = mBus->read(mPage, (bank << 17) | addr);
 		return;
 	}
 	u32 color = pl->mode & 0x7;
@@ -438,7 +473,7 @@ void Bg::ExecExternalCg(s32 line, u32 bank, u32 j, u32 p)
 		y &= (1u << pl->m[1]) - 1;
 	}
 	u32 chr = bat->data & 0xfff;
-	u32 addr = (pl->cg[bat->s] + (chr << chrShift[color]) + ((y & 7) << (b - 1)) + j) & 0x1ffff;
+	addr = (pl->cg[bat->s] + (chr << chrShift[color]) + ((y & 7) << (b - 1)) + j) & 0x1ffff;
 	mW[p][j] = mBus->read(mPage, (bank << 17) | addr);
 }
 
