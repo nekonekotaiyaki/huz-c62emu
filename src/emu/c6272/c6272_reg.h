@@ -87,6 +87,9 @@
 #define	C6272_KRAM_PAGE_SOP			(1 << 8)	// HuC6230 転送ページ 
 #define	C6272_KRAM_PAGE_RAP			(1 << 12)	// HuC6271 転送ページ 
 
+// BG PRI (REG.12) のビット
+#define	C6272_BG_PRI_RSW			(1 << 12)	// BG0 回転 
+
 // BG MPCR (REG.15) のビット
 #define	C6272_BG_MPCR_MPSW			(1 << 0)	// マイクロプログラム有効 
 

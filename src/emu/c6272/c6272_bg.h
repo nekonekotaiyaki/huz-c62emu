@@ -53,6 +53,7 @@ private:
 		u8	mode;		// REG.10 BG面形式 
 		u8	prio;		// REG.12 プライオリティ 
 		u8	sp;			// REG.16 副画面円筒（1=副画面、0=透明）
+		u8	rsw;		// REG.12 RSW（BG0 だけ。1=アフィン変換の座標を使う）
 		u8	n[2];		// 画面サイズ X の指数（0=主画面、1=副画面）
 		u8	m[2];		// 画面サイズ Y の指数 
 		u32	bat[2];		// BATアドレス（17bit のワードアドレス）。内部ドットでは使わない 
@@ -67,15 +68,18 @@ private:
 		u8	pending;	// このパイプ段に、読み出した BAT があるか 
 		u8	tr;			// 1=その位置は透明（副画面円筒でない主画面の外）。CGは読まない 
 		u8	s;			// 0=主画面、1=副画面 
+		u8	xl;			// 原画X座標の下位3bit 
+		u8	yl;			// 原画Y座標の下位3bit 
 		u16	data;		// BATデータ（D15-12=パレットバンク、D11-0=キャラクタ）
 	};
 	void SetupPlanes();
 	void AdvanceBat();
-	bool Locate(const PLANE *pl, s32 line, s32 xs, u32 *x, u32 *y, u32 *s);
+	void Affine(const PLANE *pl, s32 line, s32 sx, s32 *x1, s32 *y1);
+	bool Locate(const PLANE *pl, s32 xs, s32 ys, bool cyl, u32 *x, u32 *y, u32 *s);
 	void ExecMicro(s32 line, s32 m, u32 bank, u32 cycle);
-	void ExecBat(s32 line, s32 m, u32 bank, u32 cycle, u32 p);
-	void ExecInternalCg(s32 line, s32 m, u32 bank, u32 j, u32 p);
-	void ExecExternalCg(s32 line, u32 bank, u32 cycle, u32 j, u32 p);
+	void ExecBat(s32 line, s32 m, u32 bank, u32 cycle, u32 p, bool rot);
+	void ExecInternalCg(s32 line, s32 m, u32 bank, u32 cycle, u32 j, u32 p, bool rot);
+	void ExecExternalCg(u32 bank, u32 cycle, u32 j, u32 p, bool rot);
 
 	Register		*mReg;
 	Kbus			*mBus;
@@ -84,8 +88,10 @@ private:
 	IKingRasterizer::BGLINE	mLine;	// ラスタライザへ渡す1ライン分 
 
 	PLANE	mPl[C62EMU_KING_BG_PLANES];
-	u8		mPage;		// BGが読むKRAMのページ 
-	u16		mW[C62EMU_KING_BG_PLANES][8];	// CGワードバッファ（面ごと）
+	u8		mPage;								// BGが読むKRAMのページ 
+	u16		mW[C62EMU_KING_BG_PLANES][8];		// CGワードバッファ（面ごと）
+	u8		mSub[C62EMU_KING_BG_PLANES][8];		// 回転面のワード内の画素位置 
+	u8		mBank[C62EMU_KING_BG_PLANES][8];	// BATのパレットバンク 
 	BAT		mBatPipe[C62EMU_KING_BG_PLANES][2];	// BAT遅延パイプ（2段。[0]が新しい側）
 	BAT		mBatLatch[C62EMU_KING_BG_PLANES];	// BATラッチ。BAT参照CGが使う 
 

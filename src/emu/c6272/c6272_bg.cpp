@@ -26,6 +26,8 @@ Bg::Bg(Register *r, Kbus *bus, IKingRasterizer *rasterizer)
 
 	// エミュレータとして不定にしないための初期値。ハードの初期値ではない（リセットでは触らない）
 	memset(mW, 0, sizeof(mW));
+	memset(mSub, 0, sizeof(mSub));
+	memset(mBank, 0, sizeof(mBank));
 	memset(mBatPipe, 0, sizeof(mBatPipe));
 	memset(mBatLatch, 0, sizeof(mBatLatch));
 	memset(mMpW, 0, sizeof(mMpW));
@@ -90,7 +92,8 @@ void Bg::onDotClock(u32 cycles)
 	// ライン先頭のレジスタ。REG.10 は即有効、他はA側 
 	mLine.mode = mReg->readRegL(C6272_REG_BG_MODE);
 	mLine.priority = mHReg[C6272_REG_BG_PRI];
-	mLine.fine[0] = (u8)(mHReg[C6272_REG_BG_BSX0] & 0x7);
+	// 回転（RSW=1）のBG0は、BSX も座標に入るので、微スクロールはない 
+	mLine.fine[0] = (mHReg[C6272_REG_BG_PRI] & C6272_BG_PRI_RSW) ? 0 : (u8)(mHReg[C6272_REG_BG_BSX0] & 0x7);
 	mLine.fine[1] = (u8)(mHReg[C6272_REG_BG_BSX1] & 0x7);
 	mLine.fine[2] = (u8)(mHReg[C6272_REG_BG_BSX2] & 0x7);
 	mLine.fine[3] = (u8)(mHReg[C6272_REG_BG_BSX3] & 0x7);
@@ -113,15 +116,14 @@ void Bg::onDotClock(u32 cycles)
 				if (m >= -1) {
 					for (u32 i = 0; i < 8; i++) {
 						mLine.group[p][m + 1].w[i] = mW[p][i];
-					}
-
-					// パレットバンクは、BATラッチの D15-12。4色、16色の外部ブロックだけ有効 
-					if ((mPl[p].mode == 0x9) || (mPl[p].mode == 0xa)) {
-						mLine.group[p][m + 1].bank = (u8)((mBatLatch[p].data >> 12) & 0xf);
+						mLine.group[p][m + 1].sub[i] = mSub[p][i];
+						mLine.group[p][m + 1].bank[i] = mBank[p][i];
 					}
 				}
 				for (u32 i = 0; i < 8; i++) {
 					mW[p][i] = 0;
+					mSub[p][i] = 0;
+					mBank[p][i] = 0;
 				}
 			}
 		}
@@ -215,6 +217,7 @@ void Bg::SetupPlanes()
 		pl->mode = (mode >> (4 * p)) & 0xf;
 		pl->prio = (pri >> (3 * p)) & 0x7;
 		pl->sp = (sp >> p) & 1;
+		pl->rsw = (p == 0) ? ((pri >> 12) & 1) : 0;
 
 		// BG1-3 は主画面と副画面が同じ 
 		pl->n[0] = (size >> 4) & 0xf;
@@ -259,23 +262,78 @@ void Bg::AdvanceBat()
 	}
 }
 //--------------------------------------------------------------------------------------------------
+// Affine
+// Desc		: 表示ドットの原画座標を求める（逆アフィン変換）。
+//			: X1 = A*(X2-X0) + B*(Y2-Y0) + X0、Y1 = C*(X2-X0) + D*(Y2-Y0) + Y0
+//			: (X2,Y2) = (sx+BSX0, line+BSY0)。係数は Q8.8、結果は切り捨て（床）。
+//			: 1ドットごとに A、C を足していく形と、結果は同じ（積は Q8.8 で厳密に表せる）。
+//			: CAUTION: ハードの累算器のビット幅は資料にない。ここでは桁あふれしない 
+//			: RSW=0 のときはアフィン変換しない（BSX0、BSY0 だけを足した座標 -1024..1023）
+// Param	: 面（BG0）
+//			: 表示ライン 
+//			: 表示X（ドット単位。グループ k のドット o は 8k+o）
+//			: 原画X（出力）
+//			: 原画Y（出力）
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Bg::Affine(const PLANE *pl, s32 line, s32 sx, s32 *x1, s32 *y1)
+{
+	s32 x2 = sx + pl->bsx;
+	s32 y2 = line + pl->bsy;
+	if (!pl->rsw) {
+		// 11bit の2の補数に畳む 
+		x2 &= (s32)pl->mask;
+		y2 &= (s32)pl->mask;
+		*x1 = (x2 > (s32)(pl->mask >> 1)) ? (x2 - (s32)(pl->mask + 1)) : x2;
+		*y1 = (y2 > (s32)(pl->mask >> 1)) ? (y2 - (s32)(pl->mask + 1)) : y2;
+		return;
+	}
+	s64 a = (s16)mHReg[C6272_REG_BG_AFINA];
+	s64 b = (s16)mHReg[C6272_REG_BG_AFINB];
+	s64 c = (s16)mHReg[C6272_REG_BG_AFINC];
+	s64 d = (s16)mHReg[C6272_REG_BG_AFIND];
+	s64 x0 = (s16)mHReg[C6272_REG_BG_AFINX0];
+	s64 y0 = (s16)mHReg[C6272_REG_BG_AFINY0];
+	s64 dx = x2 - x0;
+	s64 dy = y2 - y0;
+
+	// 床の割り算（負の数でも切り捨て方向が決まるように、シフトでなく割り算で書く）
+	s64 fx = a * dx + b * dy;
+	s64 fy = c * dx + d * dy;
+	s64 qx = fx / 256 - ((fx % 256 < 0) ? 1 : 0);
+	s64 qy = fy / 256 - ((fy % 256 < 0) ? 1 : 0);
+	*x1 = (s32)(qx + x0);
+	*y1 = (s32)(qy + y0);
+}
+//--------------------------------------------------------------------------------------------------
 // Locate
-// Desc		: 原画のX座標（ドット単位）から、使う画面と画面内の座標を求める。
+// Desc		: 原画の座標から、使う画面と画面内の座標を求める。
 //			: 主画面の外は、副画面円筒（SP=1）なら副画面を敷き詰める。SP=0 は透明 
 // Param	: 面 
-//			: 表示ライン 
-//			: 原画のX（ドット単位。スクロール済みの座標）
+//			: 原画のX（ドット単位）
+//			: 原画のY 
+//			: true=座標系は円筒（マスクして回り込む）、false=そのまま（回転面。-1024..1023 の外は主画面でない）
 //			: 画面内のX（出力）
 //			: 画面内のY（出力）
 //			: 画面（出力。0=主画面、1=副画面）
 // Return	: true=画面がある、false=透明 
 //--------------------------------------------------------------------------------------------------
-bool Bg::Locate(const PLANE *pl, s32 line, s32 xs, u32 *x, u32 *y, u32 *s)
+bool Bg::Locate(const PLANE *pl, s32 xs, s32 ys, bool cyl, u32 *x, u32 *y, u32 *s)
 {
-	u32 xx = (u32)xs & pl->mask;
-	u32 yy = (u32)(line + pl->bsy) & pl->mask;
+	u32 xx, yy;
+	bool main;
+	if (cyl) {
+		xx = (u32)xs & pl->mask;
+		yy = (u32)ys & pl->mask;
+		main = (xx < (1u << pl->n[0])) && (yy < (1u << pl->m[0]));
+	}
+	else {
+		xx = (u32)xs;
+		yy = (u32)ys;
+		main = (xs >= 0) && (ys >= 0) && (xs < (s32)(1u << pl->n[0])) && (ys < (s32)(1u << pl->m[0]));
+	}
 	u32 ss = 0;
-	if ((xx >= (1u << pl->n[0])) || (yy >= (1u << pl->m[0]))) {
+	if (!main) {
 		if (!pl->sp) {
 			return (false);
 		}
@@ -291,7 +349,7 @@ bool Bg::Locate(const PLANE *pl, s32 line, s32 xs, u32 *x, u32 *y, u32 *s)
 //--------------------------------------------------------------------------------------------------
 // ExecMicro
 // Desc		: マイクロプログラムの1サイクル分（1バンク）を実行する。
-//			: 今は、非回転面の内部ドットと外部ブロックだけ。他は何もしない 
+//			: 内部ドット、外部ブロック、外部ドットの、非回転面と回転面（BG0）
 // Param	: 表示ライン 
 //			: ブロック 
 //			: バンク（0=A、1=B）
@@ -312,8 +370,10 @@ void Bg::ExecMicro(s32 line, s32 m, u32 bank, u32 cycle)
 		return;
 	}
 
-	// TODO: 回転面（bit5）は未実装 
-	if (mi & 0x20) {
+	// 回転面（回=1）は BG0 だけ。16M 色は回転できない。
+	// CAUTION: それ以外で回=1 のときは、マニュアルに記述がない。何もしない 
+	bool rot = ((mi & 0x20) != 0);
+	if (rot && ((p != 0) || (pl->mode == 0x5) || (pl->mode == 0xd) || (pl->mode == 0xf))) {
 		return;
 	}
 	bool external = ((pl->mode >= 0x9) && (pl->mode <= 0xf));
@@ -321,48 +381,62 @@ void Bg::ExecMicro(s32 line, s32 m, u32 bank, u32 cycle)
 	if (mi & 0x10) {
 		// BAT読み出し。bit3 は無視 
 		if (external) {
-			ExecBat(line, m, bank, cycle, p);
+			ExecBat(line, m, bank, cycle, p, rot);
 		}
 		return;
 	}
 
-	// CAUTION: 面形式に合わない読み出し（外部ブロックの直接CG、内部ドットのBAT参照CG）は、
+	// CAUTION: 面形式に合わない読み出し（外部の直接CG、内部ドットのBAT参照CG）は、
 	//			マニュアルに記述がない。何もしない 
 	if (mi & 0x08) {
 		if (external) {
-			ExecExternalCg(line, bank, cycle, mi & 0x7, p);
+			ExecExternalCg(bank, cycle, mi & 0x7, p, rot);
 		}
 	}
 	else if (internal) {
-		ExecInternalCg(line, m, bank, mi & 0x7, p);
+		ExecInternalCg(line, m, bank, cycle, mi & 0x7, p, rot);
 	}
 }
 //--------------------------------------------------------------------------------------------------
 // ExecBat
-// Desc		: BAT読み出し（外部ブロック、外部ドット）。DCK T=8m+c に読んだBATは、T+2 のCGから見える。
+// Desc		: BAT読み出し（外部ブロック、外部ドット、回転面）。DCK T=8m+c に読んだBATは、T+2 のCGから見える。
 //			: そのBATが参照されるCGの位置は 8m+c+2（ブロック (c+2)/8、サイクル (c+2)%8）なので、
-//			: その位置のBATを読む。外部ブロックはグループのBAT、外部ドットはサイクル=ドット位置のBAT
+//			: その位置のBATを読む。外部ブロックの非回転面はグループのBAT、
+//			: 外部ドットと回転面はサイクル=ドット位置のBAT 
 // Param	: 表示ライン 
 //			: ブロック 
 //			: バンク 
 //			: サイクル 
 //			: 面 
+//			: 回転面 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Bg::ExecBat(s32 line, s32 m, u32 bank, u32 cycle, u32 p)
+void Bg::ExecBat(s32 line, s32 m, u32 bank, u32 cycle, u32 p, bool rot)
 {
 	const PLANE *pl = &mPl[p];
 	BAT *e = &mBatPipe[p][0];
 	memset(e, 0, sizeof(*e));
 	e->pending = 1;
 
-	// 参照されるCGのブロック。サイクル6,7のBATは次のブロックのBATになる 
+	// 参照されるCGのブロックとドット位置。サイクル6,7のBATは次のブロックのBATになる 
 	s32 mc = m + (s32)((cycle + 2) >> 3);
+	s32 o = (s32)((cycle + 2) & 7);
 	s32 f = pl->bsx & 0x7;
 	s32 q = (pl->bsx - f) / 8;
 	bool dot = (pl->mode >= 0xe);
+	s32 xs, ys;
+	bool cyl;
+	if (rot) {
+		Affine(pl, line, 8 * (mc + 1) + o, &xs, &ys);
+		cyl = false;
+	}
+	else {
+		xs = 8 * (mc + q + 1) + (dot ? o : 0);
+		ys = line + pl->bsy;
+		cyl = true;
+	}
 	u32 x, y, s;
-	if (!Locate(pl, line, 8 * (mc + q + 1) + (dot ? (s32)((cycle + 2) & 7) : 0), &x, &y, &s)) {
+	if (!Locate(pl, xs, ys, cyl, &x, &y, &s)) {
 		e->tr = 1;
 		return;
 	}
@@ -391,19 +465,24 @@ void Bg::ExecBat(s32 line, s32 m, u32 bank, u32 cycle, u32 p)
 	}
 	addr &= 0x1ffff;
 	e->s = (u8)s;
+	e->xl = (u8)(x & 7);
+	e->yl = (u8)(y & 7);
 	e->data = mBus->read(mPage, (bank << 17) | addr);
 }
 //--------------------------------------------------------------------------------------------------
 // ExecInternalCg
-// Desc		: 内部ドットのCG読み出し（直接）
+// Desc		: 内部ドットのCG読み出し（直接）。
+//			: 回転面は、ドットごとにアフィン変換した座標のワードを読む（オフセットは使わない）
 // Param	: 表示ライン 
 //			: ブロック 
 //			: バンク 
+//			: サイクル 
 //			: CGオフセット 
 //			: 面 
+//			: 回転面 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Bg::ExecInternalCg(s32 line, s32 m, u32 bank, u32 j, u32 p)
+void Bg::ExecInternalCg(s32 line, s32 m, u32 bank, u32 cycle, u32 j, u32 p, bool rot)
 {
 	// 1画素あたりのビット数のlog2。モード 1-5（4色、16色、256色、64K、16M）
 	static const u8 bpp[6] = { 0, 1, 2, 3, 4, 4 };
@@ -411,12 +490,29 @@ void Bg::ExecInternalCg(s32 line, s32 m, u32 bank, u32 j, u32 p)
 	const PLANE *pl = &mPl[p];
 	u32 b = bpp[pl->mode];
 
-	// 読み出すグループ。BSX = 8q + f（f=0-7）のとき、ブロックmで原画のグループ m+q+1 を読む 
-	s32 f = pl->bsx & 0x7;
-	s32 q = (pl->bsx - f) / 8;
+	// 読むドットの位置。BSX = 8q + f（f=0-7）のとき、ブロックmで原画のグループ m+q+1 を読む 
+	// 回転面は、表示ドット 8(m+1)+cycle の原画座標 
 	u32 x, y, s;
-	if (!Locate(pl, line, 8 * (m + q + 1), &x, &y, &s)) {
-		return;
+	u32 slot = j;
+	u32 sub = 0;
+	if (rot) {
+		s32 x1, y1;
+		Affine(pl, line, 8 * (m + 1) + (s32)cycle, &x1, &y1);
+		if (!Locate(pl, x1, y1, false, &x, &y, &s)) {
+			return;
+		}
+
+		// ワード内の位置。1ワードに 16>>b 画素（4色=8、16色=4、256色=2、64K=1）入っている 
+		j = (x & 7) >> (4 - b);
+		sub = x & ((1u << (4 - b)) - 1);
+		slot = cycle;
+	}
+	else {
+		s32 f = pl->bsx & 0x7;
+		s32 q = (pl->bsx - f) / 8;
+		if (!Locate(pl, 8 * (m + q + 1), line + pl->bsy, true, &x, &y, &s)) {
+			return;
+		}
 	}
 
 	// CAUTION: サイズの範囲（3-10）の外は未定義。シフトが負になるときは0にする 
@@ -425,20 +521,22 @@ void Bg::ExecInternalCg(s32 line, s32 m, u32 bank, u32 j, u32 p)
 		sh = 0;
 	}
 	u32 addr = (pl->cg[s] + (y << sh) + ((x >> 3) << (b - 1)) + j) & 0x1ffff;
-	mW[p][j] = mBus->read(mPage, (bank << 17) | addr);
+	mW[p][slot] = mBus->read(mPage, (bank << 17) | addr);
+	mSub[p][slot] = (u8)sub;
 }
 //--------------------------------------------------------------------------------------------------
 // ExecExternalCg
 // Desc		: 外部ブロック、外部ドットのCG読み出し（BAT参照）。使うBATは、その時点のBATラッチ。
 //			: BATが間に合っていなければ前のBATのままで、「8ドット左」の絵になる 
-// Param	: 表示ライン 
-//			: バンク 
-//			: サイクル（外部ドットでは、ワードの格納位置）
+//			: 回転面の外部ブロックは、ラッチした座標の下位3bitでワードと画素を決める 
+// Param	: バンク 
+//			: サイクル（外部ドットと回転面では、ワードの格納位置）
 //			: CGオフセット 
 //			: 面 
+//			: 回転面 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Bg::ExecExternalCg(s32 line, u32 bank, u32 cycle, u32 j, u32 p)
+void Bg::ExecExternalCg(u32 bank, u32 cycle, u32 j, u32 p, bool rot)
 {
 	// 1画素あたりのビット数のlog2（モード 9-D の下位3bit が色）と、キャラクタのシフト量 
 	static const u8 bpp[6] = { 0, 1, 2, 3, 4, 4 };
@@ -466,15 +564,30 @@ void Bg::ExecExternalCg(s32 line, u32 bank, u32 cycle, u32 j, u32 p)
 	}
 	u32 color = pl->mode & 0x7;
 	u32 b = bpp[color];
-
-	// 行は、画面内のY。ラスターごとに同じなので、ここで求める 
-	u32 y = (u32)(line + pl->bsy) & pl->mask;
-	if (bat->s) {
-		y &= (1u << pl->m[1]) - 1;
+	u32 slot = j;
+	u32 sub = 0;
+	if (rot) {
+		// 1ドットごと。ワード内の位置は、座標の下位3bitから決まる 
+		j = bat->xl >> (4 - b);
+		sub = bat->xl & ((1u << (4 - b)) - 1);
+		slot = cycle;
 	}
 	u32 chr = bat->data & 0xfff;
-	addr = (pl->cg[bat->s] + (chr << chrShift[color]) + ((y & 7) << (b - 1)) + j) & 0x1ffff;
-	mW[p][j] = mBus->read(mPage, (bank << 17) | addr);
+	addr = (pl->cg[bat->s] + (chr << chrShift[color]) + ((u32)bat->yl << (b - 1)) + j) & 0x1ffff;
+	mW[p][slot] = mBus->read(mPage, (bank << 17) | addr);
+	mSub[p][slot] = (u8)sub;
+
+	// パレットバンクは、BATの D15-12。4色、16色だけ有効。
+	// 回転面はドットごと。非回転面は、8ドットとも同じ（CAUTION: 読んだときのBATのバンクにする）
+	u8 pal = ((pl->mode == 0x9) || (pl->mode == 0xa)) ? (u8)((bat->data >> 12) & 0xf) : 0;
+	if (rot) {
+		mBank[p][cycle] = pal;
+	}
+	else {
+		for (u32 i = 0; i < 8; i++) {
+			mBank[p][i] = pal;
+		}
+	}
 }
 
 }	// c6272
