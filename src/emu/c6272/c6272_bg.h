@@ -71,11 +71,11 @@ private:
 	};
 	void SetupPlanes();
 	void AdvanceBat();
-	bool Locate(const PLANE *pl, s32 line, s32 g, u32 *x, u32 *y, u32 *s);
+	bool Locate(const PLANE *pl, s32 line, s32 xs, u32 *x, u32 *y, u32 *s);
 	void ExecMicro(s32 line, s32 m, u32 bank, u32 cycle);
 	void ExecBat(s32 line, s32 m, u32 bank, u32 cycle, u32 p);
 	void ExecInternalCg(s32 line, s32 m, u32 bank, u32 j, u32 p);
-	void ExecExternalCg(s32 line, u32 bank, u32 j, u32 p);
+	void ExecExternalCg(s32 line, u32 bank, u32 cycle, u32 j, u32 p);
 
 	Register		*mReg;
 	Kbus			*mBus;
