@@ -33,6 +33,7 @@ huzApp::huzApp()
 	mSupRasterizer[0] = nullptr;
 	mSupRasterizer[1] = nullptr;
 	mAurRasterizer = nullptr;
+	mKingRasterizer = nullptr;
 	mAudioMixer = nullptr;
 	mInitialized = false;
 }
@@ -126,6 +127,12 @@ s32 huzApp::init()
 		if (!mAurRasterizer) {
 			return (-1);
 		}
+
+		// KING
+		mKingRasterizer = CreateKingRasterizer(mGraphics);
+		if (!mKingRasterizer) {
+			return (-1);
+		}
 	}
 
 	// Vdcセレクター 
@@ -148,7 +155,7 @@ s32 huzApp::init()
 		mSupRasterizer[0],
 		mSupRasterizer[1],
 		mAurRasterizer,
-		nullptr,
+		mKingRasterizer,
 		nullptr,
 		mAudioMixer,
 		mInput);
@@ -190,6 +197,10 @@ void huzApp::shutdown(s32 mode)
 			// 破棄 
 			delete mAudioMixer;
 			mAudioMixer = nullptr;
+		}
+		if (mKingRasterizer) {
+			delete mKingRasterizer;
+			mKingRasterizer = nullptr;
 		}
 		if (mAurRasterizer) {
 			delete mAurRasterizer;

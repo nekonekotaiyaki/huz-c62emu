@@ -15,6 +15,7 @@
 #include "devices/d3d12/nt_vce.h"
 #include "devices/d3d12/nt_vdcsel.h"
 #include "devices/d3d12/sup_rasterizer.h"
+#include "devices/d3d12/king_rasterizer.h"
 #include "devices/d3d12/aur_rasterizer.h"
 #include "devices/sdl2/sb_mixer.h"
 #include "emu/machine.h"
@@ -42,6 +43,7 @@ private:
 	NtVdcSelector	*mVdcSelector;
 	SupRasterizer	*mSupRasterizer[2];
 	AurRasterizer	*mAurRasterizer;
+	KingRasterizer	*mKingRasterizer;
 	SbMixer			*mAudioMixer;
 	bool	mInitialized;
 };

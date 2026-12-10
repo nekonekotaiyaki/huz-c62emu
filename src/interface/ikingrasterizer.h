@@ -11,6 +11,16 @@
 #define	C62EMU_KING_BG_PLANES	(4)		// BG面の数 
 #define	C62EMU_KING_BG_GROUPS	(33)	// 1ラインで保存するグループの数（8ドット単位のブロック -1 〜 31）
 
+// PixelKing（KINGがHuC6261へ出す1ドット分のデータ。NtVce.csh の decodeKing と同じ形式）
+//   bit31      : 1=ダイレクト（YUV888）、0=パレット
+//   bit30-28   : C6272内のプライオリティで勝ったBG面の番号（0-3）
+//   ダイレクト : bit23-16=Y, bit15-8=U, bit7-0=V（Y=0は出さない）
+//   パレット   : bit7-0=パレットデータ（0=透明）。4色=(バンク<<2)|画素、16色=(バンク<<4)|画素、256色=画素
+//   透明       : 0
+#define	C62EMU_KING_PIXEL_DIRECT		(0x80000000u)
+#define	C62EMU_KING_PIXEL_PLANE_SHIFT	(28)
+#define	C62EMU_KING_HORIZONTAL_RESO		(256)
+
 namespace c62emu {
 
 class IKingRasterizer : public IRasterizer {
