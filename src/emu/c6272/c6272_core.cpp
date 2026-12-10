@@ -4,11 +4,61 @@
 //--------------------------------------------------------------------------------------------------
 #include "c6272_core.h"
 #include "emu/clock_timing.h"
+#include <math.h>
 
 #include <stdio.h>
 
+
+#define	C62EMU_KING_BG_TEST		(2)
+
 namespace c62emu {
 namespace c6272 {
+
+#if C62EMU_KING_BG_TEST == 2
+//--------------------------------------------------------------------------------------------------
+// モード7風のテスト。CPUがラスター割り込みでやる、ラインごとの係数の書き込みの代わり。
+// 地平線のラインHより下で、dz = L - H、床の奥行き z = 4000/dz、1ドットあたりのテクセル s = 40/dz。
+// A = 256*s、B=C=D=0、Y0 = 床の行（奥行き＋カメラ位置）。X0 = BSX0 + 128 で画面中央を軸にする。
+// Y1 は D=C=0 のため Y0 そのもの。空のラインは A=0 で、空の行（256-511）の1点を引く
+//--------------------------------------------------------------------------------------------------
+static u32 sTestLine;	// Bg の mRaster と同じ。onVsync で0、onHsync ごとに +1
+static u32 sTestFrame;
+
+static void TestMode7Line(Register *reg, u32 nextRaster)
+{
+	s32 L = (s32)nextRaster - C62EMU_VIDEO_TOP_LINE;
+	if ((L < 0) || (L >= C62EMU_VIDEO_LINES)) {
+		return;
+	}
+	const s32 horizon = 70;
+	double t = sTestFrame;
+	s32 sway = (s32)(60.0 + 50.0 * sin(t * 0.03));		// 画面中央のテクスチャX（128+sway-... ）の揺れ。BSX0 >= 0
+	s32 a, y0;
+	if (L <= horizon) {
+		a = 0;
+		y0 = 256 + L * 3;								// 空の行
+	}
+	else {
+		double dz = (double)(L - horizon);
+		double s = 40.0 / dz;
+		a = (s32)(256.0 * s);
+		if (a > 0x7fff) {
+			a = 0x7fff;
+		}
+		double depth = 4000.0 / dz + t * 6.0;			// カメラが前へ進む
+		y0 = (s32)depth & 255;
+	}
+	reg->writeRegL(C6272_REG_BG_BSX0, (u16)sway);
+	reg->writeRegL(C6272_REG_BG_BSY0, 0);
+	reg->writeRegL(C6272_REG_BG_AFINA, (u16)a);
+	reg->writeRegL(C6272_REG_BG_AFINB, 0);
+	reg->writeRegL(C6272_REG_BG_AFINC, 0);
+	reg->writeRegL(C6272_REG_BG_AFIND, 0);
+	reg->writeRegL(C6272_REG_BG_AFINX0, (u16)(sway + 128 + 0));
+	reg->writeRegL(C6272_REG_BG_AFINY0, (u16)y0);
+}
+#endif
+
 
 
 //--------------------------------------------------------------------------------------------------
@@ -125,7 +175,7 @@ void Core::reset()
 		}
 	}
 
-#if 1
+#if C62EMU_KING_BG_TEST == 1
 	// BG面のテスト表示（c6261::Core::reset の KING test とセット）
 	//   データはKRAMのページ1に置き、BG転送ページ=1。ページ0はHuC6230（ADPCM）が使う
 	//   BG0: 64K 内部ドット 256x256 ラスタ（Aバンク）。中央が抜け（Y=0）
@@ -178,6 +228,70 @@ void Core::reset()
 		mReg->writeRegL(C6272_REG_BG_SIZE0, 0x88);
 		mReg->writeRegL(C6272_REG_BG_SIZE1, 0x88);
 	}
+#elif C62EMU_KING_BG_TEST == 2
+	// BG0回転のテスト（モード7風）。ラインごとの係数は Core::onHsync（TestMode7Line）が書く
+	//   BG0: 64K 内部ドット、256x512 のテクスチャをAバンクのページ1に置く
+	//        行0-255=床（チェッカーと道）、行256-511=空（行ごとに色が違うグラデーション）
+	//   主画面 256x512、副画面（SP=1）も同じデータで、範囲外は256x512で敷き詰める
+	{
+		for (u32 y = 0; y < 512; y++) {
+			for (u32 x = 0; x < 256; x++) {
+				u16 w;
+				if (y >= 256) {
+					// 空。上ほど濃い青、地平線に近いほど白っぽい 
+					u32 r = y - 256;
+					w = (u16)(((0x50 + r * 0x70 / 256) << 8) | (0xb << 4) | (0x6 - (r >> 6)));
+				}
+				else {
+					bool odd = (((x >> 5) ^ (y >> 5)) & 1) != 0;
+					u32 yy = odd ? 0x90 : 0x50;
+					u32 uu = odd ? 0x6 : 0x5;
+					u32 vv = odd ? 0x5 : 0x6;
+					// 道。中央の帯と、32行ごとの白い破線 
+					if ((x >= 104) && (x < 152)) {
+						yy = 0x58;
+						uu = 8;
+						vv = 8;
+						if ((x >= 124) && (x < 132) && (((y >> 4) & 1) == 0)) {
+							yy = 0xe0;
+						}
+					}
+					if (((x >= 100) && (x < 104)) || ((x >= 152) && (x < 156))) {
+						yy = 0xe0;
+						uu = 8;
+						vv = 8;
+					}
+					w = (u16)((yy << 8) | (uu << 4) | vv);
+				}
+				mBus->write(1, (y << 8) | x, w);
+			}
+		}
+
+		// マイクロプログラム。スロット0-7=Aバンク、面0、回転、CGオフセット0 
+		u16 mp[16];
+		for (s32 i = 0; i < 16; i++) {
+			mp[i] = 0x100;	// NOP
+		}
+		for (u16 j = 0; j < 8; j++) {
+			mp[j] = 0x20;
+		}
+		mReg->writeRegL(C6272_REG_BG_MPAR, 0);
+		for (s32 i = 0; i < 16; i++) {
+			mReg->writeRegL(C6272_REG_BG_MPDR, mp[i]);
+			mBg->onWriteMicroData(mp[i]);
+		}
+		mReg->writeRegL(C6272_REG_BG_MPCR, C6272_BG_MPCR_MPSW);
+
+		mReg->setReg(C6272_REG_KRAM_PAGE, C6272_KRAM_PAGE_BGP);
+		mReg->writeRegL(C6272_REG_BG_MODE, 4);
+		mReg->writeRegL(C6272_REG_BG_PRI, (u16)(1 | C6272_BG_PRI_RSW));
+		mReg->writeRegL(C6272_REG_BG_CG0, 0);
+		mReg->writeRegL(C6272_REG_BG_SCG0, 0);
+		mReg->writeRegL(C6272_REG_BG_SSCR, 1);
+		mReg->writeRegL(C6272_REG_BG_SIZE0, 0x8989);	// 副画面 256x512、主画面 256x512 
+		sTestLine = 0;
+		sTestFrame = 0;
+	}
 #endif
 }
 //--------------------------------------------------------------------------------------------------
@@ -216,6 +330,11 @@ void Core::onDotClock(u32 cycles)
 //--------------------------------------------------------------------------------------------------
 void Core::onHsync()
 {
+#if C62EMU_KING_BG_TEST == 2
+	// 次のラスターの係数（H レジスタは、この onHsync で A 側に取り込まれる）
+	TestMode7Line(mReg, sTestLine + 1);
+	sTestLine++;
+#endif
 	mBg->onHsync();
 
 	// K-BUS調停（KS/KR）。表示期間のBGが済んだあと、帰線期間に1ラスター分を割り当てる。
@@ -230,6 +349,10 @@ void Core::onHsync()
 //--------------------------------------------------------------------------------------------------
 void Core::onVsync()
 {
+#if C62EMU_KING_BG_TEST == 2
+	sTestLine = 0;
+	sTestFrame++;
+#endif
 	mBg->onVsync();
 }
 //--------------------------------------------------------------------------------------------------

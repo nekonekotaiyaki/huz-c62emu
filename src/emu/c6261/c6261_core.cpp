@@ -24,6 +24,9 @@
 #define	VIDEO_ACTIVE_LINE_START		(C62EMU_VIDEO_TOP_LINE)
 #define	VIDEO_ACTIVE_LINE_END		(C62EMU_VIDEO_LINES + C62EMU_VIDEO_TOP_LINE)
 
+
+#define	C62EMU_KING_BG_TEST		(2)
+
 namespace c62emu {
 namespace c6261 {
 
@@ -174,7 +177,13 @@ void Core::reset()
 
 #endif
 
-#if 1
+#if C62EMU_KING_BG_TEST == 2
+	// KING test（モード7風。BG0のみ。VDCより上に重ねる）
+	mReg->setReg(C6261_REG_CR, mReg->getReg(C6261_REG_CR) | CR_MASK_BMG0);
+	mReg->setReg(C6261_REG_PRI2, 0x0007);	// BMG0=7 
+	mReg->setReg(C6261_REG_PRI1, 0x0021);
+	mReg->setReg(C6261_REG_BLE, 0x0000);
+#elif C62EMU_KING_BG_TEST == 1
 	// KING test（c6272::Core::reset の BG面テストとセット）
 	// BMG0、BMG1ともに64Kダイレクト。パレットは使わない（Auroraが512色すべてを使うので、書き込むとVDCの色が変わる）
 	mReg->setReg(C6261_REG_CR, mReg->getReg(C6261_REG_CR) | CR_MASK_BMG0 | CR_MASK_BMG1);
