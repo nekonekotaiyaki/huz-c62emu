@@ -125,6 +125,60 @@ void Core::reset()
 		}
 	}
 
+#if 1
+	// BG面のテスト表示（c6261::Core::reset の KING test とセット）
+	//   データはKRAMのページ1に置き、BG転送ページ=1。ページ0はHuC6230（ADPCM）が使う
+	//   BG0: 64K 内部ドット 256x256 ラスタ（Aバンク）。中央が抜け（Y=0）
+	//   BG1: 64K 内部ドット 256x256 ラスタ（Bバンク）。縦縞とチェッカー（パレットは使わない。AuroraがVCEのパレットを占有するため）
+	//   BG0 の優先度が高く、抜けの中に BG1 が見える
+	{
+		for (u32 y = 0; y < 256; y++) {
+			for (u32 x = 0; x < 256; x++) {
+				// BG0: Y=32..159 の横グラデーション、Uは縦、Vは横 
+				bool hole = (x >= 64) && (x < 192) && (y >= 56) && (y < 184);
+				u16 w = hole ? 0 : (u16)(((32 + (x >> 1)) << 8) | ((y >> 4) << 4) | ((x >> 4) & 0xf));
+				mBus->write(1, (y << 8) | x, w);
+			}
+			// BG1: 縦縞（8ドット幅、Yが8段階）とチェッカー（8ドット、U/V）。Aurora（パレット512色を占有）と共存できるようダイレクトにする 
+			for (u32 x = 0; x < 256; x++) {
+				u32 stripe = (x >> 5) & 7;
+				bool odd = (((x >> 3) ^ (y >> 3)) & 1) != 0;
+				u32 yy = 0x28 + stripe * 0x1c;
+				u32 uu = odd ? (stripe * 2) : 8;
+				u32 vv = odd ? (15 - stripe * 2) : 8;
+				mBus->write(1, 0x20000 | ((y << 8) | x), (u16)((yy << 8) | (uu << 4) | vv));
+			}
+		}
+
+		// マイクロプログラム。スロット0-7=Aバンク（面0、CGオフセット0-7）、8-F=Bバンク（面1、CGオフセット0-7）
+		u16 mp[16];
+		for (s32 i = 0; i < 16; i++) {
+			mp[i] = 0x100;	// NOP
+		}
+		for (u16 j = 0; j < 8; j++) {
+			mp[j] = j;
+		}
+		for (u16 j = 0; j < 8; j++) {
+			mp[8 + j] = (u16)((1 << 6) | j);
+		}
+		mReg->writeRegL(C6272_REG_BG_MPAR, 0);
+		for (s32 i = 0; i < 16; i++) {
+			mReg->writeRegL(C6272_REG_BG_MPDR, mp[i]);
+			mBg->onWriteMicroData(mp[i]);
+		}
+		mReg->writeRegL(C6272_REG_BG_MPCR, C6272_BG_MPCR_MPSW);
+
+		mReg->setReg(C6272_REG_KRAM_PAGE, C6272_KRAM_PAGE_BGP);
+
+		// 面0=64K内部ドット(4)、面1=64K内部ドット(4)、優先度 面0=2、面1=1 
+		mReg->writeRegL(C6272_REG_BG_MODE, (u16)(4 | (4 << 4)));
+		mReg->writeRegL(C6272_REG_BG_PRI, (u16)(2 | (1 << 3)));
+		mReg->writeRegL(C6272_REG_BG_CG0, 0);
+		mReg->writeRegL(C6272_REG_BG_CG1, 0);
+		mReg->writeRegL(C6272_REG_BG_SIZE0, 0x88);
+		mReg->writeRegL(C6272_REG_BG_SIZE1, 0x88);
+	}
+#endif
 }
 //--------------------------------------------------------------------------------------------------
 // onDotClock

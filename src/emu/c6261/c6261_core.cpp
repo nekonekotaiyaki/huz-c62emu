@@ -173,6 +173,19 @@ void Core::reset()
 #endif
 
 #endif
+
+#if 1
+	// KING test（c6272::Core::reset の BG面テストとセット）
+	// BMG0、BMG1ともに64Kダイレクト。パレットは使わない（Auroraが512色すべてを使うので、書き込むとVDCの色が変わる）
+	mReg->setReg(C6261_REG_CR, mReg->getReg(C6261_REG_CR) | CR_MASK_BMG0 | CR_MASK_BMG1);
+	mReg->setReg(C6261_REG_PRI2, 0x0067);	// BMG0=7、BMG1=6 
+	mReg->setReg(C6261_REG_PRI1, 0x0021);	// VDCはKINGの下（BG=1、SP=2）。BMG1の縞がVDCの上に見える 
+
+	// セロファン。BMG0（BLE bit5-4）を係数セット1、下の面と半々（係数は8分の4ずつ）。5MHzのみ有効 
+	mReg->setReg(C6261_REG_BLE, 0x0010);
+	mReg->setReg(C6261_REG_BL1A, 0x0444);	// 重ねる面 Y/U/V 
+	mReg->setReg(C6261_REG_BL1B, 0x0444);	// 重ねられる面 Y/U/V 
+#endif
 }
 //--------------------------------------------------------------------------------------------------
 // process
