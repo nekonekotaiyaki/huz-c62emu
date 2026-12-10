@@ -4,6 +4,7 @@
 //--------------------------------------------------------------------------------------------------
 #include "nt_vce.h"
 #include "nt_vdcsel.h"
+#include "king_rasterizer.h"
 #include "common/logger.h"
 #include "devices/d3d12/shader/devices_shader_generated.h"
 
@@ -239,8 +240,9 @@ void NtVce::latchScreen(u16 CR, u16 oddEven)
 void NtVce::attachVideoDevice(IVdcSelector *vdc, IKingRasterizer *king, IRainRasterizer *rainbow)
 {
 	NtVdcSelector *sel = dynamic_cast<NtVdcSelector*>(vdc);
+	KingRasterizer *kingRasterizer = dynamic_cast<KingRasterizer*>(king);
 	((Vce*)mCompute)->setVdc(sel->pixelVdc());
-	((Vce*)mCompute)->setKing(mDummyBuffer);
+	((Vce*)mCompute)->setKing(kingRasterizer->pixelKing());
 	((Vce*)mCompute)->setRainbow(mDummyBuffer);
 }
 
