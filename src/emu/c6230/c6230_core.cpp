@@ -55,6 +55,7 @@ void Core::reset()
 {
 	// ADPCMをリセット 
 	mAdp->reset();
+	mLineIn->reset();
 	
 	// ADPCM, PCMのみ0クリア 
 	mReg->setReg(C6230_REG_ADP_CR, 0);
@@ -144,6 +145,9 @@ void Core::process()
 {
 	SendToMixer(mAdp, C62EMU_SB_INPUT_ADPCM);
 	SendToMixer(mPsg, C62EMU_SB_INPUT_PSG);
+
+	// CD-DA。44.1kHz なので PSG と同じくそのまま渡す 
+	SendToMixer(mLineIn, C62EMU_SB_INPUT_LINE);
 }
 //--------------------------------------------------------------------------------------------------
 // private
