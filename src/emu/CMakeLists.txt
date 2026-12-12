@@ -3,6 +3,7 @@
 # デバイス毎にビルド 
 add_subdirectory(c6261)
 add_subdirectory(c6270)
+add_subdirectory(c6271)
 add_subdirectory(c6272)
 add_subdirectory(c6273)
 add_subdirectory(c6230)
@@ -24,6 +25,7 @@ target_compile_definitions(c62emu_emu PRIVATE
 target_link_libraries(c62emu_emu PRIVATE
 	c62emu_c6261
 	c62emu_c6270
+	c62emu_c6271
 	c62emu_c6272
 	c62emu_c6273
 	c62emu_c6230
