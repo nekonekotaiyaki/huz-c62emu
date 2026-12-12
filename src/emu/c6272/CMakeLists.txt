@@ -12,6 +12,10 @@ add_library(c62emu_c6272 STATIC
 	c6272_kr.cpp
 	c6272_ks.h
 	c6272_ks.cpp
+	c6272_scsibus.h
+	c6272_scsibus.cpp
+	c6272_scsi.h
+	c6272_scsi.cpp
 )
 
 target_include_directories(c62emu_c6272 PUBLIC

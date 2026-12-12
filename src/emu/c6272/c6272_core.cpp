@@ -91,6 +91,16 @@ Core::~Core()
 	delete mBus;
 }
 //--------------------------------------------------------------------------------------------------
+// attachScsi
+// Desc		: SCSI コネクタにターゲットを挿す 
+// Param	: ターゲット（破棄しない）
+// Return	: true=成功、false=IDが使用済み 
+//--------------------------------------------------------------------------------------------------
+bool Core::attachScsi(IScsiTarget *target)
+{
+	return (mBus->attachScsi(target));
+}
+//--------------------------------------------------------------------------------------------------
 // reset
 // Desc		: リセット 
 // Param	: なし 
@@ -102,12 +112,12 @@ void Core::reset()
 	for (s32 i = 0x01; i < 0x62; i++) {
 		mReg->setReg(i, 0);
 	}
-	mReg->setReg(C6272_REG_SCSI_BUSSTAT, 0x8);
-	mReg->setReg(C6272_REG_SCSI_IRQRESET, 0xff);	
-	mReg->setReg(C6272_REG_SCSI_DMACNT, 0x3ffff);
 
 	// ステータスをクリア 
 	mReg->clearSR();
+
+	// SCSI（レジスタの初期値は Scsi::reset が持つ。ステータスレジスタをクリアした後に呼ぶ）
+	mBus->reset();
 
 	// BG面処理部をリセット 
 	mBg->reset();
@@ -339,7 +349,7 @@ void Core::onHsync()
 
 	// K-BUS調停（KS/KR）。表示期間のBGが済んだあと、帰線期間に1ラスター分を割り当てる。
 	// KSの転送間隔（2H/4H/8H/16H）はHSYNC単位なので、ここで1回刻む 
-	mBus->tick();
+	mBus->process();
 }
 //--------------------------------------------------------------------------------------------------
 // onVsync
@@ -380,6 +390,11 @@ void Core::WriteRegL(u16 data)
 	u8 ar = mReg->readStatusReg() & C6272_SR_MASK_AR;
 	mReg->writeRegL(ar, data);
 
+	// SCSI 
+	if (IsScsiReg(ar)) {
+		mBus->writeScsiRegL(ar, data);
+	}
+
 	// BG マイクロプログラムデータ 
 	if (ar == C6272_REG_BG_MPDR) {
 		mBg->onWriteMicroData(data);
@@ -411,6 +426,11 @@ void Core::WriteRegH(u16 data)
 	u8 ar = mReg->readStatusReg() & C6272_SR_MASK_AR;
 	mReg->writeRegH(ar, data);
 
+	// SCSI 
+	if (IsScsiReg(ar)) {
+		mBus->writeScsiRegH(ar, data);
+	}
+
 	// WriteKRAM（L/H 関係なくKRAMにアクセスする）
 	if (ar == C6272_REG_KRAM_DATA) {
 		u32 awr = mReg->getReg(C6272_REG_KRAM_AWR);
@@ -435,6 +455,11 @@ void Core::WriteRegH(u16 data)
 u16 Core::ReadRegL()
 {
 	u8 ar = mReg->readStatusReg() & C6272_SR_MASK_AR;
+
+	// SCSI（読み出しと書き込みで意味が違うので、Scsi が持つ値を返す）
+	if (IsScsiReg(ar)) {
+		return (mBus->readScsiRegL(ar));
+	}
 
 	// ReadKRAM（L/H 関係なくKRAMにアクセスする）
 	if (ar == C6272_REG_KRAM_DATA) {
@@ -463,6 +488,11 @@ u16 Core::ReadRegL()
 u16 Core::ReadRegH()
 {
 	u8 ar = mReg->readStatusReg() & C6272_SR_MASK_AR;
+
+	// SCSI 
+	if (IsScsiReg(ar)) {
+		return (mBus->readScsiRegH(ar));
+	}
 
 	// ReadKRAM（L/H 関係なくKRAMにアクセスする）
 	if (ar == C6272_REG_KRAM_DATA) {

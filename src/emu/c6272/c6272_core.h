@@ -8,6 +8,7 @@
 #include "common/types.h"
 #include "interface/ivideodevice.h"
 #include "interface/ikbusreceiver.h"
+#include "interface/iscsitarget.h"
 #include "interface/ikingrasterizer.h"
 #include "c6272_reg.h"
 #include "c6272_kbus.h"
@@ -19,7 +20,12 @@ namespace c6272 {
 class Core : public IVideoDevice {
 public:
 	Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks);
+
 	virtual ~Core();
+
+	// SCSI のコネクタ。ターゲット（CD-ROM ドライブなど）を挿す。ID が使用済みなら false 
+	bool attachScsi(IScsiTarget *target);
+
 
 	// CPUからのアクセス 
 	inline void writeAR(u16 addr) {
@@ -53,6 +59,11 @@ private:
 	void WriteRegH(u16 data);
 	u16 ReadRegL();
 	u16 ReadRegH();
+
+	// REG.00-0B のうち、このクラスが受け持つレジスタか。REG.08（サブコード）は含まない 
+	inline bool IsScsiReg(u8 reg) {
+		return ((reg <= C6272_REG_SCSI_DMACR) && (reg != C6272_REG_SCSI_SUBCTRL));
+	}
 
 	IKingRasterizer	*mRasterizer;
 	Register	*mReg;
