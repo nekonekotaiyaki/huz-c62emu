@@ -93,6 +93,48 @@
 // BG MPCR (REG.15) のビット
 #define	C6272_BG_MPCR_MPSW			(1 << 0)	// マイクロプログラム有効 
 
+// SCSI ICMD (REG.01)
+#define	C6272_SCSI_ICMD_RST			(1 << 7)	// ASSERT -RST
+#define	C6272_SCSI_ICMD_ACK			(1 << 4)	// ASSERT -ACK
+#define	C6272_SCSI_ICMD_SEL			(1 << 2)	// ASSERT -SEL
+#define	C6272_SCSI_ICMD_ATN			(1 << 1)	// ASSERT -ATN
+#define	C6272_SCSI_ICMD_DBUS		(1 << 0)	// ASSERT DATA BUS 
+
+// SCSI MODE (REG.02)
+#define	C6272_SCSI_MODE_DMA			(1 << 1)	// DMA MODE 
+#define	C6272_SCSI_MODE_SDMA		(1 << 0)	// S.DMA（シーケンシャルDMA。-ACK を強制ネゲート）
+
+// SCSI TCMD (REG.03)。バスのフェーズ（MSG, C/D, I/O）と同じ並び 
+#define	C6272_SCSI_TCMD_MSG			(1 << 2)	// ASSERT -MSG
+#define	C6272_SCSI_TCMD_CD			(1 << 1)	// ASSERT -C/D
+#define	C6272_SCSI_TCMD_IO			(1 << 0)	// ASSERT -I/O
+#define	C6272_SCSI_TCMD_MASK		(0x7)
+
+// SCSI CBSTAT (REG.04)。ステータスレジスタ D16-D23 と同じ 
+#define	C6272_SCSI_CBSTAT_RST		(1 << 7)
+#define	C6272_SCSI_CBSTAT_BSY		(1 << 6)
+#define	C6272_SCSI_CBSTAT_REQ		(1 << 5)
+#define	C6272_SCSI_CBSTAT_MSG		(1 << 4)
+#define	C6272_SCSI_CBSTAT_CD		(1 << 3)
+#define	C6272_SCSI_CBSTAT_IO		(1 << 2)
+#define	C6272_SCSI_CBSTAT_SEL		(1 << 1)
+#define	C6272_SCSI_CBSTAT_PHASE_SHIFT	(2)		// MSG:C/D:I/O を TCMD と同じ並びで取り出すシフト量 
+
+// SCSI BUS&STATUS (REG.05 READ)
+#define	C6272_SCSI_BUSSTAT_DMAREQ	(1 << 6)	// DMA REQUEST 
+#define	C6272_SCSI_BUSSTAT_IRQ		(1 << 4)	// INT REQ ACT 
+#define	C6272_SCSI_BUSSTAT_PHASE	(1 << 3)	// PHASE MATCH 
+#define	C6272_SCSI_BUSSTAT_ATN		(1 << 1)	// ATN 
+#define	C6272_SCSI_BUSSTAT_ACK		(1 << 0)	// ACK 
+
+// SCSI DMACR (REG.0B WRITE)
+#define	C6272_SCSI_DMACR_CS			(1 << 7)	// C/-S（データバスの論理。エミュレータでは論理値で扱うので使わない）
+#define	C6272_SCSI_DMACR_INT		(1 << 1)	// DMA INT（DMA終了割り込み許可）
+#define	C6272_SCSI_DMACR_EBL		(1 << 0)	// DMA EBL（DMA有効）
+
+// SCSI DMACR (REG.0B READ)
+#define	C6272_SCSI_DMASTAT_END		(1 << 0)	// DMA END 
+
 // KR CR
 #define	C6272_KR_CR_REN				(1 << 0)	// KRを有効 
 #define	C6272_KR_CR_RINT			(1 << 1)	// ラスター割り込み許可 
@@ -180,6 +222,12 @@ public:
 	}
 	inline void SET_SR_STAT_IRQ_SCDMA() {
 		mStatusReg = (mStatusReg & ~C6272_SR_STAT_IRQ_SCDMA) | C6272_SR_STAT_IRQ_SCDMA;
+	}
+	inline void CLR_SR_STAT_IRQ_SCSIBK() {
+		mStatusReg &= ~C6272_SR_STAT_IRQ_SCSIBK;
+	}
+	inline void CLR_SR_STAT_IRQ_SCDMA() {
+		mStatusReg &= ~C6272_SR_STAT_IRQ_SCDMA;
 	}
 	inline void SET_SR_STAT_IRQ_SBCODE() {
 		mStatusReg = (mStatusReg & ~C6272_SR_STAT_IRQ_SBCODE) | C6272_SR_STAT_IRQ_SBCODE;

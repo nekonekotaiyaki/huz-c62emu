@@ -21,6 +21,8 @@ Kbus::Kbus(Register *r, IKbusReceiver *kr, IKbusReceiver *ks)
 	mRAM = new Kram();
 	mKR = new KR(r, this, kr);
 	mKS = new KS(r, this, ks);
+	mScsiBus = new ScsiBus();
+	mScsi = new Scsi(r, this, mScsiBus);
 
 	// 破棄しちゃだめ 
 	mReg = r;
@@ -33,20 +35,33 @@ Kbus::Kbus(Register *r, IKbusReceiver *kr, IKbusReceiver *ks)
 //--------------------------------------------------------------------------------------------------
 Kbus::~Kbus()
 {
+	delete mScsi;
+	delete mScsiBus;
 	delete mRAM;
 	delete mKS;
 	delete mKR;
 }
 //--------------------------------------------------------------------------------------------------
-// tick
+// reset
+// Desc		: リセット 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Kbus::reset()
+{
+	mScsi->reset();
+}
+//--------------------------------------------------------------------------------------------------
+// process
 // Desc		: 定期処理 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Kbus::tick()
+void Kbus::process()
 {
 	mKS->tick();
 	mKR->tick();
+	mScsi->process();
 }
 
 
