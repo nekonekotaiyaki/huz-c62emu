@@ -15,11 +15,14 @@
 namespace c62emu {
 namespace c6230 {
 
-class Adpcm : public IKbusReceiver, public ISource {
+class Adpcm : public IDevice, public IKbusReceiver, public ISource {
 public:
 	Adpcm(Register *r);
 	virtual ~Adpcm();
-	void reset();
+
+	// IDevice
+	virtual void reset() override;
+	virtual void process() override { }
 
 	// IKbusReceiver
 	virtual void onTick(IKbus *kbus) override;

@@ -30,6 +30,11 @@ public:
 		return (mAdp);
 	}
 
+	// CD-DA の入口（ラインイン）
+	inline ICdAudioOut *lineIn() {
+		return (mLineIn);
+	}
+
 	// クロックを受け取るのはPSGだけ 
 	inline IClock *psg() {
 		return (mPsg);
