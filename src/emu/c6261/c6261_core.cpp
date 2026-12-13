@@ -180,6 +180,29 @@ void Core::reset()
 #endif
 
 #if C62EMU_KING_RAINBOW_TEST == 1
+#if C62EMU_KING_RAINBOW_TEST == 1
+	// RLE のclut。16バイトのヘッダー + 16bit(LE)のパレット。VCE は R07 の下位 8bit を足して引く 
+	{
+#define	C62EMU_KING_RAINBOW_CLUT	"lb7.clut"
+		mReg->setReg(C6261_REG_CPO4, 0x0080);
+		FILE *fp = fopen(C62EMU_KING_RAINBOW_CLUT, "rb");
+		if (fp) {
+			u8 h[16];
+			if (fread(h, 1, 16, fp) == 16) {
+				u32 n = h[4] | (h[5] << 8);
+				for (u32 i = 0; (i < n) && (i < 128); i++) {
+					u8 b[2];
+					if (fread(b, 1, 2, fp) != 2) {
+						break;
+					}
+					mPltt->write((u16)(0x80 + i), (u16)(b[0] | (b[1] << 8)));
+				}
+			}
+			fclose(fp);
+		}
+	}
+#endif
+
 	// RAINBOW test（c6272::Core::reset と Machine::reset の設定とセット）。
 	// RAINBOW を表示して、優先度 3（VDC は 0）
 	mReg->setReg(C6261_REG_CR, mReg->getReg(C6261_REG_CR) | CR_MASK_BG71);
