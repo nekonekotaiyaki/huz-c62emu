@@ -1,28 +1,140 @@
 //--------------------------------------------------------------------------------------------------
 // File		: c6271_core.h
 // Desc		: RAINBOW コア 
+//
+// HuC6271 は画像伸長プロセッサ。HuC6272(KR) から渡された圧縮データを伸長し、HuC6261 に
+// カラーデータとして返す。伸長は 16 ラスター単位で、外部の R-RAM を2面（書き込み中と表示中）
+// のダブルバッファで使う。
+//
+// ここは基板の動作をできるだけそのままエミュレートする。基板にないフラグは作らず、
+// 外とのやり取りはピンに相当するインターフェースだけで行う。
+//   -HSYNC  : IKbusReceiver::onTick
+//   KR データ: IKbusReceiver::onTransfer（IKbus::fetch）
+//   -REQR   : IKbusReceiver::reqr
+//   INVALID : IKbusReceiver::invalid
+//   CPU バス : write（A3-A0, D7-D0）
+//   出力    : IRainRasterizer（HuC6261 へのデータ）
+// VSYNC は入力されない。16 ラスターの周期は、ヘッダー検出からの -HSYNC の数で数える。
 //--------------------------------------------------------------------------------------------------
 #ifndef	__C62EMU_C6271_CORE_H__
 #define	__C62EMU_C6271_CORE_H__
 
 #include "common/types.h"
 #include "interface/idevice.h"
+#include "interface/ikbusreceiver.h"
+#include "interface/irainrasterizer.h"
 #include "c6271_reg.h"
+#include <vector>
+
+// CAUTION: 資料に記述がなく、推測で決めた値 
+// 16 個目の MCU のあとに残るデータ（QCx など）を、1 -HSYNC に解釈する数 
+#define	C6271_DECODE_MCU_PER_HSYNC	(8)
+
+// RLE トークンバッファの大きさ（バイト）。1ブロック=4096画素。最大トークン長3バイト 
+#define	C6271_RLE_BUFFER_SIZE		(4096 * 3)
 
 namespace c62emu {
 namespace c6271 {
 
-class Core : public IDevice {
+class Core : public IDevice, public IKbusReceiver {
 public:
-	Core();
+	Core(IRainRasterizer *rasterizer);
 	virtual ~Core();
 
 	// IDevice
 	virtual void reset() override;
-	virtual void process() override;
+	virtual void process() override	 { }	// 何もしない。HSYNC は K-BUS から来る 
+
+	// CPU バス（書き込みのみ）。a = A3-A0、d = D7-D0。A3-A1 がレジスタ、A0 が下位/上位バイト 
+	void write(u8 a, u8 d);
+
+	// IKbusReceiver
+	virtual void onTick(IKbus *kbus) override;
+	virtual void onTransfer(IKbus *kbus) override;
+	virtual bool reqr() override;
+	virtual bool invalid() override;
 
 private:
+	// R-RAM 1面ぶん。伸長結果を保持する 
+	struct RRAM {
+		s32	coef[C62EMU_RAIN_MCUS_PER_BLOCK * 6 * 64];
+		u8	corr[C62EMU_RAIN_MCUS_PER_BLOCK * 3];
+		u8	rle[C6271_RLE_BUFFER_SIZE];
+		u32	rleSize;
+		u32	rlePixels;		// トークンの連続数の合計 
+		u32	kind;
+		u32	pltBits;
+		u8	fts;			// ヘッダー検出時の R01 FTS 
+		u8	nr[3];			// ヘッダー検出時の NRY/NRU/NRV
+		s32	numMcus;		// 書き込み済み MCU 
+	};
+
+	enum State {
+		ST_RESET,	// リセット中。出力は透明 
+		ST_SEARCH,	// ヘッダー検索 
+		ST_SIZE,	// ヘッダーの次のワード 
+		ST_QT,		// 逆量子化テーブル 
+		ST_BODY,	// 圧縮データ 
+		ST_FULL,	// 16ラスター分の伸長が済み、-REQR を落として待っている 
+	};
+
+	// 内部 
+	void HardReset();
+	void InitDecoders();
+	void OnHeader(u16 word);
+	void OnBodyWord(u16 word);
+	void OnRleByte(u8 b);
+	void PushStreamByte(u8 b);
+	void Pump(s32 budget);
+	bool DecodeOne();
+	void WriteNrlMcus(s32 count);
+	void EmitRaster();
+	void Toggle();
+	void LatchRegisters();
+
+	// ビットリーダー（枯渇検出つき）
+	u32 Peek(u32 bits);
+	void Skip(u32 bits);
+	s32 GetCoef(s32 bits);
+	u8 GetHuffCode(s32 peekBits, const unsigned short (*tbl)[2]);
+	void DecodeBlock(s32 *out, s32 *dcPred, s32 dcBits, const unsigned short (*dcTbl)[2],
+		const unsigned short (*acTbl)[2], bool chroma);
+
 	Register		*mReg;
+	IRainRasterizer	*mRasterizer;
+
+	// CPU が書いたレジスタ（即時）と、-HSYNC でラッチした値 
+	u16	mLatched[6];
+	bool	mSrtLatched;
+	bool	mSrtWritten;
+
+	State	mState;
+	bool	mInvalid;
+	s32	mHsyncCount;	// ヘッダー検出からの -HSYNC 数 
+	u32	mWordIndex;		// ST_QT 用 
+	u16	mHeader;
+
+	// R-RAM。mWrite が書き込み中、mDisp が表示中（なければ -1）
+	RRAM	mRRam[2];
+	s32	mWrite;
+	s32	mDisp;
+	s32	mDispSlot;		// ラスタライザのスロット番号。-1=透明 
+	s32	mDispRow;
+	u8	mDispFts;
+	u32	mSlotSerial;
+	bool	mDispFilterB;
+
+	// DCT デコーダ。ビットストリームと状態（枯渇したら巻き戻す）
+	std::vector<u8>	mStream;
+	u32	mBitPos;
+	bool	mOverrun;
+	bool	mSkipStuff;		// 0xFF の次のバイトを捨てる 
+	s32		mDcPred[3];
+
+	// RLE デコーダ 
+	s32	mRleState;
+	u32	mRleCode;
+	u32	mRleCount;
 };
 
 

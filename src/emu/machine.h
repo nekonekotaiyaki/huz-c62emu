@@ -13,6 +13,7 @@
 #include "interface/isoundbox.h"
 #include "c6261/c6261_core.h"
 #include "c6270/c6270_core.h"
+#include "c6271/c6271_core.h"
 #include "c6272/c6272_core.h"
 #include "c6273/c6273_core.h"
 #include "c6230/c6230_core.h"
@@ -39,6 +40,7 @@ public:
 private:
 	c6261::Core	*mNT;
 	c6270::Core	*mSUP[2];
+	c6271::Core	*mRAINBOW;
 	c6272::Core	*mKING;
 	c6273::Core	*mAURORA;
 	c6230::Core	*mSB;
