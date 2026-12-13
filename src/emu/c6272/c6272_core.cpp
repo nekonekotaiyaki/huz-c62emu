@@ -15,7 +15,8 @@
 // RAINBOW の表示テスト（c6261::Core / Machine::reset の設定とセット）。
 // BG テストと同時には使えない。BG がKRAMのページ1を占有するため、C62EMU_KING_BG_TEST を 0 にする 
 #define	C62EMU_KING_RAINBOW_TEST	(1)
-#define	C62EMU_KING_RAINBOW_FILE	"otae_railgun_2.rpic"
+//#define	C62EMU_KING_RAINBOW_FILE	"otae_railgun_2.rpic"
+#define	C62EMU_KING_RAINBOW_FILE	"lb7.rpic"
 #if (C62EMU_KING_RAINBOW_TEST == 1) && (C62EMU_KING_BG_TEST != 0)
 #error "C62EMU_KING_RAINBOW_TEST needs C62EMU_KING_BG_TEST == 0 (c6272_core.cpp and c6261_core.cpp)"
 #endif
@@ -409,6 +410,12 @@ void Core::onVsync()
 #if C62EMU_KING_BG_TEST == 2
 	sTestLine = 0;
 	sTestFrame++;
+#endif
+
+#if C62EMU_KING_RAINBOW_TEST == 1
+	static s32 rainY = 0;
+	rainY = (rainY + 1) & 63;
+	mReg->setReg(C6272_REG_KR_TSR, 8+rainY);
 #endif
 	mBg->onVsync();
 

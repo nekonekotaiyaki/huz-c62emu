@@ -106,8 +106,12 @@ void Machine::reset()
 	mRAINBOW->write(C6271_REG_NRLY * 2, 0x80);
 	mRAINBOW->write(C6271_REG_NRLU * 2, 0x00);
 	mRAINBOW->write(C6271_REG_NRLV * 2, 0x00);
+
+	mRAINBOW->write(C6271_REG_SCROLL * 2, 0x7f);		// 下位
+	mRAINBOW->write(C6271_REG_SCROLL * 2 + 1, 0x00);	// 上位
 	//mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT | C6271_CR_FTS);
 	mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT);
+	//mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT | C6271_CR_CHR);
 #endif
 	mSB->reset();
 }
@@ -119,6 +123,14 @@ void Machine::reset()
 //--------------------------------------------------------------------------------------------------
 void Machine::run()
 {
+#if C62EMU_KING_RAINBOW_TEST == 1
+	// RAINBOW のスクロールテスト。フレームごとに SCX を進める（9bit の 2 の補数）
+	static u32 scx = 0;
+	scx = (scx + 1) & 0x1ff;
+	mRAINBOW->write(C6271_REG_SCROLL * 2, (u8)(scx & 0xff));
+	mRAINBOW->write(C6271_REG_SCROLL * 2 + 1, (u8)(scx >> 8));
+#endif
+
 	// NTが最初 
 	mNT->process();
 
