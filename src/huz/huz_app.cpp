@@ -3,6 +3,7 @@
 // Desc		: アプリメイン  
 //--------------------------------------------------------------------------------------------------
 #include "huz/huz_app.h"
+#include "common/profile.h"
 #include "common/config.h"
 #include "common/logger.h"
 
@@ -282,13 +283,20 @@ void huzApp::run()
 	const double frameTime = 1.0 / 60.0;
 	while (mPlatform->isRunning()) {
 		mPlatform->pumpEvents();
-		mMachine->run();
+		{
+			C62EMU_PROFILE_SCOPE(profile::gMachine);
+			mMachine->run();
+		}
 
 		double elapsedTime = mTimer->tick();
 		if (elapsedTime < frameTime) {
+			C62EMU_PROFILE_SCOPE(profile::gSleep);
 			mTimer->sleep((u32)((frameTime - elapsedTime) * 1000));
 		}
-		mGraphics->drawFrame(mTimer->tick());
+		{
+			C62EMU_PROFILE_SCOPE(profile::gDraw);
+			mGraphics->drawFrame(mTimer->tick());
+		}
 	}
 
 }

@@ -2,6 +2,7 @@
 // File		: rain_rasterizer.cpp
 // Desc		: RAINBOW シェーダーグルー 
 //--------------------------------------------------------------------------------------------------
+#include "common/profile.h"
 #include "rain_rasterizer.h"
 #include "common/logger.h"
 #include "devices/d3d12/shader/devices_shader_generated.h"
@@ -206,7 +207,35 @@ s32 RainRasterizer::dispatch()
 //--------------------------------------------------------------------------------------------------
 void RainRasterizer::onFrameEnd()
 {
-	dispatch();
+	{
+		C62EMU_PROFILE_SCOPE(profile::gDispatch);
+		dispatch();
+	}
+
+#if C62EMU_PROFILE
+	// 60 フレームごとに、1 フレームあたりの平均 ms を出す 
+	static u32 sFrames = 0;
+	static double sLast = profile::now();
+	if (++sFrames >= 60) {
+		double t = profile::now();
+		double frameMs = (t - sLast) * 1000.0 / sFrames;
+		double kr = profile::gKr.sec * 1000.0 / sFrames;
+		double disp = profile::gDispatch.sec * 1000.0 / sFrames;
+		double machine = profile::gMachine.sec * 1000.0 / sFrames;
+		double draw = profile::gDraw.sec * 1000.0 / sFrames;
+		double sleepMs = profile::gSleep.sec * 1000.0 / sFrames;
+		C62EMU_LOG_INFO("devices",
+			"profile: frame=%.2f | machine=%.2f (kr+decode=%.2f dispatch=%.2f rest=%.2f) draw=%.2f sleep=%.2f other=%.2f",
+			frameMs, machine, kr, disp, machine - kr - disp, draw, sleepMs, frameMs - machine - draw - sleepMs);
+		profile::gKr.sec = 0.0;
+		profile::gDispatch.sec = 0.0;
+		profile::gMachine.sec = 0.0;
+		profile::gSleep.sec = 0.0;
+		profile::gDraw.sec = 0.0;
+		sFrames = 0;
+		sLast = t;
+	}
+#endif
 }
 //--------------------------------------------------------------------------------------------------
 // latchBlock

@@ -3,6 +3,7 @@
 // Desc		: KING K-BUSコア 
 //--------------------------------------------------------------------------------------------------
 #include "c6272_kbus.h"
+#include "common/profile.h"
 #include <string.h>
 
 namespace c62emu {
@@ -60,7 +61,10 @@ void Kbus::reset()
 void Kbus::process()
 {
 	mKS->tick();
-	mKR->tick();
+	{
+		C62EMU_PROFILE_SCOPE(profile::gKr);
+		mKR->tick();
+	}
 	mScsi->process();
 }
 
