@@ -42,6 +42,8 @@ Core::Core(IRainRasterizer *rasterizer)
 	
 	mReg = new Register();
 	memset(mRRam, 0, sizeof(mRRam));
+	mStage = 0;
+	mBlkPhase = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core
@@ -187,6 +189,8 @@ void Core::onTransfer(IKbus *kbus)
 		// CAUTION: 資料に記述がない。値は使わず、伸長の終わりはデータそのもので判断する 
 		mStream.clear();
 		mBitPos = 0;
+		mStage = 0;
+		mBlkPhase = 0;
 		if ((mRRam[mWrite].kind == IRainRasterizer::KIND_DCT) && ((mHeader & 0xff) == 0xff)) {
 			mState = ST_QT;
 			mWordIndex = 0;
@@ -276,6 +280,8 @@ void Core::InitDecoders()
 	mStream.clear();
 	mBitPos = 0;
 	mOverrun = false;
+	mStage = 0;
+	mBlkPhase = 0;
 	mSkipStuff = false;
 	mDcPred[0] = mDcPred[1] = mDcPred[2] = 0;
 	mRleState = 0;
@@ -502,20 +508,19 @@ void Core::WriteNrlMcus(s32 count)
 //--------------------------------------------------------------------------------------------------
 u32 Core::Peek(u32 bits)
 {
-	u32 numBits = (u32)mStream.size() * 8;
-	if (mBitPos + bits > numBits) {
+	u32 size = (u32)mStream.size();
+	if (mBitPos + bits > size * 8) {
 		mOverrun = true;
 	}
-	u32 value = 0;
-	for (u32 i = 0; i < bits; i++) {
-		u32 pos = mBitPos + i;
-		u32 bit = 0;
-		if (pos < numBits) {
-			bit = (mStream[pos >> 3] >> (7 - (pos & 7))) & 1;
-		}
-		value = (value << 1) | bit;
+
+	// 3 バイト（24 ビット）の窓から取り出す。bits は 16 以下。ストリームの外は 0 
+	u32 byte = mBitPos >> 3;
+	u32 w = 0;
+	for (u32 k = 0; k < 3; k++) {
+		w = (w << 8) | (((byte + k) < size) ? mStream[byte + k] : 0);
 	}
-	return (value);
+	u32 shift = 24 - (mBitPos & 7) - bits;
+	return ((w >> shift) & ((1u << bits) - 1));
 }
 //--------------------------------------------------------------------------------------------------
 // Skip
@@ -562,44 +567,66 @@ s32 Core::GetCoef(s32 bits)
 }
 //--------------------------------------------------------------------------------------------------
 // DecodeBlock
-// Desc		: 8x8 を1面伸長する（逆量子化込み）
+// Desc		: 8x8 を1面伸長する（逆量子化込み）。
+//			: ビットが足りなければ、最後に確定したシンボルの終わりまで戻って false を返す。
+//			: 次のワードが来たら、続きから伸長する（読み直さない）
 // Param	: 出力（自然順）
 //			: DC予測値 
 //			: DCコードのビット数 
 //			: DCテーブル 
 //			: ACテーブル 
 //			: 色差かどうか 
-// Return	: なし 
+// Return	: true=伸長した
+//			: false=ビット不足 
 //--------------------------------------------------------------------------------------------------
-void Core::DecodeBlock(s32 *out, s32 *dcPred, s32 dcBits, const unsigned short (*dcTbl)[2],
+bool Core::DecodeBlock(s32 *out, s32 *dcPred, s32 dcBits, const unsigned short (*dcTbl)[2],
 	const unsigned short (*acTbl)[2], bool chroma)
 {
-	// 逆量子化テーブルは QCx との積。値が 0 なら強制的に 1。
-	// 色差のDC（アドレス40H）は QCx によらず N=1 
-	u8 *qt = mReg->getInvQt() + (chroma ? 0x40 : 0x00);
-	s32 qc = mReg->qc();
-	u8 invQ[64];
-	for (s32 i = 0; i < 64; i++) {
-		s32 n = (chroma && (i == 0)) ? 1 : qc;
-		s32 v = (qt[i] * n) >> 2;
-		if (v < 1) v = 1;
-		if (v > 0xfe) v = 0xfe;
-		invQ[i] = (u8)v;
+	if (mBlkPhase == 0) {
+		memset(out, 0, sizeof(s32) * 64);
+
+		// 逆量子化テーブルは QCx との積。値が 0 なら強制的に 1。
+		// 色差のDC（アドレス40H）は QCx によらず N=1 
+		u8 *qt = mReg->getInvQt() + (chroma ? 0x40 : 0x00);
+		s32 qc = mReg->qc();
+		for (s32 i = 0; i < 64; i++) {
+			s32 n = (chroma && (i == 0)) ? 1 : qc;
+			s32 v = (qt[i] * n) >> 2;
+			if (v < 1) v = 1;
+			if (v > 0xfe) v = 0xfe;
+			mBlkInvQ[i] = (u8)v;
+		}
+		mBlkPhase = 1;
 	}
 
 	// DC 
-	u8 code = GetHuffCode(dcBits, dcTbl);
-	s32 diff = (code < 0xf) ? GetCoef(code) : 0xff;
-	*dcPred += diff;
-	out[0] = invQ[0] * (*dcPred);
+	if (mBlkPhase == 1) {
+		u32 pos = mBitPos;
+		mOverrun = false;
+		u8 code = GetHuffCode(dcBits, dcTbl);
+		s32 diff = (code < 0xf) ? GetCoef(code) : 0xff;
+		if (mOverrun) {
+			mBitPos = pos;
+			return (false);
+		}
+		*dcPred += diff;
+		out[0] = mBlkInvQ[0] * (*dcPred);
+		mBlkCount = 1;
+		mBlkPhase = 2;
+	}
 
 	// AC 
-	s32 count = 1;
-	while (count < 64) {
+	while (mBlkCount < 64) {
+		u32 pos = mBitPos;
+		mOverrun = false;
 		u8 ac = GetHuffCode(12, acTbl);
 		s32 zr = (ac & 0xf0) >> 4;
 		s32 size = ac & 0x0f;
 		s32 coef = (ac == 0x00) ? 0 : GetCoef(size);
+		if (mOverrun) {
+			mBitPos = pos;
+			return (false);
+		}
 
 		// EOB 
 		if ((coef == 0) && (zr == 0)) {
@@ -609,15 +636,14 @@ void Core::DecodeBlock(s32 *out, s32 *dcPred, s32 dcBits, const unsigned short (
 		if ((coef == 0) && (zr == 1)) {
 			zr = 0xf;
 		}
-		count += zr;
-		if (count < 64) {
-			s32 idx = sZigzag[count++];
-			out[idx] = invQ[idx] * coef;
-		}
-		if (mOverrun) {
-			break;
+		mBlkCount += zr;
+		if (mBlkCount < 64) {
+			s32 idx = sZigzag[mBlkCount++];
+			out[idx] = mBlkInvQ[idx] * coef;
 		}
 	}
+	mBlkPhase = 0;
+	return (true);
 }
 //--------------------------------------------------------------------------------------------------
 // DecodeOne
@@ -631,83 +657,86 @@ bool Core::DecodeOne()
 {
 	RRAM *wr = &mRRam[mWrite];
 	bool full = (wr->numMcus >= C62EMU_RAIN_MCUS_PER_BLOCK);
-
-	u32 commitPos = mBitPos;
-	s32 savedDc[3] = {mDcPred[0], mDcPred[1], mDcPred[2]};
 	mOverrun = false;
 
-	// 前段 
-	for (;;) {
-		u32 bits = Peek(9);
-		u16 code = huffdec_dcy[bits][0];
-		if (mOverrun) {
+	// MCU の途中から再開するときは、前段は済んでいる 
+	if ((mStage == 0) && (mBlkPhase == 0)) {
+		u32 commitPos = mBitPos;
+
+		// 前段 
+		for (;;) {
+			u32 bits = Peek(9);
+			u16 code = huffdec_dcy[bits][0];
+			if (mOverrun) {
+				mBitPos = commitPos;
+				return (false);
+			}
+
+			if (code == 0xf) {
+				// ヌルラン。MCU を書く段階なので、満杯なら止まる 
+				if (full) {
+					mBitPos = commitPos;
+					return (false);
+				}
+				GetHuffCode(9, huffdec_dcy);
+				u8 ac = GetHuffCode(12, huffdec_acy);
+				if ((ac & 0x0f) != 0) {
+					GetCoef(ac & 0x0f);
+				}
+				if (mOverrun) {
+					mBitPos = commitPos;
+					return (false);
+				}
+				WriteNrlMcus(((ac & 0xf0) >> 4) + 1);
+				mDcPred[0] = mDcPred[1] = mDcPred[2] = 0;
+				return (true);
+			}
+			else if (code >= 0x10) {
+				// QCx。ワンブロックセットの前に1つ置け、次のワンブロックセットから有効 
+				GetHuffCode(9, huffdec_dcy);
+				if (mOverrun) {
+					mBitPos = commitPos;
+					return (false);
+				}
+				mReg->setQc((u8)(code - 0x10));
+				commitPos = mBitPos;
+				continue;
+			}
+			break;
+		}
+
+		// 書き込み先が満杯。次の MCU が書けないので止まる 
+		if (full) {
 			mBitPos = commitPos;
 			return (false);
 		}
+	}
 
-		if (code == 0xf) {
-			// ヌルラン。MCU を書く段階なので、満杯なら止まる 
-			if (full) {
-				mBitPos = commitPos;
-				return (false);
-			}
-			GetHuffCode(9, huffdec_dcy);
-			u8 ac = GetHuffCode(12, huffdec_acy);
-			if ((ac & 0x0f) != 0) {
-				GetCoef(ac & 0x0f);
-			}
-			if (mOverrun) {
-				mBitPos = commitPos;
-				return (false);
-			}
-			WriteNrlMcus(((ac & 0xf0) >> 4) + 1);
-			mDcPred[0] = mDcPred[1] = mDcPred[2] = 0;
-			return (true);
+	// ワンブロックセット（Y1-Y4,U,V）。ビット枯渇は、確定したシンボルの終わりから再開する 
+	// （MCU の先頭からやり直した場合と結果は同じ。読み直しをしないだけ）
+	for (; mStage < 6; mStage++) {
+		s32 *out = &mMcuCoef[mStage * 64];
+		s32 *pred = &mDcPred[(mStage < 4) ? 0 : (mStage - 3)];
+		bool done;
+		if (mStage < 4) {
+			done = DecodeBlock(out, pred, 9, huffdec_dcy, huffdec_acy, false);
 		}
-		else if (code >= 0x10) {
-			// QCx。ワンブロックセットの前に1つ置け、次のワンブロックセットから有効 
-			GetHuffCode(9, huffdec_dcy);
-			if (mOverrun) {
-				mBitPos = commitPos;
-				return (false);
-			}
-			mReg->setQc((u8)(code - 0x10));
-			commitPos = mBitPos;
-			continue;
+		else {
+			done = DecodeBlock(out, pred, 8, huffdec_dcc, huffdec_acc, true);
 		}
-		break;
+		if (!done) {
+			// ビット枯渇。次のワードを待つ（QCx は確定済み）
+			return (false);
+		}
 	}
-
-	// 書き込み先が満杯。次の MCU が書けないので止まる 
-	if (full) {
-		mBitPos = commitPos;
-		return (false);
-	}
-
-	// ワンブロックセット 
-	s32 coef[6 * 64];
-	memset(coef, 0, sizeof(coef));
-	for (s32 i = 0; i < 4; i++) {
-		DecodeBlock(&coef[i * 64], &mDcPred[0], 9, huffdec_dcy, huffdec_acy, false);
-	}
-	DecodeBlock(&coef[4 * 64], &mDcPred[1], 8, huffdec_dcc, huffdec_acc, true);
-	DecodeBlock(&coef[5 * 64], &mDcPred[2], 8, huffdec_dcc, huffdec_acc, true);
-
-	if (mOverrun) {
-		// ビット枯渇。MCU の先頭に戻って、次のワードを待つ（QCx は確定済み）
-		mBitPos = commitPos;
-		mDcPred[0] = savedDc[0];
-		mDcPred[1] = savedDc[1];
-		mDcPred[2] = savedDc[2];
-		return (false);
-	}
+	mStage = 0;
 
 	s32 n = wr->numMcus++;
 #ifdef C6271_TRACE
-	fprintf(stderr, "  mcu%d dc=%d,%d,%d,%d,%d,%d bitpos=%u qc=%d\n", n, coef[0], coef[64], coef[128], coef[192],
-		coef[256], coef[320], mBitPos, mReg->qc());
+	fprintf(stderr, "  mcu%d dc=%d,%d,%d,%d,%d,%d bitpos=%u qc=%d\n", n, mMcuCoef[0], mMcuCoef[64], mMcuCoef[128],
+		mMcuCoef[192], mMcuCoef[256], mMcuCoef[320], mBitPos, mReg->qc());
 #endif
-	memcpy(&wr->coef[n * 6 * 64], coef, sizeof(coef));
+	memcpy(&wr->coef[n * 6 * 64], mMcuCoef, sizeof(mMcuCoef));
 	wr->corr[n * 3 + 0] = 0x80;
 	wr->corr[n * 3 + 1] = 0x80;
 	wr->corr[n * 3 + 2] = 0x80;

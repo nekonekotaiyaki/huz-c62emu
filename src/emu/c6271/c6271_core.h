@@ -97,7 +97,7 @@ private:
 	void Skip(u32 bits);
 	s32 GetCoef(s32 bits);
 	u8 GetHuffCode(s32 peekBits, const unsigned short (*tbl)[2]);
-	void DecodeBlock(s32 *out, s32 *dcPred, s32 dcBits, const unsigned short (*dcTbl)[2],
+	bool DecodeBlock(s32 *out, s32 *dcPred, s32 dcBits, const unsigned short (*dcTbl)[2],
 		const unsigned short (*acTbl)[2], bool chroma);
 
 	Register		*mReg;
@@ -128,6 +128,11 @@ private:
 	std::vector<u8>	mStream;
 	u32	mBitPos;
 	bool	mOverrun;
+	s32		mBlkPhase;		// 伸長中の 8x8。0=未着手、1=DC 待ち、2=AC の途中 
+	s32		mBlkCount;		// 次に書く係数の位置（ジグザグの順）
+	u8		mBlkInvQ[64];	// 伸長中の 8x8 の逆量子化テーブル 
+	s32		mStage;			// 伸長中の MCU の進み具合。0=MCU の先頭、1-6=Y1..V のうち済んだ数 
+	s32		mMcuCoef[6 * 64];	// 伸長中の MCU の係数 
 	bool	mSkipStuff;		// 0xFF の次のバイトを捨てる 
 	s32		mDcPred[3];
 
