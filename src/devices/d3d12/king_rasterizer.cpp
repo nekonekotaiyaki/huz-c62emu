@@ -21,6 +21,7 @@ KingRasterizer::KingRasterizer(GraphicsContext *gfxContext)
 	mGfxContext = gfxContext;
 
 	// その他 
+	mFrameListener = nullptr;
 	mCompute = nullptr;
 	mDots = nullptr;
 	mBgLineBuffs = nullptr;
@@ -119,6 +120,11 @@ s32 KingRasterizer::dispatch()
 
 	// クリア。次のフレームでラッチされなかったラインは透明になる 
 	memset(mLatchedBgLine, 0, sizeof(mLatchedBgLine));
+
+	// フレームの終わりを通知する（RAINBOW がここでラスターを数え直す）
+	if (mFrameListener) {
+		mFrameListener->onFrameEnd();
+	}
 
 	return (result);
 }

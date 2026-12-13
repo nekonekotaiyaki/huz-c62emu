@@ -79,7 +79,6 @@ private:
 	ComputeBuffer	*mPlttRAM;
 	ComputeBuffer	*mVirtualScreen;
 	ComputeBuffer	*mRegsPerRaster;
-	ComputeBuffer	*mDummyBuffer;
 
 	// メインメモリ側のテンポラリ 
 	u32	mRegSnap[NTVCE_VERTICAL_RESO * 0x16];

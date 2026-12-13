@@ -7,6 +7,7 @@
 
 #include "common/types.h"
 #include "interface/ikingrasterizer.h"
+#include "interface/iframelistener.h"
 #include "render/d3d12/d3d12_graphics.h"
 #include "render/d3d12/computebuffer.h"
 #include "videotransfer.h"
@@ -31,6 +32,12 @@ public:
 
 	// IKingRasterizer
 	virtual void latchBgLine(s32 raster, const BGLINE *line) override;
+
+	// dispatch()（フレームの終わり）の通知先。破棄しない。
+	// RAINBOW のように、自分でラスターを数えるが、フレームの先頭は知らないものが受け取る 
+	inline void setFrameListener(IFrameListener *listener) {
+		mFrameListener = listener;
+	}
 
 	inline ComputeBuffer *buffer() {
 		return (mDots);
@@ -60,6 +67,7 @@ private:
 	};
 
 	GraphicsContext	*mGfxContext;
+	IFrameListener	*mFrameListener;
 	Rasterizer		*mCompute;
 	ComputeBuffer	*mDots;
 	ComputeBuffer	*mBgLineBuffs;
