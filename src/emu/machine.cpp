@@ -4,6 +4,9 @@
 //--------------------------------------------------------------------------------------------------
 #include "machine.h"
 
+// c6272::Core::reset / c6261::Core::reset と同じ値にする 
+#define	C62EMU_KING_RAINBOW_TEST	(1)
+
 namespace c62emu {
 
 //--------------------------------------------------------------------------------------------------
@@ -93,6 +96,19 @@ void Machine::reset()
 	mAURORA->reset();
 	mRAINBOW->reset();
 	mKING->reset();
+
+#if C62EMU_KING_RAINBOW_TEST == 1
+	// RAINBOW テスト。アプリの init_rainbow に相当（c6272::Core::reset の KR 設定とセット）
+	//   SRT=1 でリセット解除。解除は次の -HSYNC なので、1 ラスターぶん進めてから、ほかのレジスタを書く 
+	//   NRY=0x80、NRU=NRV=0x00（黒）、FTS=1（ブロックノイズフィルタ）
+	mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT);
+	mRAINBOW->onTick(nullptr);
+	mRAINBOW->write(C6271_REG_NRLY * 2, 0x80);
+	mRAINBOW->write(C6271_REG_NRLU * 2, 0x00);
+	mRAINBOW->write(C6271_REG_NRLV * 2, 0x00);
+	//mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT | C6271_CR_FTS);
+	mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT);
+#endif
 	mSB->reset();
 }
 //--------------------------------------------------------------------------------------------------
