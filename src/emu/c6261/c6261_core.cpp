@@ -25,7 +25,9 @@
 #define	VIDEO_ACTIVE_LINE_END		(C62EMU_VIDEO_LINES + C62EMU_VIDEO_TOP_LINE)
 
 
-#define	C62EMU_KING_BG_TEST		(2)
+#define	C62EMU_KING_BG_TEST		(0)
+//#define	C62EMU_KING_BG_TEST		(2)
+#define	C62EMU_KING_RAINBOW_TEST	(1)
 
 namespace c62emu {
 namespace c6261 {
@@ -175,6 +177,15 @@ void Core::reset()
 	mPltt->write(0x102, 0x0088);	// 背景（clear color 0x0802 = I=32, C=2 → 0x102）
 #endif
 
+#endif
+
+#if C62EMU_KING_RAINBOW_TEST == 1
+	// RAINBOW test（c6272::Core::reset と Machine::reset の設定とセット）。
+	// RAINBOW を表示して、優先度 3（VDC は 0）
+	mReg->setReg(C6261_REG_CR, mReg->getReg(C6261_REG_CR) | CR_MASK_BG71);
+	mReg->setReg(C6261_REG_PRI1, 0x0300);
+	mReg->setReg(C6261_REG_PRI2, 0x0000);
+	mReg->setReg(C6261_REG_BLE, 0x0000);
 #endif
 
 #if C62EMU_KING_BG_TEST == 2

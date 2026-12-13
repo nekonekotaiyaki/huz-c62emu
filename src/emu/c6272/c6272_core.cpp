@@ -9,7 +9,16 @@
 #include <stdio.h>
 
 
-#define	C62EMU_KING_BG_TEST		(2)
+#define	C62EMU_KING_BG_TEST		(0)
+//#define	C62EMU_KING_BG_TEST		(2)
+
+// RAINBOW の表示テスト（c6261::Core / Machine::reset の設定とセット）。
+// BG テストと同時には使えない。BG がKRAMのページ1を占有するため、C62EMU_KING_BG_TEST を 0 にする 
+#define	C62EMU_KING_RAINBOW_TEST	(1)
+#define	C62EMU_KING_RAINBOW_FILE	"otae_railgun_2.rpic"
+#if (C62EMU_KING_RAINBOW_TEST == 1) && (C62EMU_KING_BG_TEST != 0)
+#error "C62EMU_KING_RAINBOW_TEST needs C62EMU_KING_BG_TEST == 0 (c6272_core.cpp and c6261_core.cpp)"
+#endif
 
 namespace c62emu {
 namespace c6272 {
@@ -301,6 +310,44 @@ void Core::reset()
 		mReg->writeRegL(C6272_REG_BG_SIZE0, 0x8989);	// 副画面 256x512、主画面 256x512 
 		sTestLine = 0;
 		sTestFrame = 0;
+	}
+#endif
+
+#if C62EMU_KING_RAINBOW_TEST == 1
+	// RAINBOW のテスト。rpic をKRAMのページ1の先頭に置き、KRで転送する。
+	//   rpic: 16バイトのヘッダー + 圧縮データ。DCT(24bpp)は上位バイトが先、RLEは下位バイトが先のワード 
+	//   TSR=8、ブロック数は rpic のヘッダー。240ライン(15ブロック)なら 22 ラスター目から表示される 
+	//   HuC6271 のレジスタは Machine::reset で設定する 
+	{
+		FILE *fp = fopen(C62EMU_KING_RAINBOW_FILE, "rb");
+		if (fp) {
+			static u8 rpic[0x20000 * 2];
+			size_t size = fread(rpic, 1, sizeof(rpic), fp);
+			fclose(fp);
+
+			if (size > 16) {
+				bool rle = (rpic[1] <= 8);
+				u32 blocks = rpic[8];
+				u32 words = (u32)(size - 16) / 2;
+				for (u32 i = 0; i < words; i++) {
+					const u8 *d = &rpic[16 + i * 2];
+					u16 w = rle ? (u16)(d[0] | (d[1] << 8)) : (u16)((d[0] << 8) | d[1]);
+					mBus->write(1, i, w);
+				}
+
+				// KR。転送ページは 1（HuC6230 が 0、BG は使わない）
+				mReg->setReg(C6272_REG_KRAM_PAGE, mReg->getReg(C6272_REG_KRAM_PAGE) | C6272_KRAM_PAGE_RAP);
+				mReg->setReg(C6272_REG_KR_TSA, 0);
+				mReg->setReg(C6272_REG_KR_TSR, 8);
+				mReg->setReg(C6272_REG_KR_LEN, blocks);
+				mReg->setReg(C6272_REG_KR_CR, C6272_KR_CR_REN);
+				printf("c6272::Core::reset: rainbow %s words=%u blocks=%u rle=%d\n",
+					C62EMU_KING_RAINBOW_FILE, words, blocks, rle ? 1 : 0);
+			}
+		}
+		else {
+			printf("not found rpic.\n");
+		}
 	}
 #endif
 }
