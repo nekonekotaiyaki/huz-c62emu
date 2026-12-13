@@ -34,6 +34,7 @@ huzApp::huzApp()
 	mSupRasterizer[1] = nullptr;
 	mAurRasterizer = nullptr;
 	mKingRasterizer = nullptr;
+	mRainRasterizer = nullptr;
 	mAudioMixer = nullptr;
 	mInitialized = false;
 }
@@ -133,6 +134,12 @@ s32 huzApp::init()
 		if (!mKingRasterizer) {
 			return (-1);
 		}
+
+		// RAINBOW
+		mRainRasterizer = CreateRainRasterizer(mGraphics);
+		if (!mRainRasterizer) {
+			return (-1);
+		}
 	}
 
 	// Vdcセレクター 
@@ -148,6 +155,9 @@ s32 huzApp::init()
 		mVdcSelector->attachAurora(mAurRasterizer);
 	}
 
+	// RAINBOW はフレームの先頭を知らないので、KING のフレーム終端の通知を受ける 
+	mKingRasterizer->setFrameListener(mRainRasterizer);
+
 	// エミュレータ本体を生成  
 	mMachine = new Machine(
 		mVce,
@@ -156,7 +166,7 @@ s32 huzApp::init()
 		mSupRasterizer[1],
 		mAurRasterizer,
 		mKingRasterizer,
-		nullptr,
+		mRainRasterizer,
 		mAudioMixer,
 		mInput);
 
@@ -197,6 +207,13 @@ void huzApp::shutdown(s32 mode)
 			// 破棄 
 			delete mAudioMixer;
 			mAudioMixer = nullptr;
+		}
+		if (mKingRasterizer) {
+			mKingRasterizer->setFrameListener(nullptr);
+		}
+		if (mRainRasterizer) {
+			delete mRainRasterizer;
+			mRainRasterizer = nullptr;
 		}
 		if (mKingRasterizer) {
 			delete mKingRasterizer;

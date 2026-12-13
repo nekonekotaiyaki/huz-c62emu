@@ -21,6 +21,7 @@ KingRasterizer::KingRasterizer(GraphicsContext *gfxContext)
 	mGfxContext = gfxContext;
 
 	// その他 
+	mFrameListener = nullptr;
 	mCompute = nullptr;
 	mDots = nullptr;
 	mBgLineBuffs = nullptr;

@@ -9,12 +9,17 @@
 #include <string.h>
 
 // 内部レジスタ 
-#define	C6271_REG_SCROLL		(0x00)	// R00 水平スクロール 
-#define	C6271_REG_CR			(0x01)	// R01 コントロール 
-#define	C6271_REG_NRLY			(0x02)	// R02 ヌルラン Y成分 
-#define	C6271_REG_NRLU			(0x03)	// R03 ヌルラン U成分 
-#define	C6271_REG_NRLV			(0x04)	// R04 ヌルラン V成分 
-#define	C6271_REG_HSYNC			(0x05)	// R05 水平同期調整 
+#define	C6271_REG_SCROLL		(0x00)		// R00 水平スクロール 
+#define	C6271_REG_CR			(0x01)		// R01 コントロール 
+#define	C6271_REG_NRLY			(0x02)		// R02 ヌルラン Y成分 
+#define	C6271_REG_NRLU			(0x03)		// R03 ヌルラン U成分 
+#define	C6271_REG_NRLV			(0x04)		// R04 ヌルラン V成分 
+#define	C6271_REG_HSYNC			(0x05)		// R05 水平同期調整 
+
+// R01 コントロール 
+#define	C6271_CR_SRT			(1 << 0)	// 1=リセット解除、0=ソフトリセット 
+#define	C6271_CR_CHR			(1 << 1)	// 1=円筒モード（水平スクロールが256でラップする）
+#define	C6271_CR_FTS			(1 << 2)	// 1=ブロックノイズフィルタ有効 
 
 namespace c62emu {
 namespace c6271 {
@@ -29,6 +34,12 @@ public:
 	}
 	inline u16 getReg(u8 no) {
 		return (mReg[no]);
+	}
+
+	// リセットでクリアされるもの。
+	// 逆量子化テーブルはRAMであり、リセットでクリアされる記述はないので変更しない
+	inline void clear() {
+		memset(mReg, 0, sizeof(mReg));
 	}
 
 	// 逆量子化テーブル 
@@ -49,7 +60,7 @@ public:
 
 private:
 	u16	mReg[6];
-	u8	mInvQt[64 * 2];
+	u8	mInvQt[64 * 2];		// ダウンロードされたままのテーブル（QCx 乗算前）
 	u8	mQc;
 };
 

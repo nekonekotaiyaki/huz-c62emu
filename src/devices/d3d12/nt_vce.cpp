@@ -5,6 +5,7 @@
 #include "nt_vce.h"
 #include "nt_vdcsel.h"
 #include "king_rasterizer.h"
+#include "rain_rasterizer.h"
 #include "common/logger.h"
 #include "devices/d3d12/shader/devices_shader_generated.h"
 
@@ -88,12 +89,6 @@ s32 NtVce::init(ID3D12Device *dev)
 //--------------------------------------------------------------------------------------------------
 s32 NtVce::shutdown()
 {
-	// ダミーのピクセルバッファ 
-	if (mDummyBuffer) {
-		delete mDummyBuffer;
-		mDummyBuffer = nullptr;
-	}
-
 	if (mPlttRAM) {
 		delete mPlttRAM;
 		mPlttRAM = nullptr;
@@ -241,9 +236,10 @@ void NtVce::attachVideoDevice(IVdcSelector *vdc, IKingRasterizer *king, IRainRas
 {
 	NtVdcSelector *sel = dynamic_cast<NtVdcSelector*>(vdc);
 	KingRasterizer *kingRasterizer = dynamic_cast<KingRasterizer*>(king);
+	RainRasterizer *rainRasterizer = dynamic_cast<RainRasterizer*>(rainbow);
 	((Vce*)mCompute)->setVdc(sel->pixelVdc());
 	((Vce*)mCompute)->setKing(kingRasterizer->pixelKing());
-	((Vce*)mCompute)->setRainbow(mDummyBuffer);
+	((Vce*)mCompute)->setRainbow(rainRasterizer->pixelRainbow());
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -268,14 +264,6 @@ s32 NtVce::InitAdditionalBuffers(ID3D12Device *dev)
 		u32 stride;
 		D3D12_RESOURCE_STATES state;
 	} params[] = {
-		// pixelBuffer
-		{
-			DXGI_FORMAT_R32_UINT,
-			ComputeBuffer::VIEW_TYPE_TYPED_UAV,
-			NTVCE_HORIZONTAL_RESO * NTVCE_VERTICAL_RESO,
-			sizeof(u32),
-			D3D12_RESOURCE_STATE_UNORDERED_ACCESS
-		},
 		// plttRAM
 		{
 			DXGI_FORMAT_R32_UINT,
@@ -324,10 +312,9 @@ s32 NtVce::InitAdditionalBuffers(ID3D12Device *dev)
 		}
 		return (-1);
 	}
-	mDummyBuffer = buffers[0];
-	mPlttRAM = buffers[1];
-	mVirtualScreen = buffers[2];
-	mRegsPerRaster = buffers[3];
+	mPlttRAM = buffers[0];
+	mVirtualScreen = buffers[1];
+	mRegsPerRaster = buffers[2];
 	return (0);
 }
 

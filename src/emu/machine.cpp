@@ -41,13 +41,16 @@ Machine::Machine(
 	mSUP[0] = new c6270::Core(static_cast<ISupRasterizer*>(supa));
 	mSUP[1] = new c6270::Core(static_cast<ISupRasterizer*>(supb));
 	mAURORA = new c6273::Core(static_cast<IAurRasterizer*>(aur));
-	mKING = new c6272::Core(static_cast<IKingRasterizer*>(king), nullptr, mSB->adpcm());
+
+	// RAINBOW は K-BUS(KR) のレシーバーとして KING に接続する。VSYNC などは入らない 
+	mRAINBOW = new c6271::Core(static_cast<IRainRasterizer*>(rain));
+	mKING = new c6272::Core(static_cast<IKingRasterizer*>(king), mRAINBOW, mSB->adpcm());
 
 	// アタッチ 
 	vce->attachVideoDevice(
 		vdcsel,
 		static_cast<IKingRasterizer*>(king),
-		nullptr);
+		static_cast<IRainRasterizer*>(rain));
 
 	// New鉄観音 
 	mNT = new c6261::Core(
@@ -72,6 +75,7 @@ Machine::~Machine()
 	delete mSUP[0];
 	delete mSUP[1];
 	delete mKING;
+	delete mRAINBOW;
 	delete mAURORA;
 	delete mNT;
 }
@@ -87,6 +91,7 @@ void Machine::reset()
 	mSUP[0]->reset();
 	mSUP[1]->reset();
 	mAURORA->reset();
+	mRAINBOW->reset();
 	mKING->reset();
 	mSB->reset();
 }

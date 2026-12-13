@@ -364,6 +364,9 @@ void Core::onVsync()
 	sTestFrame++;
 #endif
 	mBg->onVsync();
+
+	// ラスターカウンタは VSYNC で戻る（KR の転送開始位置、REG.44 の読み出しの基準）
+	mReg->writeRegL(C6272_REG_RASTER_COUNT, 0);
 }
 //--------------------------------------------------------------------------------------------------
 // kickVideo

@@ -16,6 +16,7 @@
 #include "devices/d3d12/nt_vdcsel.h"
 #include "devices/d3d12/sup_rasterizer.h"
 #include "devices/d3d12/king_rasterizer.h"
+#include "devices/d3d12/rain_rasterizer.h"
 #include "devices/d3d12/aur_rasterizer.h"
 #include "devices/sdl2/sb_mixer.h"
 #include "emu/machine.h"
@@ -44,6 +45,7 @@ private:
 	SupRasterizer	*mSupRasterizer[2];
 	AurRasterizer	*mAurRasterizer;
 	KingRasterizer	*mKingRasterizer;
+	RainRasterizer	*mRainRasterizer;
 	SbMixer			*mAudioMixer;
 	bool	mInitialized;
 };
