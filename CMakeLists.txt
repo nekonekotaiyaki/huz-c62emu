@@ -37,3 +37,10 @@ add_subdirectory(tools)
 # srcディレクトリに移動 
 add_subdirectory(src)
 
+# テスト（cmake -DC62EMU_BUILD_TESTS=ON）
+option(C62EMU_BUILD_TESTS "Build unit tests" OFF)
+if(C62EMU_BUILD_TESTS)
+	enable_testing()
+	add_subdirectory(test)
+endif()
+
