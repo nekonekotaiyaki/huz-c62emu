@@ -4,7 +4,6 @@
 //--------------------------------------------------------------------------------------------------
 #include "c6271_core.h"
 #include <string.h>
-#include <stdio.h>
 
 // ハフマンデコードテーブル（huffman/huffdec_tbl.cpp）。{コード, 長さ}
 extern unsigned short huffdec_dcy[512][2];
@@ -153,10 +152,6 @@ void Core::onTick(IKbus *kbus)
 
 		// 16 ラスター目。R-RAM の書き込み面を判定する 
 		if (mHsyncCount >= 16) {
-#ifdef C6271_TRACE
-			fprintf(stderr, "judge: state=%d mcus=%d stream=%zu bitpos=%u kind=%u\n", (int)mState,
-				mRRam[mWrite].numMcus, mStream.size(), mBitPos, mRRam[mWrite].kind);
-#endif
 			if (mState == ST_FULL) {
 				Toggle();
 			}
@@ -732,10 +727,6 @@ bool Core::DecodeOne()
 	mStage = 0;
 
 	s32 n = wr->numMcus++;
-#ifdef C6271_TRACE
-	fprintf(stderr, "  mcu%d dc=%d,%d,%d,%d,%d,%d bitpos=%u qc=%d\n", n, mMcuCoef[0], mMcuCoef[64], mMcuCoef[128],
-		mMcuCoef[192], mMcuCoef[256], mMcuCoef[320], mBitPos, mReg->qc());
-#endif
 	memcpy(&wr->coef[n * 6 * 64], mMcuCoef, sizeof(mMcuCoef));
 	wr->corr[n * 3 + 0] = 0x80;
 	wr->corr[n * 3 + 1] = 0x80;
