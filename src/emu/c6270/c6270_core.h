@@ -7,6 +7,7 @@
 
 #include "common/types.h"
 #include "interface/ivideodevice.h"
+#include "interface/iardrport.h"
 #include "interface/isuprasterizer.h"
 #include "c6270_reg.h"
 #include "c6270_bus.h"
@@ -15,7 +16,7 @@
 namespace c62emu {
 namespace c6270 {
 
-class Core : public IVideoDevice {
+class Core : public IVideoDevice, public IArDrPort {
 public:
 	Core(ISupRasterizer *r);
 	virtual ~Core();
@@ -30,16 +31,11 @@ public:
 	virtual void onVsync() override;
 	virtual void kickVideo() override;
 
-	// CPUバスからのアクセス 
-	inline void writeAR(u8 no) {
-		mReg->writeAddressReg(no);
-	}
-	inline void writeDR(u16 data) {
-		WriteReg(data);
-	}
-	inline u16 readDR() {
-		return (ReadReg());
-	}
+	// IArDrPort（CPUバス）。16ビット幅なので part は 0 だけを使う。1（+2、+6）は何もしない 
+	virtual u16 readSR(u32 part) override;
+	virtual void writeAR(u32 part, u16 data) override;
+	virtual u16 readDR(u32 part) override;
+	virtual void writeDR(u32 part, u16 data) override;
 
 private:
 	void WriteReg(u16 data);
