@@ -144,6 +144,9 @@ u32 Core::step()
 	GetHandler(d.getOp())(&mCtx, &d);
 
 	mCtx.setReg(0, 0);
+
+	// 命令フェッチ、ロード/ストアでバスが待たせた分を足す
+	mCtx.setCyc(mCtx.getCyc() + mCtx.getBus()->waitCycles());
 	mCycles += mCtx.getCyc();
 	return (mCtx.getCyc());
 }

@@ -32,6 +32,10 @@ public:
 	virtual void out8(u32 addr, u8 data) = 0;
 	virtual void out16(u32 addr, u16 data) = 0;
 	virtual void out32(u32 addr, u32 data) = 0;
+
+	// 最後に呼んでからの、アクセスで増えた待ちサイクル（0ウェイトのメモリアクセスを基準にした余分）。
+	// 呼ぶと0に戻る。CPUは命令を実行したあとに呼んで、その命令のサイクルに足す
+	virtual u32 waitCycles() = 0;
 };
 
 }	// c62emu
