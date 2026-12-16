@@ -101,17 +101,17 @@ void Machine::reset()
 	// RAINBOW テスト。アプリの init_rainbow に相当（c6272::Core::reset の KR 設定とセット）
 	//   SRT=1 でリセット解除。解除は次の -HSYNC なので、1 ラスターぶん進めてから、ほかのレジスタを書く 
 	//   NRY=0x80、NRU=NRV=0x00（黒）、FTS=1（ブロックノイズフィルタ）
-	mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT);
+	mRAINBOW->writeReg(C6271_REG_CR, C6271_CR_SRT);
 	mRAINBOW->onTick(nullptr);
-	mRAINBOW->write(C6271_REG_NRLY * 2, 0x80);
-	mRAINBOW->write(C6271_REG_NRLU * 2, 0x00);
-	mRAINBOW->write(C6271_REG_NRLV * 2, 0x00);
+	mRAINBOW->writeReg(C6271_REG_NRLY, 0x80);
+	mRAINBOW->writeReg(C6271_REG_NRLU, 0x00);
+	mRAINBOW->writeReg(C6271_REG_NRLV, 0x00);
 
-	mRAINBOW->write(C6271_REG_SCROLL * 2, 0x7f);		// 下位
-	mRAINBOW->write(C6271_REG_SCROLL * 2 + 1, 0x00);	// 上位
-	//mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT | C6271_CR_FTS);
-	mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT);
-	//mRAINBOW->write(C6271_REG_CR * 2, C6271_CR_SRT | C6271_CR_CHR);
+	mRAINBOW->writeReg(C6271_REG_SCROLL, 0x7f);		// 下位
+	mRAINBOW->writeReg(C6271_REG_SCROLLH, 0x00);	// 上位
+	//mRAINBOW->writeReg(C6271_REG_CR, C6271_CR_SRT | C6271_CR_FTS);
+	mRAINBOW->writeReg(C6271_REG_CR, C6271_CR_SRT);
+	//mRAINBOW->writeReg(C6271_REG_CR, C6271_CR_SRT | C6271_CR_CHR);
 #endif
 	mSB->reset();
 }
@@ -127,8 +127,8 @@ void Machine::run()
 	// RAINBOW のスクロールテスト。フレームごとに SCX を進める（9bit の 2 の補数）
 	static u32 scx = 0;
 	scx = (scx + 1) & 0x1ff;
-	mRAINBOW->write(C6271_REG_SCROLL * 2, (u8)(scx & 0xff));
-	mRAINBOW->write(C6271_REG_SCROLL * 2 + 1, (u8)(scx >> 8));
+	mRAINBOW->writeReg(C6271_REG_SCROLL, (u8)(scx & 0xff));
+	mRAINBOW->writeReg(C6271_REG_SCROLLH, (u8)(scx >> 8));
 #endif
 
 	// NTが最初 

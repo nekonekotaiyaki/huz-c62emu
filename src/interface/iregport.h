@@ -17,8 +17,8 @@ class IRegPort {
 public:
 	IRegPort() { }
 	virtual ~IRegPort() { }
-	virtual u16 readReg(u32 no) { (void)no; return (0); }
-	virtual void writeReg(u32 no, u16 data) { (void)no; (void)data; }
+	virtual u16 readReg(u32 no) = 0;
+	virtual void writeReg(u32 no, u16 data) = 0;
 };
 
 }	// c62emu
