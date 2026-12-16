@@ -8,6 +8,7 @@ add_subdirectory(c6272)
 add_subdirectory(c6273)
 add_subdirectory(c6230)
 add_subdirectory(v810)
+add_subdirectory(bus)
 
 # ソース 
 add_library(c62emu_emu STATIC
@@ -31,5 +32,6 @@ target_link_libraries(c62emu_emu PRIVATE
 	c62emu_c6273
 	c62emu_c6230
 	c62emu_v810
+	c62emu_bus
 	c62emu_device)
 
