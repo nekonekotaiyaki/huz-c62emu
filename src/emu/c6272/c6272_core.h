@@ -7,6 +7,7 @@
 
 #include "common/types.h"
 #include "interface/ivideodevice.h"
+#include "interface/iardrport.h"
 #include "interface/ikbusreceiver.h"
 #include "interface/iscsitarget.h"
 #include "interface/ikingrasterizer.h"
@@ -17,7 +18,7 @@
 namespace c62emu {
 namespace c6272 {
 
-class Core : public IVideoDevice {
+class Core : public IVideoDevice, public IArDrPort {
 public:
 	Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks);
 
@@ -26,23 +27,12 @@ public:
 	// SCSI のコネクタ。ターゲット（CD-ROM ドライブなど）を挿す。ID が使用済みなら false 
 	bool attachScsi(IScsiTarget *target);
 
-
-	// CPUからのアクセス 
-	inline void writeAR(u16 addr) {
-		mReg->writeAddressReg(addr);
-	}
-	inline void writeDRL(u16 data) {
-		WriteRegL(data);
-	}
-	inline void writeDRH(u16 data) {
-		WriteRegH(data);
-	}
-	inline u16 readDRL() {
-		return (ReadRegL());
-	}
-	inline u16 readDRH() {
-		return (ReadRegH());
-	}
+	// IArDrPort
+	// ARは Low だけを使う。High への書き込みは何もしない（CAUTION: 資料に動作の記述がない）
+	virtual u16 readSR(u32 part) override;
+	virtual void writeAR(u32 part, u16 data) override;
+	virtual u16 readDR(u32 part) override;
+	virtual void writeDR(u32 part, u16 data) override;
 
 	// IDevice
 	virtual void reset() override;
