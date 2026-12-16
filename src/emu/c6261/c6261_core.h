@@ -8,6 +8,7 @@
 #include "common/types.h"
 #include "interface/iclock.h"
 #include "interface/idevice.h"
+#include "interface/iardrport.h"
 #include "interface/ivideodevice.h"
 #include "interface/ivdcselector.h"
 #include "interface/ivce.h"
@@ -18,7 +19,12 @@
 namespace c62emu {
 namespace c6261 {
 
-class Core : public IDevice {
+// 【資料にない、または推測で決めた点（CAUTION の一覧）】
+//   - CPW への書き込み、CPR からの読み出しのあと、CPA（パレットアドレス）を +1 する（9ビットでラップ）
+//   - CPW を読むと、最後に書いた値を返す。CPR への書き込みは値を保持するだけ
+//   - R00〜R15 以外のアドレスレジスタ（0x16〜0x1f）は、書き込み無視、読み出しは0
+//   - ステータスレジスタを読んでも、ステータスは変化しない
+class Core : public IDevice, public IArDrPort {
 public:
 	Core(
 		IClock *cpu,
@@ -34,6 +40,12 @@ public:
 	// IDevice
 	virtual void reset() override;
 	virtual void process() override;
+
+	// IArDrPort（CPUバス）。16ビット幅なので part は 0 だけを使う。1（+2、+6）は何もしない 
+	virtual u16 readSR(u32 part) override;
+	virtual void writeAR(u32 part, u16 data) override;
+	virtual u16 readDR(u32 part) override;
+	virtual void writeDR(u32 part, u16 data) override;
 
 private:
 	void Interlace(bool shift1by2, bool use7MHz);
