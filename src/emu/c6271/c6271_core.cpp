@@ -67,32 +67,34 @@ void Core::reset()
 	mSlotSerial = 0;
 }
 //--------------------------------------------------------------------------------------------------
-// write
+// writeReg
 // Desc		: CPU バスからのレジスタ書き込み 
-// Param	: A3-A0 
-//			: D7-D0 
+// Param	: レジスタ番号（C6271_REG_*、C6271_REG_SCROLLH）
+//			: D7-D0（下位8ビット）
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Core::write(u8 a, u8 d)
+void Core::writeReg(u32 no, u16 data)
 {
-	u8 no = (a >> 1) & 0x7;
-	if (no > C6271_REG_HSYNC) {
+	u8 d = (u8)(data & 0xff);
+	bool high = (no == C6271_REG_SCROLLH);
+	u8 reg = high ? C6271_REG_SCROLL : (u8)no;
+	if (no > C6271_REG_SCROLLH || reg > C6271_REG_HSYNC) {
 		return;
 	}
 
 	// リセット中に書けるのは SRT だけ 
-	if (!mSrtLatched && (no != C6271_REG_CR)) {
+	if (!mSrtLatched && (reg != C6271_REG_CR)) {
 		return;
 	}
 
-	u16 v = mReg->getReg(no);
-	if (a & 1) {
+	u16 v = mReg->getReg(reg);
+	if (high) {
 		v = (v & 0x00ff) | ((u16)d << 8);
 	}
 	else {
 		v = (v & 0xff00) | d;
 	}
-	mReg->setReg(no, v);
+	mReg->setReg(reg, v);
 }
 //--------------------------------------------------------------------------------------------------
 // onTick

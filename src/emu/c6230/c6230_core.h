@@ -7,6 +7,7 @@
 
 #include "common/types.h"
 #include "interface/idevice.h"
+#include "interface/iregport.h"
 #include "interface/isoundbox.h"
 #include "c6230_reg.h"
 #include "c6230_psg.h"
@@ -16,7 +17,7 @@
 namespace c62emu {
 namespace c6230 {
 
-class Core : public IDevice {
+class Core : public IDevice, public IRegPort {
 public:
 	Core(ISoundBox *mixer);
 	virtual ~Core();
@@ -40,14 +41,9 @@ public:
 		return (mPsg);
 	}
 
-	// CPUからのレジスタ書き込み 
-	inline void writeReg(u8 no, u8 value) {
-		if (no <= C6230_REG_PSG_LFOCR) {
-			mPsg->writeReg(no, value);
-			return;
-		}
-		mReg->setReg(no, value);
-	}
+	// IRegPort
+	virtual u16 readReg(u32 no) override { return (0); }
+	virtual void writeReg(u32 no, u16 data) override;
 
 private:
 	void SendToMixer(ISource *src, u32 input);

@@ -64,7 +64,7 @@ static const REGENTRY sRegsKport[] = {
 
 // HuC6230。PSG は 0x100 から2バイトおきに0〜9、ADPCM、PCM は 0x120 から0x10〜0x16（C6230_REG_*）。
 // 書き込み専用（SOUNDBOX.H に読み出しのマクロがなく、VLIB.A も out.b だけ）。8ビット幅
-static const REGENTRY sRegs6230[] = {
+static const REGENTRY sRegsC6230[] = {
 	{ 0x00, REG_NONE, 0x00 }, { 0x02, REG_NONE, 0x01 }, { 0x04, REG_NONE, 0x02 }, { 0x06, REG_NONE, 0x03 },
 	{ 0x08, REG_NONE, 0x04 }, { 0x0A, REG_NONE, 0x05 }, { 0x0C, REG_NONE, 0x06 }, { 0x0E, REG_NONE, 0x07 },
 	{ 0x10, REG_NONE, 0x08 }, { 0x12, REG_NONE, 0x09 }, { 0x20, REG_NONE, 0x10 }, { 0x22, REG_NONE, 0x11 },
@@ -73,11 +73,10 @@ static const REGENTRY sRegs6230[] = {
 };
 
 // HuC6271。書き込み専用、8ビット幅（RAINBOW.H、VLIB.A とも out.b だけ）。
-// レジスタ番号は、チップのピン A3-A0（A3-A1 がレジスタ、A0 が下位/上位バイト）。
-// アドレスのbit1 が A0。SCROLL（0x00、上位 0x02）、CR（0x04）、NRLY（0x08）、NRLU（0x0C）、NRLV（0x10）、HSYNC（0x14）
-static const REGENTRY sRegs6271[] = {
-	{ 0x00, REG_NONE, 0 }, { 0x02, REG_NONE, 1 }, { 0x04, REG_NONE, 2 }, { 0x08, REG_NONE, 4 },
-	{ 0x0C, REG_NONE, 6 }, { 0x10, REG_NONE, 8 }, { 0x14, REG_NONE, 10 }
+// 番号は C6271_REG_*。SCROLL の上位バイト（0x202）だけ、CPU バスにだけある C6271_REG_SCROLLH（6）
+static const REGENTRY sRegsC6271[] = {
+	{ 0x00, REG_NONE, 0 }, { 0x02, REG_NONE, 6 }, { 0x04, REG_NONE, 1 }, { 0x08, REG_NONE, 2 },
+	{ 0x0C, REG_NONE, 3 }, { 0x10, REG_NONE, 4 }, { 0x14, REG_NONE, 5 }
 };
 
 // 拡張バスリセット（IO_IO_RESET。拡張バスとバックアップメモリ拡張バスへのリセット信号。bit0 の ERST）
@@ -120,7 +119,7 @@ static const REGENTRY sRegsTimer[] = {
 // 0x00 と 0x02 は、書くとコマンドFIFOポート（番号0）、読むとコマンドFIFOステータス（番号1）。
 // 0x2E は、書くとステータスコントロール（23）、読むとコンフィグ（24）
 // CAUTION: c6273_reg.h にある CMTBUF、TEXBUF、RASTERIZER は、資料のアドレス表にないのでここにはない
-static const REGENTRY sRegs6273[] = {
+static const REGENTRY sRegsC6273[] = {
 	{ 0x00, 1, 0 }, { 0x02, 1, 0 }, { 0x04, 2, 2 }, { 0x06, 3, 3 },
 	{ 0x08, 4, 4 }, { 0x0A, 5, 5 }, { 0x0C, 6, 6 }, { 0x0E, REG_NONE, 7 },
 	{ 0x10, 8, 8 }, { 0x12, 9, 9 }, { 0x14, 10, 10 }, { 0x16, 11, 11 },
@@ -159,8 +158,8 @@ struct IODEVINFO {
 static const IODEVINFO sDevInfo[BUSDEV_COUNT] = {
 	{ BUSPORT_REG, BUS_WIDTH_16, nullptr, 0 },									// BUSDEV_NONE（使わない）
 	{ BUSPORT_REG, BUS_WIDTH_16, sRegsKport, REGS_COUNT(sRegsKport) },			// K-PORT
-	{ BUSPORT_REG, BUS_WIDTH_8, sRegs6230, REGS_COUNT(sRegs6230) },				// HuC6230
-	{ BUSPORT_REG, BUS_WIDTH_8, sRegs6271, REGS_COUNT(sRegs6271) },				// HuC6271
+	{ BUSPORT_REG, BUS_WIDTH_8, sRegsC6230, REGS_COUNT(sRegsC6230) },			// HuC6230
+	{ BUSPORT_REG, BUS_WIDTH_8, sRegsC6271, REGS_COUNT(sRegsC6271) },			// HuC6271
 	{ BUSPORT_ARDR, BUS_WIDTH_16, nullptr, 0 },									// HuC6261
 	{ BUSPORT_ARDR, BUS_WIDTH_16, nullptr, 0 },									// HuC6270 #0
 	{ BUSPORT_ARDR, BUS_WIDTH_16, nullptr, 0 },									// HuC6270 #1
@@ -172,7 +171,7 @@ static const IODEVINFO sDevInfo[BUSDEV_COUNT] = {
 	{ BUSPORT_REG, BUS_WIDTH_16, sRegsInterrupt, REGS_COUNT(sRegsInterrupt) },	// 割り込みコントローラ
 	{ BUSPORT_REG, BUS_WIDTH_16, sRegsTimer, REGS_COUNT(sRegsTimer) },			// タイマ
 	{ BUSPORT_REG, BUS_WIDTH_16, nullptr, 0 },									// 拡張I/O
-	{ BUSPORT_REG, BUS_WIDTH_16, sRegs6273, REGS_COUNT(sRegs6273) },			// HuC6273 のレジスタ
+	{ BUSPORT_REG, BUS_WIDTH_16, sRegsC6273, REGS_COUNT(sRegsC6273) },			// HuC6273 のレジスタ
 	{ BUSPORT_MEM, BUS_WIDTH_16, nullptr, 0 },									// HuC6273 のテクスチャバッファ（パック）
 	{ BUSPORT_MEM, BUS_WIDTH_16, nullptr, 0 },									// HuC6273 のテクスチャバッファ（アンパック）
 	{ BUSPORT_REG, BUS_WIDTH_8, sRegsDbpio, REGS_COUNT(sRegsDbpio) }			// DBPIO
@@ -247,7 +246,9 @@ void Core::setRom(const u8 *data, u32 size)
 //--------------------------------------------------------------------------------------------------
 bool Core::attachReg(BusDevice device, IRegPort *port)
 {
-	if (device <= BUSDEV_NONE || device >= BUSDEV_COUNT || sDevInfo[device].kind != BUSPORT_REG) {
+	if ((device <= BUSDEV_NONE) ||
+		(device >= BUSDEV_COUNT) ||
+		(sDevInfo[device].kind != BUSPORT_REG)) {
 		return (false);
 	}
 	mReg[device] = port;
@@ -262,7 +263,9 @@ bool Core::attachReg(BusDevice device, IRegPort *port)
 //--------------------------------------------------------------------------------------------------
 bool Core::attachArDr(BusDevice device, IArDrPort *port)
 {
-	if (device <= BUSDEV_NONE || device >= BUSDEV_COUNT || sDevInfo[device].kind != BUSPORT_ARDR) {
+	if ((device <= BUSDEV_NONE) ||
+		(device >= BUSDEV_COUNT) ||
+		(sDevInfo[device].kind != BUSPORT_ARDR)) {
 		return (false);
 	}
 	mArDr[device] = port;
@@ -277,7 +280,9 @@ bool Core::attachArDr(BusDevice device, IArDrPort *port)
 //--------------------------------------------------------------------------------------------------
 bool Core::attachMem(BusDevice device, IMemPort *port)
 {
-	if (device <= BUSDEV_NONE || device >= BUSDEV_COUNT || sDevInfo[device].kind != BUSPORT_MEM) {
+	if ((device <= BUSDEV_NONE) ||
+		(device >= BUSDEV_COUNT) ||
+		(sDevInfo[device].kind != BUSPORT_MEM)) {
 		return (false);
 	}
 	mMem[device] = port;
@@ -294,8 +299,8 @@ void Core::setErrorHandler(IBusErrorHandler *handler)
 	mHandler = handler;
 }
 //--------------------------------------------------------------------------------------------------
-// read8、read16、read32
-// Desc		: メモリ空間の読み出し
+// read8 
+// Desc		: メモリ空間の読み出し（8bit）
 // Param	: アドレス
 // Return	: 読み出した値
 //--------------------------------------------------------------------------------------------------
@@ -303,17 +308,29 @@ u8 Core::read8(u32 addr)
 {
 	return ((u8)ReadMem(addr, 1));
 }
+//--------------------------------------------------------------------------------------------------
+// read16
+// Desc		: メモリ空間の読み出し（16bit）
+// Param	: アドレス
+// Return	: 読み出した値
+//--------------------------------------------------------------------------------------------------
 u16 Core::read16(u32 addr)
 {
 	return ((u16)ReadMem(addr, 2));
 }
+//--------------------------------------------------------------------------------------------------
+// read32
+// Desc		: メモリ空間の読み出し（32bit）
+// Param	: アドレス
+// Return	: 読み出した値
+//--------------------------------------------------------------------------------------------------
 u32 Core::read32(u32 addr)
 {
 	return (ReadMem(addr, 4));
 }
 //--------------------------------------------------------------------------------------------------
-// write8、write16、write32
-// Desc		: メモリ空間の書き込み
+// write8 
+// Desc		: メモリ空間の書き込み（8bit）
 // Param	: アドレス
 //			: 書き込む値
 // Return	: なし
@@ -322,17 +339,31 @@ void Core::write8(u32 addr, u8 data)
 {
 	WriteMem(addr, data, 1);
 }
+//--------------------------------------------------------------------------------------------------
+// write16 
+// Desc		: メモリ空間の書き込み（16bit）
+// Param	: アドレス
+//			: 書き込む値
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
 void Core::write16(u32 addr, u16 data)
 {
 	WriteMem(addr, data, 2);
 }
+//--------------------------------------------------------------------------------------------------
+// write32 
+// Desc		: メモリ空間の書き込み（32bit）
+// Param	: アドレス
+//			: 書き込む値
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
 void Core::write32(u32 addr, u32 data)
 {
 	WriteMem(addr, data, 4);
 }
 //--------------------------------------------------------------------------------------------------
-// in8、in16、in32
-// Desc		: I/O空間の読み出し
+// in8
+// Desc		: I/O空間の読み出し（8bit）
 // Param	: アドレス
 // Return	: 読み出した値
 //--------------------------------------------------------------------------------------------------
@@ -340,17 +371,29 @@ u8 Core::in8(u32 addr)
 {
 	return ((u8)ReadIo(addr, 1));
 }
+//--------------------------------------------------------------------------------------------------
+// in16
+// Desc		: I/O空間の読み出し（16bit）
+// Param	: アドレス
+// Return	: 読み出した値
+//--------------------------------------------------------------------------------------------------
 u16 Core::in16(u32 addr)
 {
 	return ((u16)ReadIo(addr, 2));
 }
+//--------------------------------------------------------------------------------------------------
+// in32
+// Desc		: I/O空間の読み出し（32bit）
+// Param	: アドレス
+// Return	: 読み出した値
+//--------------------------------------------------------------------------------------------------
 u32 Core::in32(u32 addr)
 {
 	return (ReadIo(addr, 4));
 }
 //--------------------------------------------------------------------------------------------------
-// out8、out16、out32
-// Desc		: I/O空間の書き込み
+// out8 
+// Desc		: I/O空間の書き込み（8bit）
 // Param	: アドレス
 //			: 書き込む値
 // Return	: なし
@@ -359,10 +402,24 @@ void Core::out8(u32 addr, u8 data)
 {
 	WriteIo(addr, data, 1);
 }
+//--------------------------------------------------------------------------------------------------
+// out16
+// Desc		: I/O空間の書き込み（16bit）
+// Param	: アドレス
+//			: 書き込む値
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
 void Core::out16(u32 addr, u16 data)
 {
 	WriteIo(addr, data, 2);
 }
+//--------------------------------------------------------------------------------------------------
+// out32
+// Desc		: I/O空間の書き込み（32bit）
+// Param	: アドレス
+//			: 書き込む値
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
 void Core::out32(u32 addr, u32 data)
 {
 	WriteIo(addr, data, 4);
@@ -431,12 +488,12 @@ void Core::DecodeMem(u32 addr, BUSTARGET *out)
 		out->kind = BUSTGT_DRAM;
 		out->offset = addr - BUS_RAM_BASE;
 	}
-	else if (addr >= BUS_IOIMAGE_BASE && addr < BUS_IOIMAGE_END) {
+	else if ((addr >= BUS_IOIMAGE_BASE) && (addr < BUS_IOIMAGE_END)) {
 
 		// I/Oイメージ。I/O空間のアドレスに直して変換する
 		DecodeIo(addr - BUS_IOIMAGE_BASE, out);
 	}
-	else if (addr >= BUS_WIN_READ_BASE && addr < BUS_WIN_END) {
+	else if ((addr >= BUS_WIN_READ_BASE) && (addr < BUS_WIN_END)) {
 
 		// 窓。A がリード、B がライト（bit28）。デバイスは bit27-26
 		bool isWrite = ((addr & 0x10000000u) != 0);
@@ -444,7 +501,7 @@ void Core::DecodeMem(u32 addr, BUSTARGET *out)
 		out->device = sWinDevice[(addr >> BUS_WIN_DEV_SHIFT) & (BUS_WIN_COUNT - 1)];
 		out->offset = addr & (BUS_WIN_SIZE - 1);
 	}
-	else if (addr >= BUS_PIO_BASE && addr - BUS_PIO_BASE < BUS_PIO_SIZE) {
+	else if ((addr >= BUS_PIO_BASE) && ((addr - BUS_PIO_BASE) < BUS_PIO_SIZE)) {
 
 		// デバッガ・パラレルポート（メモリ空間だけ）
 		out->kind = BUSTGT_IO;
@@ -504,10 +561,10 @@ u32 Core::ReadMem(u32 addr, u32 width)
 		Error(BUSERR_RESERVED_MEM, BUSACC_READ, addr, width, 0);
 		return (0);
 	}
-	if (t.kind == BUSTGT_ROM && !mRom.empty()) {
+	if ((t.kind == BUSTGT_ROM) && !mRom.empty()) {
 		return (ReadRom(t.offset, width));
 	}
-	if (t.kind == BUSTGT_IO && IsAttached(t.device)) {
+	if ((t.kind == BUSTGT_IO) && IsAttached(t.device)) {
 		return (IoRead(t.device, t.offset, width, BUSACC_READ, addr));
 	}
 
@@ -536,14 +593,14 @@ void Core::WriteMem(u32 addr, u32 data, u32 width)
 		Error(BUSERR_RESERVED_MEM, BUSACC_WRITE, addr, width, data);
 		return;
 	}
-	if (t.kind == BUSTGT_ROM && !mRom.empty()) {
+	if ((t.kind == BUSTGT_ROM) && !mRom.empty()) {
 
 		// ROMへの書き込みは捨てる。アクセス時間はかかる
 		mWait += BUS_WAIT_ROM * (width == 4 ? 2 : 1);
 		Error(BUSERR_ROM_WRITE, BUSACC_WRITE, addr, width, data);
 		return;
 	}
-	if (t.kind == BUSTGT_IO && IsAttached(t.device)) {
+	if ((t.kind == BUSTGT_IO) && IsAttached(t.device)) {
 		IoWrite(t.device, t.offset, data, width, BUSACC_WRITE, addr);
 		return;
 	}
@@ -560,7 +617,7 @@ u32 Core::ReadIo(u32 addr, u32 width)
 {
 	BUSTARGET t;
 	DecodeIo(addr, &t);
-	if (t.kind == BUSTGT_IO && IsAttached(t.device)) {
+	if ((t.kind == BUSTGT_IO) && IsAttached(t.device)) {
 		return (IoRead(t.device, t.offset, width, BUSACC_IN, addr));
 	}
 	Unattached(&t, BUSACC_IN, addr, width, 0);
@@ -578,7 +635,7 @@ void Core::WriteIo(u32 addr, u32 data, u32 width)
 {
 	BUSTARGET t;
 	DecodeIo(addr, &t);
-	if (t.kind == BUSTGT_IO && IsAttached(t.device)) {
+	if ((t.kind == BUSTGT_IO) && IsAttached(t.device)) {
 		IoWrite(t.device, t.offset, data, width, BUSACC_OUT, addr);
 		return;
 	}
@@ -897,9 +954,11 @@ void Core::Unattached(const BUSTARGET *target, BusAccess access, u32 addr, u32 w
 		// デバイスの領域（まだつながっていない）
 		Error(BUSERR_NOT_ATTACHED, access, addr, width, data);
 		break;
+
 	case BUSTGT_IO_RESERVED:
 		Error(BUSERR_RESERVED_IO, access, addr, width, data);
 		break;
+
 	case BUSTGT_WIN_READ:
 	case BUSTGT_WIN_WRITE:
 
@@ -916,6 +975,7 @@ void Core::Unattached(const BUSTARGET *target, BusAccess access, u32 addr, u32 w
 		// ROM未設定
 		Error(BUSERR_NOT_ATTACHED, access, addr, width, data);
 		break;
+
 	default:
 		Error(BUSERR_RESERVED_MEM, access, addr, width, data);
 		break;
@@ -950,3 +1010,4 @@ void Core::Error(BusErrorReason reason, BusAccess access, u32 addr, u32 width, u
 
 }	// bus
 }	// c62emu
+

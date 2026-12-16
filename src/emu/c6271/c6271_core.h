@@ -12,7 +12,7 @@
 //   KR データ: IKbusReceiver::onTransfer（IKbus::fetch）
 //   -REQR   : IKbusReceiver::reqr
 //   INVALID : IKbusReceiver::invalid
-//   CPU バス : write（A3-A0, D7-D0）
+//   CPU バス : IRegPort::writeReg（レジスタ番号, D7-D0）
 //   出力    : IRainRasterizer（HuC6261 へのデータ）
 // VSYNC は入力されない。16 ラスターの周期は、ヘッダー検出からの -HSYNC の数で数える。
 //
@@ -43,6 +43,7 @@
 
 #include "common/types.h"
 #include "interface/idevice.h"
+#include "interface/iregport.h"
 #include "interface/ikbusreceiver.h"
 #include "interface/irainrasterizer.h"
 #include "c6271_reg.h"
@@ -58,7 +59,7 @@
 namespace c62emu {
 namespace c6271 {
 
-class Core : public IDevice, public IKbusReceiver {
+class Core : public IDevice, public IRegPort, public IKbusReceiver {
 public:
 	Core(IRainRasterizer *rasterizer);
 	virtual ~Core();
@@ -67,8 +68,9 @@ public:
 	virtual void reset() override;
 	virtual void process() override	 { }	// 何もしない。HSYNC は K-BUS から来る 
 
-	// CPU バス（書き込みのみ）。a = A3-A0、d = D7-D0。A3-A1 がレジスタ、A0 が下位/上位バイト 
-	void write(u8 a, u8 d);
+	// IRegPort 
+	virtual u16 readReg(u32 no) override { return (0); }
+	virtual void writeReg(u32 no, u16 data) override;
 
 	// IKbusReceiver
 	virtual void onTick(IKbus *kbus) override;
