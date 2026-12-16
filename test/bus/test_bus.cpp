@@ -15,6 +15,43 @@ static int gFail = 0, gCount = 0;
 #define CHECK_EQ(a, b) do { gCount++; u32 _a = (u32)(a), _b = (u32)(b); \
 	if (_a != _b) { gFail++; printf("  NG %s:%d  %s = %08X, expected %08X\n", __FILE__, __LINE__, #a, _a, _b); } } while (0)
 
+// アクセスを記録するだけの口（レジスタ番号）
+class RegProbe : public IRegPort {
+public:
+	RegProbe() : reads(0), writes(0), lastNo(0xFFFFFFFF), lastData(0), value(0) { }
+	u16 readReg(u32 no) override { reads++; lastNo = no; return value; }
+	void writeReg(u32 no, u16 data) override { writes++; lastNo = no; lastData = data; }
+	int reads, writes;
+	u32 lastNo;
+	u16 lastData, value;
+};
+
+// アクセスを記録するだけの口（AR/DR）。最後の呼び出しの種類と part を覚える
+class ArDrProbe : public IArDrPort {
+public:
+	enum Call { NONE, SR, AR, DRR, DRW };
+	ArDrProbe() : calls(0), last(NONE), lastPart(0xFFFFFFFF), lastData(0), value(0) { }
+	u16 readSR(u32 part) override { calls++; last = SR; lastPart = part; return (u16)(value + part); }
+	void writeAR(u32 part, u16 data) override { calls++; last = AR; lastPart = part; lastData = data; }
+	u16 readDR(u32 part) override { calls++; last = DRR; lastPart = part; return (u16)(value + part); }
+	void writeDR(u32 part, u16 data) override { calls++; last = DRW; lastPart = part; lastData = data; }
+	int calls;
+	Call last;
+	u32 lastPart;
+	u16 lastData, value;
+};
+
+// アクセスを記録するだけの口（領域）
+class MemProbe : public IMemPort {
+public:
+	MemProbe() : calls(0), lastOffset(0xFFFFFFFF), lastData(0) { }
+	u16 readMem(u32 offset) override { calls++; lastOffset = offset; return (u16)(offset >> 1); }
+	void writeMem(u32 offset, u16 data) override { calls++; lastOffset = offset; lastData = data; }
+	int calls;
+	u32 lastOffset;
+	u16 lastData;
+};
+
 // 受け取ったバスエラーを溜めるハンドラ 
 class Recorder : public IBusErrorHandler {
 public:
@@ -205,6 +242,299 @@ static void testErrors()
 	pr.onBusError(&e);
 }
 
+static void testIo()
+{
+	puts("io");
+
+	// レジスタ型のデバイスのレジスタ番号。{ デバイス, I/Oアドレス, 読むときの番号, 書くときの番号, 8ビット幅か }
+	// 番号が -1 の向きは、デバイスを呼ばない（バスエラーにもしない）
+	struct { BusDevice dev; u32 addr; int rd; int wr; bool w8; } t[] = {
+		{ BUSDEV_KPORT, 0x000, 0, 0, false }, { BUSDEV_KPORT, 0x040, 1, 1, false }, { BUSDEV_KPORT, 0x042, 2, 2, false },
+		{ BUSDEV_KPORT, 0x080, 3, 3, false }, { BUSDEV_KPORT, 0x0C0, 4, 4, false }, { BUSDEV_KPORT, 0x0C2, 5, 5, false },
+		{ BUSDEV_HUC6230, 0x100, -1, 0x00, true }, { BUSDEV_HUC6230, 0x112, -1, 0x09, true },
+		{ BUSDEV_HUC6230, 0x120, -1, 0x10, true }, { BUSDEV_HUC6230, 0x12C, -1, 0x16, true },
+		{ BUSDEV_HUC6271, 0x200, -1, 0, true }, { BUSDEV_HUC6271, 0x202, -1, 1, true }, { BUSDEV_HUC6271, 0x204, -1, 2, true },
+		{ BUSDEV_HUC6271, 0x208, -1, 4, true }, { BUSDEV_HUC6271, 0x20C, -1, 6, true }, { BUSDEV_HUC6271, 0x210, -1, 8, true },
+		{ BUSDEV_HUC6271, 0x214, -1, 10, true },
+		{ BUSDEV_SCU, 0x720, 0, 0, false }, { BUSDEV_SCU, 0x722, 1, 1, false }, { BUSDEV_SCU, 0x728, 2, 2, false },
+		{ BUSDEV_PTC, 0x730, 0, 0, false }, { BUSDEV_PTC, 0x732, 1, 1, false },
+		{ BUSDEV_PTC, 0x734, 2, 2, false }, { BUSDEV_PTC, 0x736, 3, 3, false },
+		{ BUSDEV_SYSTEM_CTRL, 0xD00, 4, 4, false }, { BUSDEV_SYSTEM_CTRL, 0xD40, 5, 5, false },
+		{ BUSDEV_SYSTEM_CTRL, 0xD80, 6, 6, false },
+		{ BUSDEV_EXT_RESET, 0x700, 0, 0, false },
+		{ BUSDEV_SYSTEM_CTRL, 0xC00, 0, 0, false }, { BUSDEV_SYSTEM_CTRL, 0xC40, 1, 1, false },
+		{ BUSDEV_SYSTEM_CTRL, 0xC80, 2, 2, false }, { BUSDEV_SYSTEM_CTRL, 0xCC0, 3, 3, false },
+		{ BUSDEV_INTERRUPT, 0xE00, 0, 0, false }, { BUSDEV_INTERRUPT, 0xE40, 1, 1, false },
+		{ BUSDEV_INTERRUPT, 0xE80, 2, 2, false }, { BUSDEV_INTERRUPT, 0xEC0, 3, 3, false },
+		{ BUSDEV_TIMER, 0xF00, 0, 0, false }, { BUSDEV_TIMER, 0xF80, 1, 1, false }, { BUSDEV_TIMER, 0xFC0, 2, 2, false },
+		{ BUSDEV_EXT_IO, 0x400004, 2, 2, false }, { BUSDEV_EXT_IO, 0x4000FE, 0x7F, 0x7F, false },
+		{ BUSDEV_HUC6273, 0x500000, 1, 0, false }, { BUSDEV_HUC6273, 0x500002, 1, 0, false },
+		{ BUSDEV_HUC6273, 0x500004, 2, 2, false }, { BUSDEV_HUC6273, 0x50000E, -1, 7, false },
+		{ BUSDEV_HUC6273, 0x500010, 8, 8, false }, { BUSDEV_HUC6273, 0x50002A, 21, -1, false },
+		{ BUSDEV_HUC6273, 0x50002E, 24, 23, false }, { BUSDEV_HUC6273, 0x500030, 25, 25, false },
+		{ BUSDEV_HUC6273, 0x500032, 26, -1, false }, { BUSDEV_HUC6273, 0x50003C, 27, 27, false },
+		{ BUSDEV_HUC6273, 0x500040, 28, 28, false }, { BUSDEV_HUC6273, 0x500042, 29, 29, false },
+		{ BUSDEV_HUC6273, 0x500060, 30, -1, false }, { BUSDEV_HUC6273, 0x50007E, 45, -1, false },
+	};
+	const BusDevice regDevs[] = {
+		BUSDEV_KPORT, BUSDEV_HUC6230, BUSDEV_HUC6271, BUSDEV_EXT_RESET, BUSDEV_SYSTEM_CTRL,
+		BUSDEV_INTERRUPT, BUSDEV_TIMER, BUSDEV_EXT_IO, BUSDEV_HUC6273, BUSDEV_SCU, BUSDEV_PTC
+	};
+	const int nDev = sizeof(regDevs) / sizeof(regDevs[0]);
+	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		Core b;
+		Recorder rec;
+		b.setErrorHandler(&rec);
+		RegProbe p[nDev];
+		for (int k = 0; k < nDev; k++) CHECK(b.attachReg(regDevs[k], &p[k]));
+		int self = 0;
+		for (int k = 0; k < nDev; k++) if (regDevs[k] == t[i].dev) self = k;
+		p[self].value = 0x1234;
+
+		// 読み出し。8ビット幅は下位8ビットだけ
+		u32 expect = t[i].rd < 0 ? 0 : (t[i].w8 ? 0x34 : 0x1234);
+		CHECK_EQ(b.in16(t[i].addr), expect);
+		CHECK_EQ(p[self].reads, t[i].rd < 0 ? 0 : 1);
+		if (t[i].rd >= 0) CHECK_EQ(p[self].lastNo, t[i].rd);
+		// 書き込み
+		b.out16(t[i].addr, 0xA5C3);
+		CHECK_EQ(p[self].writes, t[i].wr < 0 ? 0 : 1);
+		if (t[i].wr >= 0) {
+			CHECK_EQ(p[self].lastNo, t[i].wr);
+			CHECK_EQ(p[self].lastData, t[i].w8 ? 0xC3 : 0xA5C3);
+		}
+		// メモリ空間のイメージも同じ
+		b.write16(0x80000000 + t[i].addr, 0x1111);
+		CHECK_EQ(p[self].writes, t[i].wr < 0 ? 0 : 2);
+		CHECK_EQ(b.read16(0x80000000 + t[i].addr), expect);
+		// ほかのデバイスは触られていない。バスエラーにもならない
+		for (int k = 0; k < nDev; k++) if (k != self) CHECK_EQ(p[k].reads + p[k].writes, 0);
+		CHECK_EQ(rec.list.size(), 0);
+	}
+
+	// 表にない場所は Reserved のバスエラー。デバイスは呼ばれない。32ビットは1回だけ通知
+	{
+		Core b;
+		Recorder rec;
+		b.setErrorHandler(&rec);
+		RegProbe sb, ra, k, nt;
+		b.attachReg(BUSDEV_HUC6230, &sb);
+		b.attachReg(BUSDEV_HUC6271, &ra);
+		b.attachReg(BUSDEV_KPORT, &k);
+		b.attachReg(BUSDEV_HUC6273, &nt);
+		RegProbe misc[5];
+		const BusDevice miscDev[5] = { BUSDEV_EXT_RESET, BUSDEV_SCU, BUSDEV_PTC, BUSDEV_SYSTEM_CTRL, BUSDEV_TIMER };
+		for (int m = 0; m < 5; m++) b.attachReg(miscDev[m], &misc[m]);
+		u32 bad[] = { 0x114, 0x130, 0x702, 0x724, 0x73A, 0xDC0, 0xFC4, 0x206, 0x218, 0x010, 0x500034, 0x500044, 0x500080, 0x50FFFE };
+		u32 n = 0;
+		for (u32 a : bad) {
+			CHECK_EQ(b.in16(a), 0);
+			n++;
+			CHECK_EQ(rec.list.size(), n);
+			CHECK_EQ(rec.list[n - 1].reason, BUSERR_RESERVED_IO);
+			CHECK_EQ(rec.list[n - 1].addr, a);
+			b.out16(a, 1);
+			n++;
+			CHECK_EQ(rec.list.size(), n);
+			CHECK(rec.list[n - 1].write);
+		}
+		CHECK_EQ(sb.reads + sb.writes + ra.reads + ra.writes + k.reads + k.writes + nt.reads + nt.writes, 0);
+		for (int m = 0; m < 5; m++) CHECK_EQ(misc[m].reads + misc[m].writes, 0);
+		b.in32(0x500030 + 0x4);		// 0x500034（表にない）と 0x500036（表にない）。1回だけ
+		CHECK_EQ(rec.list.size(), n + 1);
+		CHECK_EQ(rec.list[n].width, 4);
+		CHECK_EQ(nt.reads, 0);
+	}
+
+	// 8ビット幅のデバイス（DBPIO）。1回のアクセスはD7-D0の1回だけ。奇数アドレスはデバイスに届かない
+	{
+		Core c;
+		RegProbe sb;
+		c.attachReg(BUSDEV_DBPIO, &sb);
+		sb.value = 0x7788;
+		CHECK_EQ(c.read8(0xF8000002), 0x88);
+		CHECK_EQ(sb.lastNo, 1);
+		c.write8(0xF8000004, 0x12);
+		CHECK_EQ(sb.lastNo, 2);
+		CHECK_EQ(sb.lastData, 0x12);
+		CHECK_EQ(sb.reads, 1);
+		CHECK_EQ(sb.writes, 1);
+		CHECK_EQ(c.read8(0xF8000003), 0);		// 奇数。届かない
+		c.write8(0xF8000003, 0x34);
+		CHECK_EQ(sb.reads, 1);
+		CHECK_EQ(sb.writes, 1);
+		c.write16(0xF8000006, 0x1234);			// 16ビットも1回。上位バイトは捨てる
+		CHECK_EQ(sb.writes, 2);
+		CHECK_EQ(sb.lastNo, 3);
+		CHECK_EQ(sb.lastData, 0x34);
+		// 32ビットは16ビット2回（下位が先）→ レジスタ2つ
+		sb.writes = 0;
+		c.write32(0xF8000000, 0x44332211);
+		CHECK_EQ(sb.writes, 2);
+		CHECK_EQ(sb.lastNo, 1);
+		CHECK_EQ(sb.lastData, 0x33);
+		CHECK_EQ(c.read32(0xF8000000), 0x00880088);
+	}
+
+	// 書き込み専用の8ビット幅デバイス（HuC6230）。読むと0で、デバイスは呼ばれない。書き込みは下位バイト
+	{
+		Core c;
+		RegProbe sb;
+		c.attachReg(BUSDEV_HUC6230, &sb);
+		sb.value = 0x7788;
+		CHECK_EQ(c.in8(0x102), 0);
+		CHECK_EQ(c.in16(0x104), 0);
+		CHECK_EQ(sb.reads, 0);
+		c.out8(0x104, 0x12);
+		CHECK_EQ(sb.lastNo, 2);
+		c.out16(0x106, 0x1234);
+		CHECK_EQ(sb.lastNo, 3);
+		CHECK_EQ(sb.lastData, 0x34);
+		c.out8(0x103, 0x56);					// 奇数は届かない
+		CHECK_EQ(sb.writes, 2);
+		CHECK_EQ(c.errorCount(), 0);
+	}
+
+	// AR/DR のデバイス
+	const struct { BusDevice dev; u32 base; } ardr[] = {
+		{ BUSDEV_HUC6261, 0x300 }, { BUSDEV_HUC6270A, 0x400 }, { BUSDEV_HUC6270B, 0x500 }, { BUSDEV_HUC6272, 0x600 }
+	};
+	for (int i = 0; i < 4; i++) {
+		Core c;
+		Recorder rec;
+		c.setErrorHandler(&rec);
+		ArDrProbe p[4];
+		for (int k = 0; k < 4; k++) CHECK(c.attachArDr(ardr[k].dev, &p[k]));
+		u32 base = ardr[i].base;
+		ArDrProbe *d = &p[i];
+		d->value = 0x2000;
+		// +0 は書くとAR、読むとSR。+4 がDR。+2、+6 が High
+		c.out16(base + 0, 0x0012);
+		CHECK_EQ(d->last, ArDrProbe::AR);
+		CHECK_EQ(d->lastPart, 0);
+		CHECK_EQ(d->lastData, 0x12);
+		CHECK_EQ(c.in16(base + 0), 0x2000);
+		CHECK_EQ(d->last, ArDrProbe::SR);
+		c.out16(base + 2, 0x0034);
+		CHECK_EQ(d->last, ArDrProbe::AR);
+		CHECK_EQ(d->lastPart, 1);
+		CHECK_EQ(c.in16(base + 2), 0x2001);
+		CHECK_EQ(d->lastPart, 1);
+		c.out16(base + 4, 0xBEEF);
+		CHECK_EQ(d->last, ArDrProbe::DRW);
+		CHECK_EQ(d->lastPart, 0);
+		CHECK_EQ(d->lastData, 0xBEEF);
+		CHECK_EQ(c.in16(base + 4), 0x2000);
+		CHECK_EQ(d->last, ArDrProbe::DRR);
+		CHECK_EQ(c.in16(base + 6), 0x2001);
+		CHECK_EQ(d->lastPart, 1);
+		// 32ビットは16ビット2回（Low、High の順）
+		d->calls = 0;
+		CHECK_EQ(c.in32(base + 4), 0x20012000);
+		CHECK_EQ(d->calls, 2);
+		c.out32(base + 4, 0xAABBCCDD);
+		CHECK_EQ(d->calls, 4);
+		CHECK_EQ(d->lastPart, 1);
+		CHECK_EQ(d->lastData, 0xAABB);
+		// メモリ空間のイメージ
+		CHECK_EQ(c.read16(0x80000000 + base + 4), 0x2000);
+		// 区画の +8 以降は Reserved
+		d->calls = 0;
+		CHECK_EQ(c.in16(base + 8), 0);
+		c.out16(base + 0xFE, 1);
+		CHECK_EQ(d->calls, 0);
+		CHECK_EQ(rec.list.size(), 2);
+		CHECK_EQ(rec.list[0].reason, BUSERR_RESERVED_IO);
+		// ほかのデバイスは触られていない
+		for (int k = 0; k < 4; k++) if (k != i) CHECK_EQ(p[k].calls, 0);
+	}
+	// 16ビット幅のデバイスへの8ビット。16ビットのレーンにする
+	{
+		Core c;
+		ArDrProbe nt;
+		c.attachArDr(BUSDEV_HUC6261, &nt);
+		nt.value = 0xBEEF;
+		CHECK_EQ(c.in8(0x304), 0xEF);
+		CHECK_EQ(c.in8(0x305), 0xBE);
+		c.out8(0x305, 0x7E);
+		CHECK(nt.last == ArDrProbe::DRW);
+		CHECK_EQ(nt.lastData, 0x7E00);
+		c.out8(0x304, 0x7E);
+		CHECK_EQ(nt.lastData, 0x007E);
+	}
+
+	// メモリ型の領域（HuC6273 のテクスチャバッファ）。64Kバイトと128Kバイト
+	{
+		Core c;
+		Recorder rec;
+		c.setErrorHandler(&rec);
+		MemProbe tp, tu;
+		CHECK(c.attachMem(BUSDEV_HUC6273_TBP, &tp));
+		CHECK(c.attachMem(BUSDEV_HUC6273_TBU, &tu));
+		c.out16(0x510010, 0x1234);
+		CHECK_EQ(tp.lastOffset, 0x10);
+		CHECK_EQ(tp.lastData, 0x1234);
+		CHECK_EQ(c.in16(0x51FFFE), 0x7FFF);
+		CHECK_EQ(tp.lastOffset, 0xFFFE);
+		CHECK_EQ(c.in32(0x51FFFC), 0x7FFF7FFE);
+		c.out16(0x53FFFE, 0x5678);
+		CHECK_EQ(tu.lastOffset, 0x1FFFE);
+		CHECK_EQ(c.read16(0x80520000), 0);
+		CHECK_EQ(tu.lastOffset, 0);
+		CHECK_EQ(tp.calls, 4);
+		CHECK_EQ(c.in16(0x540000), 0);			// 領域の外
+		CHECK_EQ(rec.list.size(), 1);
+		CHECK_EQ(rec.list[0].reason, BUSERR_RESERVED_IO);
+	}
+
+	// 口の種類が合わない attach は、何もせず false。nullptr で外せる
+	{
+		Core c;
+		RegProbe r;
+		ArDrProbe a;
+		MemProbe m;
+		CHECK(!c.attachReg(BUSDEV_HUC6261, &r));
+		CHECK(!c.attachReg(BUSDEV_HUC6273_TBP, &r));
+		CHECK(!c.attachArDr(BUSDEV_HUC6230, &a));
+		CHECK(!c.attachArDr(BUSDEV_NONE, &a));
+		CHECK(!c.attachMem(BUSDEV_HUC6273, &m));
+		CHECK(!c.attachReg(BUSDEV_NONE, &r));
+		CHECK(!c.attachReg(BUSDEV_COUNT, &r));
+		CHECK_EQ(c.in16(0x300), 0);
+		CHECK_EQ(c.errorCount(), 1);			// 未接続のまま
+		CHECK(c.attachReg(BUSDEV_HUC6230, &r));
+		c.out8(0x100, 1);
+		CHECK_EQ(r.writes, 1);
+		CHECK(c.attachReg(BUSDEV_HUC6230, nullptr));
+		c.out8(0x100, 1);
+		CHECK_EQ(r.writes, 1);
+		CHECK_EQ(c.errorCount(), 2);
+	}
+
+	// 区画のおわり（次の区画との境界）
+	{
+		Core d;
+		ArDrProbe a, c;
+		d.attachArDr(BUSDEV_HUC6270A, &a);
+		d.attachArDr(BUSDEV_HUC6270B, &c);
+		d.out16(0x406, 1);
+		CHECK_EQ(a.calls, 1);
+		d.out16(0x500, 2);
+		CHECK_EQ(c.last, ArDrProbe::AR);
+		CHECK_EQ(a.calls, 1);
+		// Reserved と未接続は読み出し0、書き込みは捨てる
+		CHECK_EQ(d.in16(0x800), 0);
+		CHECK_EQ(d.in16(0x1000), 0);
+		CHECK_EQ(d.in16(0x400100), 0);
+		CHECK_EQ(d.in16(0x700000), 0);
+		CHECK_EQ(d.in16(0x100), 0);			// HuC6230 未接続
+		d.out16(0x800, 1);
+		d.out16(0xD00, 1);
+		CHECK_EQ(a.calls, 1);
+		CHECK_EQ(c.calls, 1);
+	}
+}
+
 static void testWait()
 {
 	puts("wait");
@@ -231,6 +561,32 @@ static void testWait()
 	b.read32(0x300000);
 	b.out16(0x400, 1);
 	CHECK_EQ(b.waitCycles(), 0);
+	// I/O は固定。デバイスへの1回のアクセスが4（16ビットのアクセスは、幅に関係なく1回）
+	ArDrProbe nt;
+	RegProbe sb, ext;
+	b.attachArDr(BUSDEV_HUC6261, &nt);
+	b.attachReg(BUSDEV_HUC6230, &sb);
+	b.attachReg(BUSDEV_EXT_IO, &ext);
+	b.in16(0x300);
+	CHECK_EQ(b.waitCycles(), 4);
+	b.in32(0x300);
+	CHECK_EQ(b.waitCycles(), 8);
+	b.in8(0x301);
+	CHECK_EQ(b.waitCycles(), 4);
+	b.out16(0x100, 1);
+	CHECK_EQ(b.waitCycles(), 4);				// 8ビット幅のデバイスも、16ビットで1回
+	b.in32(0x100);
+	CHECK_EQ(b.waitCycles(), 8);
+	b.in8(0x101);
+	CHECK_EQ(b.waitCycles(), 4);
+	b.out16(0x400000, 1);						// 拡張バスは2 
+	CHECK_EQ(b.waitCycles(), 2);
+	b.in32(0x400000);
+	CHECK_EQ(b.waitCycles(), 4);
+	b.read16(0x80000300);						// メモリ空間のI/Oイメージも同じ 
+	CHECK_EQ(b.waitCycles(), 4);
+	b.in16(0x800);								// Reserved は待たない 
+	CHECK_EQ(b.waitCycles(), 0);
 }
 
 static void testDecode()
@@ -242,11 +598,18 @@ static void testDecode()
 	struct { bool mem; u32 addr; BusErrorReason why; } t[] = {
 		{ false, 0x000, BUSERR_NOT_ATTACHED },			// K-PORT 
 		{ false, 0x6FF, BUSERR_NOT_ATTACHED },			// HuC6272 の終わり 
-		{ false, 0x700, BUSERR_NOT_ATTACHED },			// ソフトリセット 
+		{ false, 0x700, BUSERR_NOT_ATTACHED },			// 拡張バスリセット 
 		{ false, 0x800, BUSERR_RESERVED_IO },
 		{ false, 0xBFF, BUSERR_RESERVED_IO },
 		{ false, 0xC00, BUSERR_NOT_ATTACHED },			// システム制御 
-		{ false, 0xD00, BUSERR_RESERVED_IO },
+		{ false, 0xD00, BUSERR_NOT_ATTACHED },			// システム制御（REFMASK）
+		{ false, 0xDFE, BUSERR_NOT_ATTACHED },
+		{ false, 0x720, BUSERR_NOT_ATTACHED },			// SCU
+		{ false, 0x72E, BUSERR_NOT_ATTACHED },
+		{ false, 0x730, BUSERR_NOT_ATTACHED },			// PTC
+		{ false, 0x73E, BUSERR_NOT_ATTACHED },
+		{ false, 0x740, BUSERR_RESERVED_IO },
+		{ false, 0x7FE, BUSERR_RESERVED_IO },
 		{ false, 0xE00, BUSERR_NOT_ATTACHED },			// 割り込みコントローラ 
 		{ false, 0xF00, BUSERR_NOT_ATTACHED },			// タイマ 
 		{ false, 0x1000, BUSERR_RESERVED_IO },
@@ -254,7 +617,13 @@ static void testDecode()
 		{ false, 0x4000FF, BUSERR_NOT_ATTACHED },
 		{ false, 0x400100, BUSERR_RESERVED_IO },
 		{ false, 0x500000, BUSERR_NOT_ATTACHED },		// HuC6273 
-		{ false, 0x5FFFFF, BUSERR_NOT_ATTACHED },
+		{ false, 0x50FFFE, BUSERR_NOT_ATTACHED },
+		{ false, 0x510000, BUSERR_NOT_ATTACHED },		// テクスチャバッファ（パック）
+		{ false, 0x51FFFE, BUSERR_NOT_ATTACHED },
+		{ false, 0x520000, BUSERR_NOT_ATTACHED },		// テクスチャバッファ（アンパック）
+		{ false, 0x53FFFE, BUSERR_NOT_ATTACHED },
+		{ false, 0x540000, BUSERR_RESERVED_IO },
+		{ false, 0x5FFFFE, BUSERR_RESERVED_IO },
 		{ false, 0x600000, BUSERR_RESERVED_IO },
 		{ false, 0x40000000, BUSERR_RESERVED_IO },		// I/O空間の外 
 		{ true, 0x80000300, BUSERR_NOT_ATTACHED },		// I/Oイメージ 
@@ -286,14 +655,49 @@ static void testDecode()
 	CHECK_EQ(r.list[n + 1].reason, BUSERR_RESERVED_MEM);
 }
 
+static void testPio()
+{
+	puts("debugger pio");
+	Core b;
+	RegProbe pio;
+	CHECK(b.attachReg(BUSDEV_DBPIO, &pio));
+	pio.value = 0x5A;
+	CHECK_EQ(b.read8(0xF8000000), 0x5A);
+	CHECK_EQ(pio.lastNo, 0);
+	CHECK_EQ(b.read8(0xF8000002), 0x5A);
+	CHECK_EQ(pio.lastNo, 1);
+	b.write8(0xF8000004, 0x33);
+	CHECK_EQ(pio.lastNo, 2);
+	CHECK_EQ(pio.lastData, 0x33);
+	CHECK_EQ(b.waitCycles(), 12);				// 3回、4ずつ
+	b.write16(0xF8000002, 0x1234);				// 8ビット幅なので、1回で下位バイトだけ
+	CHECK_EQ(pio.lastNo, 1);
+	CHECK_EQ(pio.lastData, 0x34);
+	CHECK_EQ(pio.writes, 2);
+	CHECK_EQ(b.waitCycles(), 4);
+	b.write8(0xF8000007, 0x55);					// 奇数アドレスは届かない
+	CHECK_EQ(pio.writes, 2);
+	CHECK_EQ(b.errorCount(), 0);
+	CHECK_EQ(b.read16(0xF8000006), 0x5A);		// 資料にない3番も範囲内（CAUTION）
+	CHECK_EQ(pio.lastNo, 3);
+	// I/O空間には無い。窓の外は Reserved
+	b.in8(0x0);
+	CHECK_EQ(b.errorCount(), 1);
+	b.read8(0xF8000008);
+	CHECK_EQ(b.errorCount(), 2);
+	CHECK_EQ(pio.reads, 3);
+}
+
 int main()
 {
 	testRam();
 	testRom();
 	testWithCpu();
 	testErrors();
+	testIo();
 	testWait();
 	testDecode();
+	testPio();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);
 }

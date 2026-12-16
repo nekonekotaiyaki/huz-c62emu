@@ -46,10 +46,20 @@
 // 0000_0000〜3FFF_FFFF。デバイスの割り当ては bus_core.cpp の表 (sIoMap)
 #define	BUS_IO_SPACE_END		(0x40000000u)
 
+// デバイスのバス幅（ビット）
+#define	BUS_WIDTH_8				(8)
+#define	BUS_WIDTH_16			(16)
+
 // ---- アクセス時間 ----
 // ウェイトのクロック数（0ウェイトの DRAM アクセス＝2クロックを基準にした余分）。
 // DRAM は高速ページモードだけを使うものとして0（ページミスの 3 ウェイトはモデル化していない）
 #define	BUS_WAIT_DRAM			(0)
 #define	BUS_WAIT_ROM			(2)		// 4クロック。16ビット幅なので、32ビットは2回
+// I/O は固定。通常の書き込みは6サイクル（ライトバッファが空なら0ウェイトの2サイクルだが、バッファは
+// モデル化しない）。読み出しも同じにした（CAUTION）。拡張バスは4クロック
+#define	BUS_WAIT_IO				(4)
+#define	BUS_WAIT_EXT			(2)
+// DBPIO の待ちは資料にない（CAUTION）。I/O と同じにした
+#define	BUS_WAIT_PIO			(4)
 
 #endif	// __C62EMU_BUS_MAP_H__

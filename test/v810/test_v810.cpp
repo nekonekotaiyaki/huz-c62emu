@@ -70,10 +70,10 @@ struct Machine {
 	void run(int n) { for (int i = 0; i < n; i++) cpu.step(); }
 };
 
-static bool Z(v810::Context &c)  { return c.flag(V810_PSW_Z); }
-static bool S(v810::Context &c)  { return c.flag(V810_PSW_S); }
-static bool OV(v810::Context &c) { return c.flag(V810_PSW_OV); }
-static bool CY(v810::Context &c) { return c.flag(V810_PSW_CY); }
+static bool Z(v810::Context &c)  { return c.isFlag(V810_PSW_Z); }
+static bool S(v810::Context &c)  { return c.isFlag(V810_PSW_S); }
+static bool OV(v810::Context &c) { return c.isFlag(V810_PSW_OV); }
+static bool CY(v810::Context &c) { return c.isFlag(V810_PSW_CY); }
 
 static void testReset()
 {
@@ -310,7 +310,7 @@ static void testMulDiv()
 	CHECK_EQ(m4.c.getSreg(V810_SR_EIPC), 0x1002);
 	CHECK_EQ(m4.c.getSreg(V810_SR_ECR) & 0xFFFF, 0xFF80);
 	CHECK_EQ(m4.c.getReg(1), 5);
-	CHECK(m4.c.flag(V810_PSW_EP)); CHECK(m4.c.flag(V810_PSW_ID));
+	CHECK(m4.c.isFlag(V810_PSW_EP)); CHECK(m4.c.isFlag(V810_PSW_ID));
 }
 
 static void testTrapReti()
@@ -322,14 +322,14 @@ static void testTrapReti()
 	CHECK_EQ(m.c.getPc(), 0xFFFFFFA0);
 	CHECK_EQ(m.c.getSreg(V810_SR_EIPC), 0x1002);
 	CHECK_EQ(m.c.getSreg(V810_SR_ECR) & 0xFFFF, 0xFFA3);
-	CHECK(m.c.flag(V810_PSW_EP));
+	CHECK(m.c.isFlag(V810_PSW_EP));
 
 	Code r; f2(r, RETI, 0, 0);
 	m.load(r, 0x2000);
 	m.c.setPc(0x2000);
 	CHECK_EQ(m.cpu.step(), 10);
 	CHECK_EQ(m.c.getPc(), 0x1002);
-	CHECK(!m.c.flag(V810_PSW_EP));
+	CHECK(!m.c.isFlag(V810_PSW_EP));
 
 	Machine m2; Code c2;
 	f2(c2, TRAP, 0x15, 0);					// 0x1n → FFFFFFB0, code FFB5
@@ -343,7 +343,7 @@ static void testTrapReti()
 	m2.cpu.step();
 	CHECK_EQ(m2.c.getPc(), 0xFFFFFFD0);
 	CHECK_EQ(m2.c.getSreg(V810_SR_FEPC), 0x3002);
-	CHECK(m2.c.flag(V810_PSW_NP));
+	CHECK(m2.c.isFlag(V810_PSW_NP));
 
 	// LDSR / STSR
 	Machine m3; Code c3b;
@@ -441,7 +441,7 @@ static void testInterrupt()
 		CHECK_EQ(k->getPc(), 0xFFFFFE50);
 		CHECK_EQ(k->getSreg(V810_SR_EIPC), 0x1002);
 		CHECK_EQ(k->getSreg(V810_SR_ECR) & 0xFFFF, 0xFE50);
-		CHECK(k->flag(V810_PSW_EP)); CHECK(k->flag(V810_PSW_ID));
+		CHECK(k->isFlag(V810_PSW_EP)); CHECK(k->isFlag(V810_PSW_ID));
 		CHECK_EQ((k->getPsw() >> 16) & 0xF, 6);		// I = n+1
 
 		p->setInt(false, 0);
@@ -449,7 +449,7 @@ static void testInterrupt()
 		m.load(r, 0xFFFFFE50);			// ミラーされたRAMにハンドラを置く
 		m.cpu.step();
 		CHECK_EQ(k->getPc(), 0x1002);
-		CHECK(!k->flag(V810_PSW_EP));
+		CHECK(!k->isFlag(V810_PSW_EP));
 	}
 
 	// マスク： ID、EP、NP、レベル 
@@ -494,7 +494,7 @@ static void testInterrupt()
 		CHECK_EQ(k->getPc(), 0xFFFFFFD0);
 		CHECK_EQ(k->getSreg(V810_SR_FEPC), 0x1000);
 		CHECK_EQ(k->getSreg(V810_SR_ECR) >> 16, 0xFFD0);
-		CHECK(k->flag(V810_PSW_NP)); CHECK(k->flag(V810_PSW_ID));
+		CHECK(k->isFlag(V810_PSW_NP)); CHECK(k->isFlag(V810_PSW_ID));
 
 		// NMI処理中の2回目 
 		k->setPc(0x1000);
@@ -637,9 +637,9 @@ static void testBstrSearch()
 
 			bool ok = true;
 			if (len == 0) {
-				ok = m.c.flag(V810_PSW_Z) && m.c.getReg(28) == 0 && m.c.getReg(29) == skip0 && m.c.getReg(27) == ofs && m.c.getReg(30) == BASE + 64;
+				ok = m.c.isFlag(V810_PSW_Z) && m.c.getReg(28) == 0 && m.c.getReg(29) == skip0 && m.c.getReg(27) == ofs && m.c.getReg(30) == BASE + 64;
 			} else {
-				if (m.c.flag(V810_PSW_Z) == found) ok = false;
+				if (m.c.isFlag(V810_PSW_Z) == found) ok = false;
 				if (m.c.getReg(29) != skip0 + (found ? skipped : len)) ok = false;
 				if (m.c.getReg(28) != expR28) ok = false;
 				if (m.c.getReg(30) != (endPos >> 5) * 4 || m.c.getReg(27) != (endPos & 31)) ok = false;
@@ -718,7 +718,7 @@ static void runFpp(Machine &m, int sub, u32 r1, u32 r2)
 	m.c.setReg(1, r1); m.c.setReg(2, r2);
 	m.cpu.step();
 }
-static bool fl(Machine &m, u32 f) { return m.c.flag(f); }
+static bool fl(Machine &m, u32 f) { return m.c.isFlag(f); }
 
 static void testFppBasic()
 {
@@ -872,9 +872,9 @@ static void testAddressTrap()
 		CHECK_EQ(m.c.getReg(2), 0);										// 実行されていない 
 		CHECK_EQ(m.c.getSreg(V810_SR_EIPC), 0x1002);
 		CHECK_EQ(m.c.getSreg(V810_SR_ECR) & 0xFFFF, 0xFFC0);
-		CHECK(!m.c.flag(V810_PSW_AE));								// AE はクリア、EIPSW には残る 
+		CHECK(!m.c.isFlag(V810_PSW_AE));								// AE はクリア、EIPSW には残る 
 		CHECK(m.c.getSreg(V810_SR_EIPSW) & V810_PSW_AE);
-		CHECK(m.c.flag(V810_PSW_EP));
+		CHECK(m.c.isFlag(V810_PSW_EP));
 	}
 	{
 		Machine m; Code c; f2(c, MOVI, 1, 1); m.load(c);			// AE=0 ならトラップしない 
@@ -977,7 +977,7 @@ static void testICache()
 		Machine m; ldsr(m, V810_SR_CHCW, V810_CHCW_ICE);
 		m.cpu.reset();
 		CHECK_EQ(m.c.getSreg(V810_SR_CHCW), 0);
-		CHECK(!m.c.getIcache().isEnabled());
+		CHECK(!m.c.icache()->isEnabled());
 	}
 }
 
