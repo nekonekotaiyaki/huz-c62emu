@@ -1,0 +1,147 @@
+//--------------------------------------------------------------------------------------------------
+// File		: bus_core.h
+// Desc		: PC-FXGA ボードのシステムバス（CPUから見たメモリマップ）
+//
+// アクセスごとに、アドレスを DecodeMem、DecodeIo で「領域・デバイス・オフセット」に変換して、
+// 領域ごとに振り分ける。主メモリとROMは、ここで読み書きする。
+// デバイスとのつなぎは、この先のステップで行う（今は、デバイスのある領域も取り付けなしとして扱う）。
+// 範囲外のアクセスはバスエラーとして、IBusErrorHandler へ通知する（CPUを止めるのは受け取った側）。
+//
+// 【資料にない、または推測で決めた点（CAUTION の一覧）】
+//   - Reserved、取り付けなしの読み出しは0。書き込みは捨てる
+//   - デバイスはまだつながない。デバイスのある領域（I/O空間、I/Oイメージ、窓）は取り付けなし、
+//     Reserved の領域は Reserved としてバスエラーにする
+//   - 窓の向きが逆のアクセス（リードの窓へのライト、ライトの窓へのリード）は Reserved 扱い
+//   - 主メモリの取り付けサイズの外、末尾をまたぐアクセスは Reserved 扱い
+//   - 待ちサイクルは、ROM 2、DRAM 0 を基本とする。DRAM のページミス（3ウェイト）はモデル化していない
+//--------------------------------------------------------------------------------------------------
+#ifndef	__C62EMU_BUS_CORE_H__
+#define	__C62EMU_BUS_CORE_H__
+
+#include <vector>
+#include "common/types.h"
+#include "interface/ibus.h"
+#include "bus_map.h"
+#include "bus_error.h"
+
+namespace c62emu {
+namespace bus {
+
+// 領域の種類
+enum BusTargetKind {
+	BUSTGT_RESERVED = 0,	// メモリ空間の Reserved
+	BUSTGT_DRAM,			// 主メモリ（取り付けたサイズの内か外かは、ここでは見ない）
+	BUSTGT_ROM,				// ROM（設定してあるかどうかは、ここでは見ない）
+	BUSTGT_IO,				// デバイス（I/O空間、I/Oイメージ経由、DBPIO）
+	BUSTGT_IO_RESERVED,		// I/O空間の Reserved（I/Oイメージ経由も同じ）
+	BUSTGT_WIN_READ,		// ビットストリング用の窓（リード側、A000_0000〜）
+	BUSTGT_WIN_WRITE		// ビットストリング用の窓（ライト側、B000_0000〜）
+};
+
+// デバイス。I/O空間と、ビットストリング用の窓で使う
+enum BusDevice {
+	BUSDEV_NONE = 0,
+	BUSDEV_KPORT,			// Kポート
+	BUSDEV_HUC6230,
+	BUSDEV_HUC6271,
+	BUSDEV_HUC6261,
+	BUSDEV_HUC6270A,		// HuC6270 #A
+	BUSDEV_HUC6270B,		// HuC6270 #B
+	BUSDEV_HUC6272,
+	BUSDEV_SOFT_RESET,
+	BUSDEV_SYSTEM_CTRL,		// システム制御（内部）
+	BUSDEV_INTERRUPT,		// 割り込みコントローラ（内部）
+	BUSDEV_TIMER,			// タイマ（内部）
+	BUSDEV_EXT_IO,			// 拡張I/O
+	BUSDEV_HUC6273,
+	BUSDEV_DBPIO			// デバッガ・パラレルポート（メモリ空間だけ）
+};
+
+// アドレス変換の結果
+struct BUSTARGET {
+	BusTargetKind	kind;
+	BusDevice		device;		// IO、WIN_READ、WIN_WRITE のときだけ。ほかは BUSDEV_NONE
+	u32				offset;		// 領域（デバイス）の先頭からのバイト数。
+								// DRAM はアドレスそのもの、ROM は 1Mバイトのイメージの中の位置
+};
+
+// アクセスの種類（バスエラーの通知用）
+enum BusAccess {
+	BUSACC_READ = 0,		// メモリ空間の読み出し
+	BUSACC_WRITE,			// メモリ空間の書き込み
+	BUSACC_IN,				// IN命令
+	BUSACC_OUT				// OUT命令
+};
+
+class Core : public IBus {
+public:
+	Core(u32 ramSize = BUS_RAM_DEFAULT);
+	virtual ~Core();
+
+	// メモリモード（0=2MB、1=4MB、2=8MB、3=16MB）で主メモリを作り直す（内容は0になる）。
+	// 範囲外のモードは既定の2MBとして扱う。アプリ初期化時、reset前に呼ぶ想定
+	void setMemoryMode(u32 mode);
+
+	// ROMイメージを設定する（サイズは2のべき乗に切り上げて、足りない分は0xFFで埋める）
+	void setRom(const u8 *data, u32 size);
+
+	// バスエラー（範囲外アクセス）の通知先。nullptr なら通知しない（数えるだけ）
+	void setErrorHandler(IBusErrorHandler *handler);
+
+	// 検出したバスエラーの数
+	inline u32 errorCount() {
+		return (mErrorCount);
+	}
+
+	// 主メモリの直接アクセス（ローダ、デバッガ用）
+	inline u8 *ram() {
+		return (mRam.data());
+	}
+	inline u32 ramSize() {
+		return ((u32)mRam.size());
+	}
+
+	// IBus メモリ空間
+	virtual u8 read8(u32 addr) override;
+	virtual u16 read16(u32 addr) override;
+	virtual u32 read32(u32 addr) override;
+	virtual void write8(u32 addr, u8 data) override;
+	virtual void write16(u32 addr, u16 data) override;
+	virtual void write32(u32 addr, u32 data) override;
+
+	// IBus I/O空間
+	virtual u8 in8(u32 addr) override;
+	virtual u16 in16(u32 addr) override;
+	virtual u32 in32(u32 addr) override;
+	virtual void out8(u32 addr, u8 data) override;
+	virtual void out16(u32 addr, u16 data) override;
+	virtual void out32(u32 addr, u32 data) override;
+
+	// IBus 待ちサイクル
+	virtual u32 waitCycles() override;
+
+private:
+	u32 RamSizeFromMode(u32 mode);
+	void DecodeMem(u32 addr, BUSTARGET *out);
+	void DecodeIo(u32 addr, BUSTARGET *out);
+	bool IsRamRange(u32 offset, u32 width);
+	u32 ReadMem(u32 addr, u32 width);
+	void WriteMem(u32 addr, u32 data, u32 width);
+	u32 ReadIo(u32 addr, u32 width);
+	void WriteIo(u32 addr, u32 data, u32 width);
+	u32 ReadRom(u32 offset, u32 width);
+	void Unattached(const BUSTARGET *target, BusAccess access, u32 addr, u32 width, u32 data);
+	void Error(BusErrorReason reason, BusAccess access, u32 addr, u32 width, u32 data);
+
+	std::vector<u8>		mRam;
+	std::vector<u8>		mRom;
+	u32					mRomMask;
+	IBusErrorHandler	*mHandler;
+	u32					mErrorCount;
+	u32					mWait;
+};
+
+}	// bus
+}	// c62emu
+
+#endif	// __C62EMU_BUS_CORE_H__

@@ -25,6 +25,8 @@ public:
 	void out8(u32 a, u8 v) override { write8(a, v); }
 	void out16(u32 a, u16 v) override { write16(a, v); }
 	void out32(u32 a, u32 v) override { write32(a, v); }
+	u32 waitCycles() override { u32 w = pending; pending = 0; return w; }
+	u32 pending = 0;
 private:
 	u32 mMask;
 	std::vector<u8> mMem;
@@ -979,6 +981,19 @@ static void testICache()
 	}
 }
 
+static void testBusWait()
+{
+	puts("バスの待ち");
+	Machine m; Code c;
+	f2(c, MOVI, 1, 3);
+	f2(c, MOVI, 2, 4);
+	m.load(c);
+	m.bus.pending = 5;
+	CHECK_EQ(m.cpu.step(), 6);			// 1サイクル + バスの待ち5
+	CHECK_EQ(m.cpu.step(), 1);			// 待ちは1回で消える
+	CHECK_EQ(m.cpu.cycles(), 7);
+}
+
 int main()
 {
 	testReset();
@@ -1004,6 +1019,7 @@ int main()
 	testFppConvert();
 	testAddressTrap();
 	testICache();
+	testBusWait();
 	printf("\n%d checks, %d failed\n", gCount, gFail);
 	return gFail ? 1 : 0;
 }
