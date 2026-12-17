@@ -24,6 +24,9 @@
 namespace c62emu {
 namespace c6272 {
 
+// 割り込み出力になる、SR の割り込みステータス（D14-D10）。BUSY（D9）は含まない 
+#define	C6272_SR_STAT_IRQ_ALL		(0x1f << 10)
+
 #if C62EMU_KING_BG_TEST == 2
 //--------------------------------------------------------------------------------------------------
 // モード7風のテスト。CPUがラスター割り込みでやる、ラインごとの係数の書き込みの代わり。
@@ -83,6 +86,8 @@ Core::Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks)
 {
 	// 破棄しちゃダメ 
 	mRasterizer = r;
+	mIrq = nullptr;
+	mIrqOut = false;
 
 	mReg = new Register();
 	mBus = new Kbus(mReg, kr, ks);
@@ -99,6 +104,20 @@ Core::~Core()
 	delete mBg;
 	delete mReg;
 	delete mBus;
+}
+//--------------------------------------------------------------------------------------------------
+// setIrqLine
+// Desc		: 割り込み要求線をつなぐ。今の状態をすぐに伝える
+// Param	: 要求線（破棄しない）。nullptr で外す
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::setIrqLine(IIrqLine *irq)
+{
+	mIrq = irq;
+	mIrqOut = ((mReg->readStatusReg() & C6272_SR_STAT_IRQ_ALL) != 0);
+	if (mIrq) {
+		mIrq->setIrq(mIrqOut);
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // attachScsi
@@ -119,7 +138,21 @@ bool Core::attachScsi(IScsiTarget *target)
 u16 Core::readSR(u32 part)
 {
 	u32 sr = mReg->readStatusReg();
-	return ((part == 0) ? (u16)(sr & 0xffff) : (u16)(sr >> 16));
+	if (part != 0) {
+
+		// サブコード（D31-D24）を読むと、サブコード割り込みのステータスがクリアされる 
+		mReg->CLR_SR_STAT_IRQ_SBCODE();
+		UpdateIrq();
+		return ((u16)(sr >> 16));
+	}
+
+	// ラスター割り込みのステータスは、RINT を下ろしたあとの読み出しでクリアされる。
+	// RINT が立っているあいだは、ラスターごとにまた立つので、クリアしない 
+	if ((mReg->getReg(C6272_REG_KR_CR) & C6272_KR_CR_RINT) == 0) {
+		mReg->CLR_SR_STAT_IRQ_RASTER();
+	}
+	UpdateIrq();
+	return ((u16)(sr & 0xffff));
 }
 //--------------------------------------------------------------------------------------------------
 // writeAR
@@ -142,7 +175,9 @@ void Core::writeAR(u32 part, u16 data)
 //--------------------------------------------------------------------------------------------------
 u16 Core::readDR(u32 part)
 {
-	return ((part == 0) ? ReadRegL() : ReadRegH());
+	u16 data = (part == 0) ? ReadRegL() : ReadRegH();
+	UpdateIrq();
+	return (data);
 }
 //--------------------------------------------------------------------------------------------------
 // writeDR
@@ -159,6 +194,7 @@ void Core::writeDR(u32 part, u16 data)
 	else {
 		WriteRegH(data);
 	}
+	UpdateIrq();
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -182,6 +218,9 @@ void Core::reset()
 
 	// BG面処理部をリセット 
 	mBg->reset();
+
+	// ステータスがクリアされたので、割り込み出力も下げる 
+	UpdateIrq();
 
 	// ドットカウンタをクリア 
 	mDot = 0;
@@ -430,6 +469,7 @@ void Core::onDotClock(u32 cycles)
 			}
 		}
 	}
+	UpdateIrq();
 }
 //--------------------------------------------------------------------------------------------------
 // onHsync
@@ -449,6 +489,7 @@ void Core::onHsync()
 	// K-BUS調停（KS/KR）。表示期間のBGが済んだあと、帰線期間に1ラスター分を割り当てる。
 	// KSの転送間隔（2H/4H/8H/16H）はHSYNC単位なので、ここで1回刻む 
 	mBus->process();
+	UpdateIrq();
 }
 //--------------------------------------------------------------------------------------------------
 // onVsync
@@ -487,6 +528,24 @@ void Core::kickVideo()
 }
 //--------------------------------------------------------------------------------------------------
 // private
+//--------------------------------------------------------------------------------------------------
+// UpdateIrq
+// Desc		: 割り込み出力を決め直す。SR の割り込みステータスのどれかが立っていれば出す。
+//			: 変わったときだけ要求線に伝える。ステータスは K-BUS、SCSI、ラスターなどが変えるので、
+//			: Core の入口（レジスタアクセス、ドットクロック、HSYNC、リセット）の最後で呼ぶ
+// Param	: なし
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::UpdateIrq()
+{
+	bool active = ((mReg->readStatusReg() & C6272_SR_STAT_IRQ_ALL) != 0);
+	if (active != mIrqOut) {
+		mIrqOut = active;
+		if (mIrq) {
+			mIrq->setIrq(active);
+		}
+	}
+}
 //--------------------------------------------------------------------------------------------------
 // WriteRegL
 // Desc		: レジスタ書き込み（下位） 
@@ -567,6 +626,14 @@ u16 Core::ReadRegL()
 	// SCSI（読み出しと書き込みで意味が違うので、Scsi が持つ値を返す）
 	if (IsScsiReg(ar)) {
 		return (mBus->readScsiRegL(ar));
+	}
+
+	// 読むと割り込みステータスがクリアされるレジスタ 
+	if (ar == C6272_REG_SCSI_SUBDATA) {
+		mReg->CLR_SR_STAT_IRQ_SBCODE();
+	}
+	else if (ar == C6272_REG_KS_STAT) {
+		mReg->CLR_SR_STAT_IRQ_SOUND();
 	}
 
 	// ReadKRAM（L/H 関係なくKRAMにアクセスする）

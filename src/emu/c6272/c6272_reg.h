@@ -238,6 +238,15 @@ public:
 	inline void SET_SR_STAT_IRQ_SOUND() {
 		mStatusReg = (mStatusReg & ~C6272_SR_STAT_IRQ_SOUND) | C6272_SR_STAT_IRQ_SOUND;
 	}
+	inline void CLR_SR_STAT_IRQ_SBCODE() {
+		mStatusReg &= ~C6272_SR_STAT_IRQ_SBCODE;
+	}
+	inline void CLR_SR_STAT_IRQ_RASTER() {
+		mStatusReg &= ~C6272_SR_STAT_IRQ_RASTER;
+	}
+	inline void CLR_SR_STAT_IRQ_SOUND() {
+		mStatusReg &= ~C6272_SR_STAT_IRQ_SOUND;
+	}
 	inline void SET_SR_STAT_BUSY() {
 		mStatusReg = (mStatusReg & ~C6272_SR_STAT_BUSY) | C6272_SR_STAT_BUSY;
 	}

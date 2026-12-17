@@ -8,6 +8,7 @@
 #include "common/types.h"
 #include "interface/ivideodevice.h"
 #include "interface/iardrport.h"
+#include "interface/iirqline.h"
 #include "interface/ikbusreceiver.h"
 #include "interface/iscsitarget.h"
 #include "interface/ikingrasterizer.h"
@@ -23,6 +24,21 @@ public:
 	Core(IKingRasterizer *r, IKbusReceiver *kr, IKbusReceiver *ks);
 
 	virtual ~Core();
+
+	// 割り込み要求線（INT）。割り込みコントローラの INT72 に当たる。つなぐ先は知らない。nullptr で外す。
+	//
+	// 割り込み出力は、SR の割り込みステータス（D14-D10）のどれかが立っていること。レジスタは割り込みを知らない。
+	// ブロック別コントロールレジスタの許可ビットで許可された原因が発生したときだけ、対応するビットが立つ
+	// （資料: 許可された割り込み原因が発生すると、ステータスレジスタの対応するビットがセットされ、割り込みがアクティブになる）。
+	// ステータスのクリアの条件は、割り込みごとに違う（資料の「割り込みステータス」の記述）:
+	//   SCSIBK  : REG.07（SCSIリセットインタラプト）をリードするとクリア（Scsi が持つ）
+	//   SCDMA   : REG.0B（SCSI DMA有効）をリードするとクリア（Scsi が持つ）
+	//   SBCODE  : SR のサブコード（D31-D24）、または REG.08（サブコードデータ）をリードするとクリア
+	//   RASTER  : REG.40 の RINT（D1）をリセットして、そのあと SR をリードするとクリア
+	//   SOUND   : HuC6230 ステータス（REG.53）をリードするとクリア
+	// BUSY（D9）は割り込みを出さない。
+	// CAUTION: REG.53 を読んだとき、REG.53（KS_STAT）のビット自体が下りるかは資料にない。SOUND の割り込みステータスだけを下ろす
+	void setIrqLine(IIrqLine *irq);
 
 	// SCSI のコネクタ。ターゲット（CD-ROM ドライブなど）を挿す。ID が使用済みなら false 
 	bool attachScsi(IScsiTarget *target);
@@ -45,6 +61,7 @@ public:
 	virtual void kickVideo() override;
 
 private:
+	void UpdateIrq();
 	void WriteRegL(u16 data);
 	void WriteRegH(u16 data);
 	u16 ReadRegL();
@@ -56,6 +73,8 @@ private:
 	}
 
 	IKingRasterizer	*mRasterizer;
+	IIrqLine	*mIrq;
+	bool		mIrqOut;	// 今出している割り込み要求 
 	Register	*mReg;
 	Kbus		*mBus;
 	Bg			*mBg;
