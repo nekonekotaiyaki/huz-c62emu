@@ -39,6 +39,8 @@ Core::Core(IAurRasterizer *r)
 	// 破棄しちゃダメ 
 	mRasterizer = r;
 
+	mTexPacked = new TexPort(this, true);
+	mTexUnpacked = new TexPort(this, false);
 	mReg = new Register();
 	mCmdFifo = new CmdFifo(mReg);
 	mPixelFifo = new PixelFifo();
@@ -63,6 +65,8 @@ Core::Core(IAurRasterizer *r)
 //--------------------------------------------------------------------------------------------------
 Core::~Core()
 {
+	delete mTexPacked;
+	delete mTexUnpacked;
 	delete mSprite;
 	delete mCmdBus;
 	delete mMemCtrl;
@@ -275,8 +279,12 @@ void Core::kickVideo()
 //			: データ 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void Core::writeReg(u8 no, u16 data)
+void Core::writeReg(u32 no, u16 data)
 {
+	// 範囲外は無視 
+	if (no >= C6273_REG_RASTERIZER0 + 64) {
+		return;
+	}
 	// リードオンリー、ライトオンリーのレジスタ。
 	// CAUTION: TE code address（R/O）は、TEのマイクロコードの実行アドレス、Rasterizer registers
 	// （W/O、64本）は、ラスタライザの入力レジスタで、実機にはある。どちらも内部の動作を再現できないため、
@@ -409,8 +417,12 @@ bool Core::isIrqAsserted()
 // Param	: レジスタ番号 
 // Return	: データ 
 //--------------------------------------------------------------------------------------------------
-u16 Core::readReg(u8 no)
+u16 Core::readReg(u32 no)
 {
+	// 範囲外は0 
+	if (no >= C6273_REG_RASTERIZER0 + 64) {
+		return (0);
+	}
 	// RDBKが読まれたら、Read pixelの結果を、積んだ順に1つ進める。結果がなければ、前の値のまま。
 	// CAUTION: 1回読むごとに1つ進むのは、CPUを作るときに、実機の動きに合わせて見直す 
 	if (no == C6273_REG_RDBK) {

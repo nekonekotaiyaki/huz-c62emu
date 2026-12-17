@@ -9,6 +9,8 @@
 #include "interface/ivideodevice.h"
 #include "interface/iauroraselect.h"
 #include "interface/iclock.h"
+#include "interface/iregport.h"
+#include "interface/imemport.h"
 #include "interface/iaurrasterizer.h"
 #include "c6273_reg.h"
 #include "c6273_cmdfifo.h"
@@ -21,7 +23,7 @@
 namespace c62emu {
 namespace c6273 {
 
-class Core : public IVideoDevice, public IAuroraSelect, public IClock {
+class Core : public IVideoDevice, public IAuroraSelect, public IClock, public IRegPort {
 public:
 	Core(IAurRasterizer *r);
 	virtual ~Core();
@@ -44,9 +46,19 @@ public:
 		return ((mReg->getReg(C6273_REG_MSTAT) & C6273_MSTAT_SEL) != 0);
 	}
 
-	// CPUバスからのアクセス 
-	void writeReg(u8 no, u16 data);
-	u16 readReg(u8 no);
+	// IRegPort（CPUバス）。no は C6273_REG_*。CFIFO（0）への書き込みと CFST（1）の読み出し、SCTL（23）の書き込みと
+	// CFG（24）の読み出しは、バスが番号を変えて呼ぶ 
+	virtual void writeReg(u32 no, u16 data) override;
+	virtual u16 readReg(u32 no) override;
+
+	// Texture bufferのCPUダイレクトアクセスの口（バスにつなぐ）。パックモード（64Kバイト）、
+	// アンパックモード（128Kバイト）。バンクはCMTBKで決まる 
+	inline IMemPort *texPacked() {
+		return (mTexPacked);
+	}
+	inline IMemPort *texUnpacked() {
+		return (mTexUnpacked);
+	}
 
 	// 割り込みの出力。Interrupt status registerのビットのうち、Interrupt mask registerで許可されたものがあれば真 
 	bool isIrqAsserted();
@@ -57,6 +69,26 @@ public:
 	u16 readFromTBuff(bool packed, u32 offset);
 
 private:
+	// Texture bufferへのダイレクトアクセスをバスの口（IMemPort）に見せる 
+	class TexPort : public IMemPort {
+	public:
+		TexPort(Core *core, bool packed) {
+			mCore = core;
+			mPacked = packed;
+		}
+		virtual ~TexPort() { }
+		virtual u16 readMem(u32 offset) override {
+			return (mCore->readFromTBuff(mPacked, offset));
+		}
+		virtual void writeMem(u32 offset, u16 data) override {
+			mCore->writeToTBuff(mPacked, offset, data);
+		}
+
+	private:
+		Core	*mCore;
+		bool	mPacked;
+	};
+
 	void UpdateVblank();
 	void CompareRasterHit(bool interrupt);
 	void OnVblankStart();
@@ -64,10 +96,12 @@ private:
 	void OnFrameSync();
 	u32 BlankStart();
 
-	Register			*mReg;
-	CmdFifo				*mCmdFifo;
-	PixelFifo			*mPixelFifo;
-	CmdBus				*mCmdBus;
+	TexPort	*mTexPacked;
+	TexPort	*mTexUnpacked;
+	Register	*mReg;
+	CmdFifo		*mCmdFifo;
+	PixelFifo	*mPixelFifo;
+	CmdBus		*mCmdBus;
 	IAurRasterizer		*mRasterizer;
 	MemoryController	*mMemCtrl;
 	SpriteController	*mSprite;
