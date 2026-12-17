@@ -722,6 +722,101 @@ static void testPio()
 	CHECK_EQ(pio.reads, 3);
 }
 
+static void testWindow()
+{
+	puts("bit string window");
+	const struct { BusDevice dev; u32 rd; u32 wr; } w[] = {
+		{ BUSDEV_HUC6261, 0xA0000000, 0xB0000000 }, { BUSDEV_HUC6270A, 0xA4000000, 0xB4000000 },
+		{ BUSDEV_HUC6270B, 0xA8000000, 0xB8000000 }, { BUSDEV_HUC6272, 0xAC000000, 0xBC000000 }
+	};
+	for (int i = 0; i < 4; i++) {
+		Core c;
+		Recorder rec;
+		c.setErrorHandler(&rec);
+		ArDrProbe p[4];
+		for (int k = 0; k < 4; k++) CHECK(c.attachArDr(w[k].dev, &p[k]));
+		ArDrProbe *d = &p[i];
+		bool is6272 = (w[i].dev == BUSDEV_HUC6272);
+		d->value = 0x3000;
+
+		// 読み出しは DR。窓の中のアドレスは見ない
+		CHECK_EQ(c.read16(w[i].rd), 0x3000);
+		CHECK(d->last == ArDrProbe::DRR);
+		CHECK_EQ(d->lastPart, 0);
+		CHECK_EQ(c.read16(w[i].rd + 0x3FFFFFC), 0x3000);
+		CHECK_EQ(d->lastPart, 0);
+		CHECK_EQ(c.read16(w[i].rd + 0x1234), 0x3000);
+		CHECK_EQ(c.waitCycles(), 12);
+
+		// bit1=1 は、HuC6272 だけが DR の High
+		CHECK_EQ(c.read16(w[i].rd + 2), is6272 ? 0x3001 : 0x3000);
+		CHECK_EQ(d->lastPart, is6272 ? 1 : 0);
+		CHECK_EQ(c.waitCycles(), 4);
+
+		// 32ビットは16ビット2回（下位が先）。DR を2回。6272 は Low、High
+		d->calls = 0;
+		u32 v = c.read32(w[i].rd + 0x100);
+		CHECK_EQ(d->calls, 2);
+		CHECK_EQ(v, is6272 ? 0x30013000u : 0x30003000u);
+		CHECK_EQ(c.waitCycles(), 8);
+
+		// 書き込み
+		c.write16(w[i].wr, 0xBEEF);
+		CHECK(d->last == ArDrProbe::DRW);
+		CHECK_EQ(d->lastPart, 0);
+		CHECK_EQ(d->lastData, 0xBEEF);
+		c.write32(w[i].wr + 0x40, 0xAABBCCDD);
+		CHECK_EQ(d->lastPart, is6272 ? 1 : 0);
+		CHECK_EQ(d->lastData, 0xAABB);
+		CHECK_EQ(d->calls, 5);
+		CHECK_EQ(c.waitCycles(), 12);
+
+		// 8ビットは16ビット幅と同じレーン
+		d->value = 0x7788;
+		CHECK_EQ(c.read8(w[i].rd), 0x88);
+		CHECK_EQ(c.read8(w[i].rd + 1), 0x77);
+		c.write8(w[i].wr + 1, 0x5A);
+		CHECK_EQ(d->lastData, 0x5A00);
+		c.write8(w[i].wr, 0x5A);
+		CHECK_EQ(d->lastData, 0x005A);
+
+		// ほかのデバイスは触られていない。バスエラーもない
+		for (int k = 0; k < 4; k++) if (k != i) CHECK_EQ(p[k].calls, 0);
+		CHECK_EQ(rec.list.size(), 0);
+
+		// 向きが逆は Reserved。デバイスは呼ばれない
+		int n = d->calls;
+		CHECK_EQ(c.read16(w[i].wr), 0);
+		c.write16(w[i].rd, 1);
+		CHECK_EQ(d->calls, n);
+		CHECK_EQ(rec.list.size(), 2);
+		CHECK_EQ(rec.list[0].reason, BUSERR_RESERVED_MEM);
+		CHECK_EQ(rec.list[1].reason, BUSERR_RESERVED_MEM);
+		CHECK(rec.list[1].write);
+	}
+
+	// 取り付けのない窓は NOT_ATTACHED。つながっているデバイスだけが動く
+	{
+		Core c;
+		Recorder rec;
+		c.setErrorHandler(&rec);
+		ArDrProbe b;
+		CHECK(c.attachArDr(BUSDEV_HUC6270B, &b));
+		CHECK_EQ(c.read16(0xA4000000), 0);
+		c.write32(0xB0000000, 1);
+		CHECK_EQ(rec.list.size(), 2);
+		CHECK_EQ(rec.list[0].reason, BUSERR_NOT_ATTACHED);
+		CHECK_EQ(rec.list[1].reason, BUSERR_NOT_ATTACHED);
+		CHECK_EQ(c.read16(0xA8000000), 0);
+		CHECK_EQ(b.calls, 1);
+		CHECK_EQ(rec.list.size(), 2);
+		// 窓の外。AC00_0000 の次の B000_0000 は、ライト側の 6261
+		CHECK_EQ(c.read16(0xC0000000), 0);
+		CHECK_EQ(rec.list.size(), 3);
+		CHECK_EQ(rec.list[2].reason, BUSERR_RESERVED_MEM);
+	}
+}
+
 int main()
 {
 	testRam();
@@ -732,6 +827,7 @@ int main()
 	testWait();
 	testDecode();
 	testPio();
+	testWindow();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);
 }
