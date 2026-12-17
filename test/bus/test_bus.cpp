@@ -346,6 +346,40 @@ static void testIo()
 		CHECK_EQ(nt.reads, 0);
 	}
 
+	// HuC6273 のコマンドFIFO。32ビットの書き込みは、別の値で2回書いたのと同じ（下位が先）。
+	// 0x50_0000、0x50_0002 のどちらも CFIFO（番号0）への書き込み
+	{
+		struct Seq : public IRegPort {
+			Seq() : n(0) { }
+			u16 readReg(u32 no) override { rdNo[n < 4 ? n : 3] = no; n++; return (u16)(0x100 + n); }
+			void writeReg(u32 no, u16 data) override { wrNo[n < 4 ? n : 3] = no; val[n < 4 ? n : 3] = data; n++; }
+			int n;
+			u32 rdNo[4], wrNo[4];
+			u16 val[4];
+		} q;
+		Core c;
+		Recorder rec;
+		c.setErrorHandler(&rec);
+		CHECK(c.attachReg(BUSDEV_HUC6273, &q));
+		c.out32(0x500000, 0xBBBBAAAA);
+		CHECK_EQ(q.n, 2);
+		CHECK_EQ(q.wrNo[0], 0);
+		CHECK_EQ(q.wrNo[1], 0);
+		CHECK_EQ(q.val[0], 0xAAAA);
+		CHECK_EQ(q.val[1], 0xBBBB);
+		q.n = 0;
+		c.write32(0x80500002 - 2, 0x22221111);		// メモリ空間のイメージも同じ
+		CHECK_EQ(q.n, 2);
+		CHECK_EQ(q.val[0], 0x1111);
+		CHECK_EQ(q.val[1], 0x2222);
+		q.n = 0;
+		CHECK_EQ(c.in32(0x500000), 0x00020001 + 0x100 * 0x10001);	// CFST を2回読む（値は 0x101、0x102）
+		CHECK_EQ(q.n, 2);
+		CHECK_EQ(q.rdNo[0], 1);
+		CHECK_EQ(q.rdNo[1], 1);
+		CHECK_EQ(rec.list.size(), 0);
+	}
+
 	// 8ビット幅のデバイス（DBPIO）。1回のアクセスはD7-D0の1回だけ。奇数アドレスはデバイスに届かない
 	{
 		Core c;
