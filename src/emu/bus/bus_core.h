@@ -12,8 +12,13 @@
 // 【資料にない、または推測で決めた点（CAUTION の一覧）】
 //   - Reserved、取り付けなしの読み出しは0。書き込みは捨てる
 //   - 取り付けのないデバイスの領域は取り付けなしとしてバスエラー、Reserved の領域は Reserved
-//     としてバスエラーにする（窓は、まだデバイスにつながない）
-//   - 窓の向きが逆のアクセス（リードの窓へのライト、ライトの窓へのリード）は Reserved 扱い
+//     としてバスエラーにする
+//   - ビットストリング用の窓（A000_0000〜 がリード、B000_0000〜 がライト）は、デバイスの DR に当たる
+//     （FXGABOAD.WRI 2.9。AR は、ソフトがあらかじめ設定する）。窓の中のアドレスは見ない。
+//     HuC6272 だけは、アドレスの bit1 が1のとき DR の High。32ビットは16ビット2回（下位が先）。
+//     ウェイトは16ビットごとにI/Oと同じ。8ビットアクセスは、16ビット幅のデバイスと同じレーンの扱い
+//   - 窓の向きが逆のアクセス（リードの窓へのライト、ライトの窓へのリード）は Reserved 扱い。
+//     2.9 の例は、書き込みの送り先に A400_0000 と書くが、表に従う（誤植と判断）
 //   - 主メモリの取り付けサイズの外、末尾をまたぐアクセスは Reserved 扱い
 //   - 拡張バスリセット、システム制御、SCU、PTC、拡張I/Oは16ビット幅とした（拡張バス上のデバイスと同じと推論）（割り込みコントローラ、タイマ、
 //     K-PORT は VLIB.A が .h/.w で触るので確定。DBPIO は8ビット幅と資料にある）
@@ -168,6 +173,9 @@ private:
 	void WriteIo(u32 addr, u32 data, u32 width);
 	u32 ReadRom(u32 offset, u32 width);
 	bool FindReg(BusDevice device, u32 offset, bool isWrite, s32 *no);
+	u32 WinOffset(BusDevice device, u32 addr);
+	u32 WinRead(BusDevice device, u32 addr, u32 width);
+	void WinWrite(BusDevice device, u32 addr, u32 data, u32 width);
 	bool IsAttached(BusDevice device);
 	u32 IoRead(BusDevice device, u32 offset, u32 width, BusAccess access, u32 addr);
 	void IoWrite(BusDevice device, u32 offset, u32 data, u32 width, BusAccess access, u32 addr);

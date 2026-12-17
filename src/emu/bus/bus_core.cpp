@@ -567,6 +567,9 @@ u32 Core::ReadMem(u32 addr, u32 width)
 	if ((t.kind == BUSTGT_IO) && IsAttached(t.device)) {
 		return (IoRead(t.device, t.offset, width, BUSACC_READ, addr));
 	}
+	if ((t.kind == BUSTGT_WIN_READ) && IsAttached(t.device)) {
+		return (WinRead(t.device, addr, width));
+	}
 
 	// 取り付けのないデバイスの領域、窓、Reserved、ROM未設定
 	Unattached(&t, BUSACC_READ, addr, width, 0);
@@ -602,6 +605,10 @@ void Core::WriteMem(u32 addr, u32 data, u32 width)
 	}
 	if ((t.kind == BUSTGT_IO) && IsAttached(t.device)) {
 		IoWrite(t.device, t.offset, data, width, BUSACC_WRITE, addr);
+		return;
+	}
+	if ((t.kind == BUSTGT_WIN_WRITE) && IsAttached(t.device)) {
+		WinWrite(t.device, addr, data, width);
 		return;
 	}
 	Unattached(&t, BUSACC_WRITE, addr, width, data);
@@ -702,6 +709,64 @@ bool Core::FindReg(BusDevice device, u32 offset, bool isWrite, s32 *no)
 		}
 	}
 	return (false);
+}
+//--------------------------------------------------------------------------------------------------
+// WinOffset
+// Desc		: ビットストリング用の窓へのアクセスを、デバイスの区画の中のアドレスに直す。
+//			: 窓は DR（区画の +4）に当たる。窓の中のアドレスは見ない。
+//			: ただし HuC6272 だけは、アドレスの bit1 が1のとき DR の High（+6）に当たる。
+//			: 下位バイトか上位バイトかは、アドレスの bit0
+// Param	: デバイス
+//			: CPUが出したアドレス
+// Return	: デバイスの区画の中のアドレス
+//--------------------------------------------------------------------------------------------------
+u32 Core::WinOffset(BusDevice device, u32 addr)
+{
+	u32 off = 4 + (addr & 1);
+	if (device == BUSDEV_HUC6272) {
+		off += (addr & 2);
+	}
+	return (off);
+}
+//--------------------------------------------------------------------------------------------------
+// WinRead
+// Desc		: ビットストリング用の窓の読み出し（A000_0000〜）。DR を読む。32ビットは16ビット2回（下位が先）。
+//			: ウェイトは16ビットごとに I/O と同じ
+// Param	: デバイス（取り付けてあるもの）
+//			: CPUが出したアドレス
+//			: アクセス幅（バイト数）
+// Return	: 読み出した値
+//--------------------------------------------------------------------------------------------------
+u32 Core::WinRead(BusDevice device, u32 addr, u32 width)
+{
+	bool reserved = false;
+
+	if (width == 4) {
+		u32 lo = IoReadHalf(device, WinOffset(device, addr), 2, &reserved);
+		u32 hi = IoReadHalf(device, WinOffset(device, addr + 2), 2, &reserved);
+		return (lo | (hi << 16));
+	}
+	return (IoReadHalf(device, WinOffset(device, addr), width, &reserved));
+}
+//--------------------------------------------------------------------------------------------------
+// WinWrite
+// Desc		: ビットストリング用の窓への書き込み（B000_0000〜）。DR に書く。分け方は WinRead と同じ
+// Param	: デバイス（取り付けてあるもの）
+//			: CPUが出したアドレス
+//			: 書き込む値
+//			: アクセス幅（バイト数）
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::WinWrite(BusDevice device, u32 addr, u32 data, u32 width)
+{
+	bool reserved = false;
+
+	if (width == 4) {
+		IoWriteHalf(device, WinOffset(device, addr), data & 0xFFFF, 2, &reserved);
+		IoWriteHalf(device, WinOffset(device, addr + 2), data >> 16, 2, &reserved);
+		return;
+	}
+	IoWriteHalf(device, WinOffset(device, addr), data, width, &reserved);
 }
 //--------------------------------------------------------------------------------------------------
 // IsAttached
