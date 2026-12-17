@@ -36,6 +36,7 @@
 #define	C6270_SR_MASK_DV		(1 << 4)	// DMA転送終了検出（VRAM-VRAM間） 
 #define	C6270_SR_MASK_VD		(1 << 5)	// 垂直帰線期間検出 
 #define	C6270_SR_MASK_BSY		(1 << 6)	// CPUからみてVRAMアクセス中かどうか 
+#define	C6270_SR_MASK_FLAGS		(0x3f)		// 割り込み要因のフラグ（SRを読むとクリアされる。BSYは含まない）
 
 // コントロールレジスタ 
 #define	C6270_CR_MASK_IE		(0x000f)	// 割り込み許可 
@@ -137,6 +138,19 @@ public:
 	}
 	inline void RESET_SR_BSY() {
 		mStatusReg = (mStatusReg & ~C6270_SR_MASK_BSY);
+	}
+	// SRを読んだとき、割り込み要因のフラグをクリアする（BSYは状態そのものなので残す）
+	inline void CLR_SR_FLAGS() {
+		mStatusReg &= ~C6270_SR_MASK_FLAGS;
+	}
+
+	// 割り込み出力。フラグは許可に関係なく立ち、許可ビットは出力だけに効く。
+	// フラグ（SR）と許可の対応: CR=CC(CRのbit0)、OR=OC(bit1)、RR=RC(bit2)、VD=VC(bit3)、DS=DSC(DCRのbit0)、DV=DVC(bit1)
+	inline bool isIrqActive() {
+		u16 ie = mReg[C6270_REG_CR] & C6270_CR_MASK_IE;
+		u16 dcr = mReg[C6270_REG_DCR];
+		u16 enable = (u16)((ie & 0x07) | (((ie >> 3) & 1) << 5) | ((dcr & 0x03) << 3));
+		return (((mStatusReg & enable) & C6270_SR_MASK_FLAGS) != 0);
 	}
 
 private:

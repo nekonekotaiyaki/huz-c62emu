@@ -76,6 +76,8 @@ Core::Core(ISupRasterizer *r)
 {
 	// 破棄しちゃダメ 
 	mRasterizer = r;
+	mIrq = nullptr;
+	mIrqOut = false;
 
 	mReg = new Register();
 	mRam = new Ram();
@@ -109,6 +111,7 @@ void Core::reset()
 	mReg->setReg(C6270_REG_CR, 0);
 	mReg->writeAddressReg(0);
 	mReg->clearSR();
+	UpdateIrq();
 
 	mDot = 0;
 	mRaster = 0;
@@ -394,7 +397,15 @@ void Core::kickVideo()
 //--------------------------------------------------------------------------------------------------
 u16 Core::readSR(u32 part)
 {
-	return ((part == 0) ? mReg->readStatusReg() : 0);
+	if (part != 0) {
+		return (0);
+	}
+
+	// 読むと、割り込み要因のフラグがクリアされる。割り込み出力も下がる 
+	u16 sr = mReg->readStatusReg();
+	mReg->CLR_SR_FLAGS();
+	UpdateIrq();
+	return (sr);
 }
 //--------------------------------------------------------------------------------------------------
 // writeAR
@@ -434,7 +445,37 @@ void Core::writeDR(u32 part, u16 data)
 }
 
 //--------------------------------------------------------------------------------------------------
+// setIrqLine
+// Desc		: 割り込み要求線をつなぐ。今の状態をすぐに伝える
+// Param	: 要求線（破棄しない）。nullptr で外す
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::setIrqLine(IIrqLine *irq)
+{
+	mIrq = irq;
+	mIrqOut = mReg->isIrqActive();
+	if (mIrq) {
+		mIrq->setIrq(mIrqOut);
+	}
+}
+//--------------------------------------------------------------------------------------------------
 // private
+//--------------------------------------------------------------------------------------------------
+// UpdateIrq
+// Desc		: 割り込み出力を決め直す。フラグと許可から決まる。変わったときだけ要求線に伝える
+// Param	: なし
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::UpdateIrq()
+{
+	bool active = mReg->isIrqActive();
+	if (active != mIrqOut) {
+		mIrqOut = active;
+		if (mIrq) {
+			mIrq->setIrq(active);
+		}
+	}
+}
 //--------------------------------------------------------------------------------------------------
 // WriteReg
 // Desc		: アドレスレジスタのレジスタに書き込む 
@@ -472,6 +513,9 @@ void Core::WriteReg(u16 data)
 		mBus->setDmaSATBPending(true);
 		break;
 	}
+
+	// CR、DCR の許可ビットの変更や、DMAのフラグを、割り込み出力に反映する 
+	UpdateIrq();
 }
 //--------------------------------------------------------------------------------------------------
 // ReadReg
@@ -636,6 +680,9 @@ void Core::OnRaster(u32 lineDots, u32 cycles)
 	u32 accessBudget = CalcCPUToVRAMAccessBudget(isActiveRaster);
 	mBus->setRAMAccessBudget(accessBudget);
 	SyncVRAMBusy();
+
+	// このラスターで立ったフラグを、割り込み出力に反映する 
+	UpdateIrq();
 }
 //--------------------------------------------------------------------------------------------------
 // OnVblank
@@ -658,9 +705,7 @@ void Core::OnVblank()
 		u16 srcAddr = mReg->getReg(C6270_REG_DDSSR);
 		mBus->dmaSATB(srcAddr);
 		mBus->setDmaSATBPending((DCR & C6270_DCR_MASK_DSR) != 0);
-		if (DCR & C6270_DCR_MASK_DSC) {
-			mReg->SET_SR_DS();
-		}
+		mReg->SET_SR_DS();	// フラグは常に立つ。DSCは割り込み出力だけに効く 
 	}
 
 	// VRAM-VRAM間転送 
@@ -696,10 +741,8 @@ void Core::DmaCopy()
 	// 転送 
 	mBus->dmaCopy(destAddr, srcAddr, (s32)len+1, DID, SID);
 
-	// 割り込み  
-	if (DCR & C6270_DCR_MASK_DVC) {
-		mReg->SET_SR_DV();
-	}
+	// フラグは常に立つ。DVCは割り込み出力だけに効く 
+	mReg->SET_SR_DV();
 }
 //--------------------------------------------------------------------------------------------------
 // GenerateSpriteLine
