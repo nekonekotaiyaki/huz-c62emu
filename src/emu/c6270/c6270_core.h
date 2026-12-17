@@ -8,6 +8,7 @@
 #include "common/types.h"
 #include "interface/ivideodevice.h"
 #include "interface/iardrport.h"
+#include "interface/iirqline.h"
 #include "interface/isuprasterizer.h"
 #include "c6270_reg.h"
 #include "c6270_bus.h"
@@ -37,7 +38,11 @@ public:
 	virtual u16 readDR(u32 part) override;
 	virtual void writeDR(u32 part, u16 data) override;
 
+	// 割り込み要求線（INT）。つなぐ先（割り込みコントローラ）は知らない。nullptr で外す 
+	void setIrqLine(IIrqLine *irq);
+
 private:
+	void UpdateIrq();
 	void WriteReg(u16 data);
 	u16 ReadReg();
 	void ReadVRAM();
@@ -57,6 +62,8 @@ private:
 	s32 CalcCPUToVRAMAccessBudget(bool isDisplayLine);
 
 	ISupRasterizer	*mRasterizer;
+	IIrqLine	*mIrq;
+	bool		mIrqOut;	// 今出している割り込み要求 
 	Register	*mReg;
 	Bus			*mBus;
 	Ram			*mRam;

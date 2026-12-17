@@ -32,5 +32,15 @@ target_link_libraries(test_itc PRIVATE
 
 add_test(NAME test_itc COMMAND test_itc)
 
+add_executable(test_c6270
+	c6270/test_c6270.cpp
+)
+
+target_link_libraries(test_c6270 PRIVATE
+	c62emu_c6270
+)
+
+add_test(NAME test_c6270 COMMAND test_c6270)
+
 # tools/test.sh はこのターゲットだけをビルドする（テストを足したら DEPENDS に追加）
-add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc)
+add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc test_c6270)
