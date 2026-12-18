@@ -9,6 +9,7 @@ add_subdirectory(c6273)
 add_subdirectory(c6230)
 add_subdirectory(itc)
 add_subdirectory(tmc)
+add_subdirectory(kport)
 add_subdirectory(v810)
 add_subdirectory(bus)
 
@@ -35,6 +36,7 @@ target_link_libraries(c62emu_emu PRIVATE
 	c62emu_c6230
 	c62emu_itc
 	c62emu_tmc
+	c62emu_kport
 	c62emu_v810
 	c62emu_bus
 	c62emu_device)
