@@ -266,7 +266,7 @@ static void testIo()
 		{ BUSDEV_SYSTEM_CTRL, 0xC80, 2, 2, false }, { BUSDEV_SYSTEM_CTRL, 0xCC0, 3, 3, false },
 		{ BUSDEV_INTERRUPT, 0xE00, 0, 0, false }, { BUSDEV_INTERRUPT, 0xE40, 1, 1, false },
 		{ BUSDEV_INTERRUPT, 0xE80, 2, 2, false }, { BUSDEV_INTERRUPT, 0xEC0, 3, 3, false },
-		{ BUSDEV_TIMER, 0xF00, 0, 0, false }, { BUSDEV_TIMER, 0xF80, 1, 1, false }, { BUSDEV_TIMER, 0xFC0, 2, 2, false },
+		{ BUSDEV_TIMER, 0xF00, 0, 0, false }, { BUSDEV_TIMER, 0xF80, 1, 1, false }, { BUSDEV_TIMER, 0xFC0, 2, -1, false },
 		{ BUSDEV_EXT_IO, 0x400004, 2, 2, false }, { BUSDEV_EXT_IO, 0x4000FE, 0x7F, 0x7F, false },
 		{ BUSDEV_HUC6273, 0x500000, 1, 0, false }, { BUSDEV_HUC6273, 0x500002, 1, 0, false },
 		{ BUSDEV_HUC6273, 0x500004, 2, 2, false }, { BUSDEV_HUC6273, 0x50000E, -1, 7, false },

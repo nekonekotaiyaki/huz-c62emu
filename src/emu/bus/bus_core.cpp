@@ -112,7 +112,7 @@ static const REGENTRY sRegsInterrupt[] = {
 
 // タイマ（F00〜）。TCR、TMR、DWC（読み出しだけ）
 static const REGENTRY sRegsTimer[] = {
-	{ 0x00, 0, 0 }, { 0x80, 1, 1 }, { 0xC0, 2, 2 }
+	{ 0x00, 0, 0 }, { 0x80, 1, 1 }, { 0xC0, 2, REG_NONE }
 };
 
 // HuC6273 のレジスタ（FXGABOAD.WRI 2.4）。番号は c6273_reg.h の C6273_REG_*。
