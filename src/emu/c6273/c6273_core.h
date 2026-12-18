@@ -11,6 +11,7 @@
 #include "interface/iclock.h"
 #include "interface/iregport.h"
 #include "interface/imemport.h"
+#include "interface/iirqline.h"
 #include "interface/iaurrasterizer.h"
 #include "c6273_reg.h"
 #include "c6273_cmdfifo.h"
@@ -60,7 +61,9 @@ public:
 		return (mTexUnpacked);
 	}
 
-	// 割り込みの出力。Interrupt status registerのビットのうち、Interrupt mask registerで許可されたものがあれば真 
+	// 割り込み要求線（INT）。割り込みコントローラの INT73 に当たる。つなぐ先は知らない。nullptr で外す。
+	// 割り込みの出力は、Interrupt status registerのビットのうち、Interrupt mask registerで許可されたものがあれば真 
+	void setIrqLine(IIrqLine *irq);
 	bool isIrqAsserted();
 	bool isMemoryBusy();
 
@@ -89,6 +92,7 @@ private:
 		bool	mPacked;
 	};
 
+	void UpdateIrq();
 	void UpdateVblank();
 	void CompareRasterHit(bool interrupt);
 	void OnVblankStart();
@@ -98,6 +102,8 @@ private:
 
 	TexPort	*mTexPacked;
 	TexPort	*mTexUnpacked;
+	IIrqLine	*mIrq;
+	bool		mIrqOut;	// 今出している割り込み要求 
 	Register	*mReg;
 	CmdFifo		*mCmdFifo;
 	PixelFifo	*mPixelFifo;

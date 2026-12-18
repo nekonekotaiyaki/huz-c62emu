@@ -38,7 +38,7 @@ Core::Core(IAurRasterizer *r)
 {
 	// 破棄しちゃダメ 
 	mRasterizer = r;
-
+	
 	mTexPacked = new TexPort(this, true);
 	mTexUnpacked = new TexPort(this, false);
 	mReg = new Register();
@@ -56,6 +56,10 @@ Core::Core(IAurRasterizer *r)
 	mRaster = 0;
 	mRasterHit = false;
 	mVblRemain = 0;
+
+	// 割り込み 	
+	mIrq = nullptr;
+	mIrqOut = false;
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core
@@ -140,6 +144,9 @@ void Core::reset()
 #if C62EMU_DEBUG
 	TestInit();
 #endif
+
+	// ステータスとマスクが決まったので、割り込み出力に反映する 
+	UpdateIrq();
 }
 //--------------------------------------------------------------------------------------------------
 // onClock
@@ -156,6 +163,7 @@ void Core::onClock(u32 cycles)
 	mSprite->process();
 	mCmdBus->onReceiveClock(cycles);
 	mCmdBus->process();
+	UpdateIrq();
 }
 //--------------------------------------------------------------------------------------------------
 // onDotClock
@@ -174,6 +182,7 @@ void Core::onDotClock(u32 cycles)
 		mReg->SET_IRQ(C6273_INT_HBL);
 		OnHblank();
 	}
+	UpdateIrq();
 }
 //--------------------------------------------------------------------------------------------------
 // onHsync
@@ -210,6 +219,7 @@ void Core::onHsync()
 
 	// 次のラスターで読むfrontなどをラッチする 
 	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE);
+	UpdateIrq();
 
 #if C62EMU_DEBUG
 	if (mRaster == (s32)C62EMU_VIDEO_TOP_LINE + 120) {
@@ -253,6 +263,7 @@ void Core::onVsync()
 	if (mRasterizer->hasReadBack()) {
 		mReg->SET_IRQ(C6273_INT_RBDONE);
 	}
+	UpdateIrq();
 
 #if C62EMU_DEBUG
 	//TestDrawDirect();
@@ -399,6 +410,23 @@ void Core::writeReg(u32 no, u16 data)
 		}
 		break;
 	}
+
+	// ステータスのクリア、マスクの変更、RHITによる割り込みを、割り込み出力に反映する 
+	UpdateIrq();
+}
+//--------------------------------------------------------------------------------------------------
+// setIrqLine
+// Desc		: 割り込み要求線をつなぐ。今の状態をすぐに伝える
+// Param	: 要求線（破棄しない）。nullptr で外す
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::setIrqLine(IIrqLine *irq)
+{
+	mIrq = irq;
+	mIrqOut = isIrqAsserted();
+	if (mIrq) {
+		mIrq->setIrq(mIrqOut);
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // isIrqAsserted
@@ -437,6 +465,7 @@ u16 Core::readReg(u32 no)
 			if (mRasterizer->hasReadBack()) {
 				mReg->SET_IRQ(C6273_INT_RBDONE);
 			}
+			UpdateIrq();
 		}
 	}
 	// Busy。読んだ時点の内部状態から作る。レジスタには保持しない 
@@ -562,6 +591,24 @@ u16 Core::readFromTBuff(bool packed, u32 offset)
 }
 //--------------------------------------------------------------------------------------------------
 // private
+//--------------------------------------------------------------------------------------------------
+// UpdateIrq
+// Desc		: 割り込み出力を決め直す。Interrupt status と Interrupt mask から決まる。
+//			: 変わったときだけ要求線に伝える。ステータスは、コマンドバス、スプライト、タイミングなどが
+//			: 立てるので、Core の入口（クロック、同期、レジスタアクセス、リセット）の最後で呼ぶ
+// Param	: なし
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::UpdateIrq()
+{
+	bool active = isIrqAsserted();
+	if (active != mIrqOut) {
+		mIrqOut = active;
+		if (mIrq) {
+			mIrq->setIrq(active);
+		}
+	}
+}
 //--------------------------------------------------------------------------------------------------
 // CompareRasterHit
 // Desc		: Raster hit register（RHC）と、ラスターカウンタを比べる。

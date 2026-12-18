@@ -52,5 +52,17 @@ target_link_libraries(test_c6272 PRIVATE
 
 add_test(NAME test_c6272 COMMAND test_c6272)
 
+add_executable(test_c6273
+	c6273/test_c6273.cpp
+)
+
+# c6273 のメモリコントローラが Logger を使う 
+target_link_libraries(test_c6273 PRIVATE
+	c62emu_c6273
+	c62emu_common
+)
+
+add_test(NAME test_c6273 COMMAND test_c6273)
+
 # tools/test.sh はこのターゲットだけをビルドする（テストを足したら DEPENDS に追加）
-add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc test_c6270 test_c6272)
+add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc test_c6270 test_c6272 test_c6273)
