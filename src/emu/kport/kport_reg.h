@@ -52,4 +52,13 @@ struct KPORTDEV {
 	u32	id;
 };
 
+// 口1つぶんの設定。呼び出し側（アプリ層）が、設定から作って Machine に渡す。Machine は、設定ファイルの形を知らない。
+// dev が PAD、MOUSE なら id が定義の番号。MULTITAP なら tap の先頭から taps 個が、コネクタ 0 番から順の装置
+struct KPORTSETTING {
+	KportDevice	dev;
+	u32	id;
+	KPORTDEV	tap[KPORT_TAP_MAX];
+	u32	taps;
+};
+
 #endif	// __C62EMU_KPORT_REG_H__

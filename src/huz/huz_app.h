@@ -20,6 +20,7 @@
 #include "devices/d3d12/aur_rasterizer.h"
 #include "devices/sdl2/sb_mixer.h"
 #include "emu/machine.h"
+#include "emu/kport/kport_reg.h"
 
 namespace c62emu {
 
@@ -31,8 +32,11 @@ public:
 	s32 init();
 	void shutdown(s32 mode);
 	void run();
-	
+
 private:
+	s32 InitInput();
+	void LoadKportSetting();
+
 	Machine	*mMachine;
 	SDLWindow	*mWindow;
 	SDLInput	*mInput;
@@ -47,6 +51,7 @@ private:
 	KingRasterizer	*mKingRasterizer;
 	RainRasterizer	*mRainRasterizer;
 	SbMixer			*mAudioMixer;
+	KPORTSETTING	mKport[KPORT_PORT_COUNT];
 	bool	mInitialized;
 };
 

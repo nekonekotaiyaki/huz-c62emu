@@ -6,13 +6,102 @@
 #include "common/profile.h"
 #include "common/config.h"
 #include "common/logger.h"
+#include <stdio.h>
+#include <string.h>
+#include <string>
 
 #define	APP_NAME	"huz"
 #define	APP_VERSION	"0.0.1"
 #define	APP_TITLE	APP_NAME " v" APP_VERSION
 
 
+// 入力定義の名前。padXY、mouseXY は、X が口（0、1）、Y が口ごとの番号（0〜5）。
+// 定義の番号（padId、mouseId）は、X * 6 + Y（pad00〜pad05 が 0〜5、pad10〜pad15 が 6〜11）
+#define	HUZ_DEF_PER_PORT	(6)
+// マルチタップの定義の数（tap0〜tap3）
+#define	HUZ_TAP_MAX			(4)
+
 namespace c62emu {
+
+// パッドの定義のボタンのキー名と、ボタンID 
+struct HUZBUTTON {
+	const char	*key;
+	s32	id;
+};
+static const HUZBUTTON sButtonTable[] = {
+	{ "b1",		C62EMU_KP_B1 },
+	{ "b2",		C62EMU_KP_B2 },
+	{ "b3",		C62EMU_KP_B3 },
+	{ "b4",		C62EMU_KP_B4 },
+	{ "b5",		C62EMU_KP_B5 },
+	{ "b6",		C62EMU_KP_B6 },
+	{ "sel",	C62EMU_KP_SEL },
+	{ "run",	C62EMU_KP_RUN },
+	{ "u",		C62EMU_KP_U },
+	{ "r",		C62EMU_KP_R },
+	{ "d",		C62EMU_KP_D },
+	{ "l",		C62EMU_KP_L },
+	{ "mode1",	C62EMU_KP_MODE1 },
+	{ "mode2",	C62EMU_KP_MODE2 },
+};
+
+
+//--------------------------------------------------------------------------------------------------
+// MakeDefName
+// Desc		: 定義の番号から、定義の名前を作る（pad00、mouse15 など） 
+// Param	: 出力先（16バイト以上） 
+//			: 接頭辞（"pad"、"mouse"） 
+//			: 定義の番号（0〜11） 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+static void MakeDefName(char *out, const char *prefix, s32 id)
+{
+	snprintf(out, 16, "%s%d%d", prefix, id / HUZ_DEF_PER_PORT, id % HUZ_DEF_PER_PORT);
+}
+//--------------------------------------------------------------------------------------------------
+// FindDefId
+// Desc		: 定義の名前から、定義の番号を探す。名前を作って比べる（文字列を解析しない） 
+// Param	: 接頭辞（"pad"、"mouse"） 
+//			: 名前 
+// Return	: 定義の番号（0〜11） 
+//			: -1=見つからない 
+//--------------------------------------------------------------------------------------------------
+static s32 FindDefId(const char *prefix, const std::string &name)
+{
+	char buf[16];
+	for (s32 i = 0; i < C62EMU_KP_PAD_MAX; i++) {
+		MakeDefName(buf, prefix, i);
+		if (name == buf) {
+			return (i);
+		}
+	}
+	return (-1);
+}
+//--------------------------------------------------------------------------------------------------
+// ResolveDevice
+// Desc		: 名前から、つなぐ装置を決める。padXY はパッド、mouseXY はマウス。それ以外は、なし 
+// Param	: 名前 
+// Return	: 装置 
+//--------------------------------------------------------------------------------------------------
+static KPORTDEV ResolveDevice(const std::string &name)
+{
+	KPORTDEV dev;
+	dev.dev = KPORT_DEV_NONE;
+	dev.id = 0;
+
+	s32 id = FindDefId("pad", name);
+	if (id >= 0) {
+		dev.dev = KPORT_DEV_PAD;
+		dev.id = (u32)id;
+		return (dev);
+	}
+	id = FindDefId("mouse", name);
+	if (id >= 0) {
+		dev.dev = KPORT_DEV_MOUSE;
+		dev.id = (u32)id;
+	}
+	return (dev);
+}
 
 //--------------------------------------------------------------------------------------------------
 // huzApp
@@ -38,6 +127,7 @@ huzApp::huzApp()
 	mRainRasterizer = nullptr;
 	mAudioMixer = nullptr;
 	mInitialized = false;
+	memset(mKport, 0, sizeof(mKport));
 }
 //--------------------------------------------------------------------------------------------------
 // ~huzApp
@@ -94,6 +184,13 @@ s32 huzApp::init()
 
 	// タイマー 
 	mTimer = new SDLTimer();
+
+	// 入力 
+	result = InitInput();
+	if (result < 0) {
+		return (-1);
+	}
+	LoadKportSetting();
 
 	// プラットフォーム生成 
 	mPlatform = new SDLPlatform();
@@ -300,7 +397,120 @@ void huzApp::run()
 	}
 
 }
-	
+//--------------------------------------------------------------------------------------------------
+// private
+//--------------------------------------------------------------------------------------------------
+// InitInput
+// Desc		: 入力を作って、設定のパッドとマウスの定義を渡す 
+//			: パッドは [padXY]、マウスは [mouseXY] のセクション（XY は 00〜05、10〜15）。
+//			: 数字だけで書く（SDL の名前の文字列は使わない）。キーがなければ、割り当てなし 
+//			:   input : "controller"、"keyboard"、"mouse"（パッド）、"mouse"（マウス）。ないものは未定義 
+//			:   b1〜b6、sel、run、u、r、d、l、mode1、mode2 : パッドのボタンの番号（SDLInput の説明を参照） 
+//			:   sens  : マウスの感度（百分率） 
+// Param	: なし 
+// Return	:  0=成功 
+//			: -1=失敗 
+//--------------------------------------------------------------------------------------------------
+s32 huzApp::InitInput()
+{
+	mInput = new SDLInput();
+	if (mInput->init() < 0) {
+		return (-1);
+	}
+
+	char name[16];
+	for (s32 i = 0; i < C62EMU_KP_PAD_MAX; i++) {
+		MakeDefName(name, "pad", i);
+		std::string src = C62EMU_CONFIG->getString(name, "input", "");
+
+		SDLPADDEF def;
+		def.src = SDLINPUT_SRC_NONE;
+		if (src == "controller") {
+			def.src = SDLINPUT_SRC_CONTROLLER;
+		}
+		else if (src == "keyboard") {
+			def.src = SDLINPUT_SRC_KEYBOARD;
+		}
+		else if (src == "mouse") {
+			def.src = SDLINPUT_SRC_MOUSE;
+		}
+		if (def.src == SDLINPUT_SRC_NONE) {
+			mInput->setPad(i, nullptr);
+			continue;
+		}
+
+		for (s32 b = 0; b < SDLINPUT_PAD_BUTTONS; b++) {
+			def.button[b] = -1;
+		}
+		for (u32 b = 0; b < sizeof(sButtonTable) / sizeof(sButtonTable[0]); b++) {
+			def.button[sButtonTable[b].id] = C62EMU_CONFIG->getInt(name, sButtonTable[b].key, -1);
+		}
+		mInput->setPad(i, &def);
+	}
+
+	for (s32 i = 0; i < C62EMU_KP_MOUSE_MAX; i++) {
+		MakeDefName(name, "mouse", i);
+		if (C62EMU_CONFIG->getString(name, "input", "") != "mouse") {
+			mInput->setMouse(i, nullptr);
+			continue;
+		}
+		SDLMOUSEDEF def;
+		def.sens = C62EMU_CONFIG->getInt(name, "sens", SDLINPUT_SENS_DEFAULT);
+		mInput->setMouse(i, &def);
+	}
+	return (0);
+}
+//--------------------------------------------------------------------------------------------------
+// LoadKportSetting
+// Desc		: 設定から、K-PORT の口ごとの設定を作る 
+//			: [kp0]、[kp1] の dev に、つなぐ装置の名前を書く。
+//			:   padXY、mouseXY : パッド、マウスの定義の名前 
+//			:   tapN（N=0〜3） : マルチタップ。[tapN] の "0"〜"5" に、コネクタ番号ごとの定義の名前を書く 
+//			: 空のコネクタは、なし。コネクタの数は、定義のある一番大きい番号 + 1 
+//			: dev がない、名前が見つからない口は、なにもつながない 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void huzApp::LoadKportSetting()
+{
+	char section[16];
+	for (s32 port = 0; port < KPORT_PORT_COUNT; port++) {
+		snprintf(section, sizeof(section), "kp%d", port);
+		std::string dev = C62EMU_CONFIG->getString(section, "dev", "");
+
+		KPORTSETTING *set = &mKport[port];
+		memset(set, 0, sizeof(*set));
+		set->dev = KPORT_DEV_NONE;
+
+		// マルチタップ 
+		s32 tap = -1;
+		char tapName[16];
+		for (s32 i = 0; i < HUZ_TAP_MAX; i++) {
+			snprintf(tapName, sizeof(tapName), "tap%d", i);
+			if (dev == tapName) {
+				tap = i;
+				break;
+			}
+		}
+		if (tap >= 0) {
+			set->dev = KPORT_DEV_MULTITAP;
+			char key[16];
+			for (u32 c = 0; c < KPORT_TAP_MAX; c++) {
+				snprintf(key, sizeof(key), "%u", c);
+				set->tap[c] = ResolveDevice(C62EMU_CONFIG->getString(tapName, key, ""));
+				if (set->tap[c].dev != KPORT_DEV_NONE) {
+					set->taps = c + 1;
+				}
+			}
+			continue;
+		}
+
+		// パッド、マウス 
+		KPORTDEV unit = ResolveDevice(dev);
+		set->dev = unit.dev;
+		set->id = unit.id;
+	}
+}	
 }	// c62emu
 
 
