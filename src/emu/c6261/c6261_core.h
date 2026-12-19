@@ -28,6 +28,7 @@ class Core : public IDevice, public IArDrPort {
 public:
 	Core(
 		IClock *cpu,
+		IClock *tmc,
 		IClock *psg,
 		IVce *vce,
 		IVdcSelector *vdcsel,
@@ -52,6 +53,7 @@ private:
 	void NonInterlace(bool line263, bool use7MHz);
 
 	IClock			*mCpu;
+	IClock			*mTmc;
 	IClock			*mPsg;
 	IClock			*mAurora;
 	IVce			*mVce;

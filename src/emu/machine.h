@@ -13,6 +13,7 @@
 #include "interface/isoundbox.h"
 #include "interface/idevice.h"
 #include "bus/bus_core.h"
+#include "v810/v810_core.h"
 #include "itc/itc_core.h"
 #include "tmc/tmc_core.h"
 #include "kport/kport_core.h"
@@ -56,8 +57,9 @@ private:
 	c6273::Core	*mAURORA;
 	c6230::Core	*mSB;
 
-	// バスと、バスに乗るデバイス（今は CPU がない）
+	// CPU、バス、バスに載るデバイス 
 	bus::Core	*mBus;
+	v810::Core	*mCPU;
 	itc::Core	*mITC;
 	tmc::Core	*mTMC;
 	kport::Core	*mKPORT;
