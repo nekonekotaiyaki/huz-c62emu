@@ -43,6 +43,7 @@ static void testReset()
 	puts("reset");
 	CpuProbe cpu;
 	itc::Core c(&cpu);
+	c.reset();
 	CHECK_EQ(c.readReg(ITC_REG_ISR), 0);
 	CHECK_EQ(c.readReg(ITC_REG_IMR), 0x7F);			// 全部禁止
 	CHECK_EQ(c.readReg(ITC_REG_ILR0), (4 << 9) | (5 << 6) | (6 << 3) | 7);	// 7A=100 72=101 7B=110 73=111
@@ -56,6 +57,7 @@ static void testMaskAndStatus()
 	puts("mask and status");
 	CpuProbe cpu;
 	itc::Core c(&cpu);
+	c.reset();
 	IIrqLine *l73 = c.irqLine(ITC_LINE_C6273);
 	IIrqLine *l7A = c.irqLine(ITC_LINE_C6270A);
 	IIrqLine *lTM = c.irqLine(ITC_LINE_TIMER);
@@ -114,6 +116,7 @@ static void testLevel()
 	puts("level");
 	CpuProbe cpu;
 	itc::Core c(&cpu);
+	c.reset();
 
 	// 全部マスクされているときは変えられる
 	c.writeReg(ITC_REG_ILR0, (0 << 9) | (1 << 6) | (2 << 3) | 3);
@@ -151,6 +154,7 @@ static void testAddressError()
 	puts("address error");
 	CpuProbe cpu;
 	itc::Core c(&cpu);
+	c.reset();
 
 	// NMI。マスクとは関係なく出る。クリアするまで残る
 	c.setAddressError();
@@ -177,6 +181,7 @@ static void testReset2()
 	puts("reset keeps pins");
 	CpuProbe cpu;
 	itc::Core c(&cpu);
+	c.reset();
 	c.irqLine(ITC_LINE_KPORT)->setIrq(true);
 	c.writeReg(ITC_REG_IMR, 0);
 	c.writeReg(ITC_REG_IMR, 0);
@@ -189,6 +194,7 @@ static void testReset2()
 
 	// CPU なしでも動く
 	itc::Core n(nullptr);
+	n.reset();
 	n.irqLine(ITC_LINE_EXT)->setIrq(true);
 	n.writeReg(ITC_REG_IMR, 0);
 	CHECK(n.isIntAsserted());
@@ -201,6 +207,7 @@ static void testViaBus()
 	puts("via bus");
 	CpuProbe cpu;
 	itc::Core c(&cpu);
+	c.reset();
 	bus::Core b(2 * 1024 * 1024);
 	CHECK(b.attachReg(bus::BUSDEV_INTERRUPT, &c));
 

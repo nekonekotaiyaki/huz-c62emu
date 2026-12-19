@@ -21,6 +21,7 @@ namespace c62emu {
 //			: RAINBOW ラスタライザインターフェース 
 //			: SOUNDBOX インターフェース 
 //			: 入力インターフェース 
+//			: K-PORT の口ごとの設定（KPORT_PORT_COUNT 個。呼び出し側が設定から作る） 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 Machine::Machine(
@@ -32,9 +33,12 @@ Machine::Machine(
 	IRasterizer *king,
 	IRasterizer *rain,
 	ISoundBox *sb,
-	IInput *input)
+	IInput *input,
+	const KPORTSETTING *kport)
 {
-	// パッド入力 
+	mDeviceCount = 0;
+	
+	// 破棄しない 
 	mInput = input;
 
 	// SoundBox
@@ -65,6 +69,37 @@ Machine::Machine(
 		mSUP[1],
 		mAURORA,
 		mKING);
+
+	// バスと、バスに乗るデバイス。CPU は、まだ載せない（割り込みは ITC で止まる） 
+	mBus = new bus::Core();
+	mITC = new itc::Core(nullptr);
+	mTMC = new tmc::Core();
+	mKPORT = new kport::Core(input);
+
+	// デバイスの割り込み出力を、ITC の要求線につなぐ 
+	mTMC->setIrqLine(mITC->irqLine(ITC_LINE_TIMER));
+	mKPORT->setIrqLine(mITC->irqLine(ITC_LINE_KPORT));
+
+	// バスに取り付ける 
+	mBus->attachReg(bus::BUSDEV_INTERRUPT, mITC);
+	mBus->attachReg(bus::BUSDEV_TIMER, mTMC);
+	mBus->attachReg(bus::BUSDEV_KPORT, mKPORT);
+
+	// K-PORT につなぐ装置 
+	for (u32 port = 0; port < KPORT_PORT_COUNT; port++) {
+		const KPORTSETTING *set = &kport[port];
+		if (set->dev == KPORT_DEV_MULTITAP) {
+			mKPORT->setMultitap(port, set->tap, set->taps);
+		}
+		else {
+			mKPORT->setDevice(port, set->dev, set->id);
+		}
+	}
+
+	// リセットの順。ITC が先（デバイスは、リセットで要求線を下げる） 
+	AddDevice(mITC);
+	AddDevice(mTMC);
+	AddDevice(mKPORT);
 }
 //--------------------------------------------------------------------------------------------------
 // ~Machine
@@ -74,6 +109,10 @@ Machine::Machine(
 //--------------------------------------------------------------------------------------------------
 Machine::~Machine()
 {
+	delete mKPORT;
+	delete mTMC;
+	delete mITC;
+	delete mBus;
 	delete mSB;
 	delete mSUP[0];
 	delete mSUP[1];
@@ -90,6 +129,10 @@ Machine::~Machine()
 //--------------------------------------------------------------------------------------------------
 void Machine::reset()
 {
+	for (u32 i = 0; i < mDeviceCount; i++) {
+		mDevice[i]->reset();
+	}
+
 	mNT->reset();
 	mSUP[0]->reset();
 	mSUP[1]->reset();
@@ -136,6 +179,21 @@ void Machine::run()
 
 	// 後のもの 
 	mSB->process();
+}
+//--------------------------------------------------------------------------------------------------
+// private
+//--------------------------------------------------------------------------------------------------
+// AddDevice
+// Desc		: reset() で呼ぶデバイスを、順番に登録する 
+// Param	: デバイス 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Machine::AddDevice(IDevice *device)
+{
+	if (device && mDeviceCount < MACHINE_DEVICE_MAX) {
+		mDevice[mDeviceCount] = device;
+		mDeviceCount++;
+	}
 }
 
 }	// c62emu

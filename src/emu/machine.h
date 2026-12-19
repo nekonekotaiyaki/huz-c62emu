@@ -11,12 +11,20 @@
 #include "interface/ivdcselector.h"
 #include "interface/irasterizer.h"
 #include "interface/isoundbox.h"
+#include "interface/idevice.h"
+#include "bus/bus_core.h"
+#include "itc/itc_core.h"
+#include "tmc/tmc_core.h"
+#include "kport/kport_core.h"
 #include "c6261/c6261_core.h"
 #include "c6270/c6270_core.h"
 #include "c6271/c6271_core.h"
 #include "c6272/c6272_core.h"
 #include "c6273/c6273_core.h"
 #include "c6230/c6230_core.h"
+
+// reset() で呼ぶデバイスの最大数
+#define	MACHINE_DEVICE_MAX	(16)
 
 namespace c62emu {
 
@@ -31,19 +39,32 @@ public:
 		IRasterizer *king,
 		IRasterizer *rain,
 		ISoundBox *sb,
-		IInput *mInput);
+		IInput *mInput,
+		const KPORTSETTING *kport);
 	virtual ~Machine();
 
 	void reset();
 	void run();
 
 private:
+	void AddDevice(IDevice *device);
+
 	c6261::Core	*mNT;
 	c6270::Core	*mSUP[2];
 	c6271::Core	*mRAINBOW;
 	c6272::Core	*mKING;
 	c6273::Core	*mAURORA;
 	c6230::Core	*mSB;
+
+	// バスと、バスに乗るデバイス（今は CPU がない）
+	bus::Core	*mBus;
+	itc::Core	*mITC;
+	tmc::Core	*mTMC;
+	kport::Core	*mKPORT;
+
+	// reset() で順に呼ぶデバイス 
+	IDevice		*mDevice[MACHINE_DEVICE_MAX];
+	u32			mDeviceCount;
 
 	// 破棄しない 
 	IInput		*mInput;
