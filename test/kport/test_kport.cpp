@@ -13,32 +13,41 @@ static int gFail = 0, gCount = 0;
 #define CHECK_EQ(a, b) do { gCount++; u32 _a = (u32)(a), _b = (u32)(b); \
 	if (_a != _b) { gFail++; printf("  NG %s:%d  %s = %08X, expected %08X\n", __FILE__, __LINE__, #a, _a, _b); } } while (0)
 
-// 押されているボタンと、マウスの移動量を、プレイヤーごとに持つ入力 
+// パッドとマウスの定義ごとに、押されているボタンと、マウスの移動量を持つ入力 
 class InputProbe : public IInput {
 public:
 	InputProbe() {
-		for (int i = 0; i < 8; i++) { down[i] = 0; mx[i] = my[i] = 0; }
+		for (int i = 0; i < 12; i++) { down[i] = 0; mdown[i] = 0; mx[i] = my[i] = 0; }
 		calls = 0;
 		mouseCalls = 0;
+		lastPad = -1;
 	}
 	s32 init() override { return (0); }
 	void shutdown() override { }
-	bool isButtonDown(s32 player, s32 button) override {
+	bool isPadButtonDown(s32 padId, s32 button) override {
 		calls++;
-		if (player < 0 || player > 7) return (false);
-		return ((down[player] >> button) & 1) != 0;
+		lastPad = padId;
+		if (padId < 0 || padId > 11) return (false);
+		return ((down[padId] >> button) & 1) != 0;
+	}
+	bool isMouseButtonDown(s32 mouseId, s32 button) override {
+		calls++;
+		if (mouseId < 0 || mouseId > 11) return (false);
+		return ((mdown[mouseId] >> button) & 1) != 0;
+	}
+	void getMouseDelta(s32 mouseId, s32 *dx, s32 *dy) override {
+		mouseCalls++;
+		*dx = mx[mouseId];
+		*dy = my[mouseId];
+		mx[mouseId] = 0;			// 読んだらクリア（IInput の約束） 
+		my[mouseId] = 0;
 	}
 	void updateJoystickStatus(bool connected) override { }
-	void getMouseDelta(s32 player, s32 *dx, s32 *dy) override {
-		mouseCalls++;
-		*dx = mx[player];
-		*dy = my[player];
-		mx[player] = 0;				// 読んだらクリア（IInput の約束） 
-		my[player] = 0;
-	}
-	u32 down[8];
-	s32 mx[8], my[8];
+	u32 down[12];		// パッドのボタン（ビット位置は C62EMU_KP_*） 
+	u32 mdown[12];		// マウスのボタン（ビット位置は C62EMU_KP_MOUSE_*） 
+	s32 mx[12], my[12];
 	int calls, mouseCalls;
+	int lastPad;
 };
 
 // 要求線の状態を受けるだけ 
@@ -87,6 +96,9 @@ static void testIds()
 	CHECK_EQ(C62EMU_KP_L, 11);
 	CHECK_EQ(C62EMU_KP_MODE1, 12);
 	CHECK_EQ(C62EMU_KP_MODE2, 14);
+	// 入力定義の数は、口ごとに6個 × 2口 
+	CHECK_EQ(C62EMU_KP_PAD_MAX, KPORT_TAP_MAX * KPORT_PORT_COUNT);
+	CHECK_EQ(C62EMU_KP_MOUSE_MAX, KPORT_TAP_MAX * KPORT_PORT_COUNT);
 }
 
 static void testTransfer()
@@ -95,6 +107,8 @@ static void testTransfer()
 	InputProbe in;
 	kport::Core c(&in);
 	c.reset();
+	c.setDevice(0, KPORT_DEV_PAD, 0);
+	c.setDevice(1, KPORT_DEV_PAD, 7);
 
 	// 何も押していない。シグネチャだけ 
 	c.writeReg(REG_CRSR0, CR_READ);
@@ -103,9 +117,9 @@ static void testTransfer()
 	CHECK_EQ(c.readReg(REG_DL0), 0x0000);
 	CHECK_EQ(c.readReg(REG_CRSR0) & KPORT_SR_END, 0);			// DL を読んだらクリア 
 
-	// 押したボタンが、ビットに出る。ポート #1 は別のプレイヤー 
+	// 押したボタンが、ビットに出る。ポート #1 は、padId 7 
 	in.down[0] = BIT(C62EMU_KP_B1) | BIT(C62EMU_KP_RUN) | BIT(C62EMU_KP_L) | BIT(C62EMU_KP_MODE2);
-	in.down[1] = BIT(C62EMU_KP_U) | BIT(C62EMU_KP_SEL) | BIT(C62EMU_KP_MODE1);
+	in.down[7] = BIT(C62EMU_KP_U) | BIT(C62EMU_KP_SEL) | BIT(C62EMU_KP_MODE1);
 	c.writeReg(REG_CRSR0, CR_READ);
 	c.writeReg(REG_CRSR1, CR_READ);
 	CHECK_EQ(c.readReg(REG_DL0), 0x4000 | 0x0800 | 0x0080 | 0x0001);
@@ -132,6 +146,8 @@ static void testControl()
 	InputProbe in;
 	kport::Core c(&in);
 	c.reset();
+	c.setDevice(0, KPORT_DEV_PAD, 0);
+	c.setDevice(1, KPORT_DEV_PAD, 1);
 
 	// TRG なしで書いた IOS、MOD は、そのまま読める 
 	c.writeReg(REG_CRSR0, KPORT_CR_IOS | KPORT_CR_MOD);
@@ -185,36 +201,41 @@ static void testDevice()
 	c.reset();
 	in.down[0] = BIT(C62EMU_KP_B1);
 	in.down[1] = BIT(C62EMU_KP_B2);
-	in.down[2] = BIT(C62EMU_KP_B3);
+	in.down[11] = BIT(C62EMU_KP_B3);
 
-	// 初期値は、両ポートともパッド（プレイヤーはポート番号） 
-	c.writeReg(REG_CRSR0, CR_READ);
-	c.writeReg(REG_CRSR1, CR_READ);
-	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B1));
-	CHECK_EQ(c.readReg(REG_DL1), BIT(C62EMU_KP_B2));
-
-	// プレイヤー番号は、setDevice の firstPlayer 
-	c.setDevice(0, KPORT_DEV_PAD, 2, 1);
-	c.writeReg(REG_CRSR0, CR_READ);
-	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B3));
-
-	// 装置なしは、データ0 
-	c.setDevice(0, KPORT_DEV_NONE, 0, 1);
+	// 初期値は、なにもつながっていない。データ0 
 	c.writeReg(REG_CRSR0, CR_READ);
 	CHECK_EQ(c.readReg(REG_CRSR0), KPORT_SR_END | KPORT_SR_IOS);
 	CHECK_EQ(c.readReg(REG_DH0), 0);
 	CHECK_EQ(c.readReg(REG_DL0), 0);
+	CHECK_EQ(in.calls, 0);
 
-	// 範囲外は何もしない 
-	c.setDevice(2, KPORT_DEV_MOUSE, 0, 1);
-	c.setDevice(0, (KportDevice)KPORT_DEV_COUNT, 0, 1);
+	// 装置の id が、そのまま IInput に渡る 
+	c.setDevice(0, KPORT_DEV_PAD, 11);
+	c.writeReg(REG_CRSR0, CR_READ);
+	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B3));
+	CHECK_EQ(in.lastPad, 11);
+	c.setDevice(1, KPORT_DEV_PAD, 1);
 	c.writeReg(REG_CRSR1, CR_READ);
 	CHECK_EQ(c.readReg(REG_DL1), BIT(C62EMU_KP_B2));
+
+	// なしに戻す 
+	c.setDevice(0, KPORT_DEV_NONE, 0);
 	c.writeReg(REG_CRSR0, CR_READ);
 	CHECK_EQ(c.readReg(REG_DH0), 0);
+	CHECK_EQ(c.readReg(REG_DL0), 0);
+
+	// 範囲外のポートと、MULTITAP は、何もしない 
+	c.setDevice(1, KPORT_DEV_PAD, 0);
+	c.setDevice(2, KPORT_DEV_MOUSE, 0);
+	c.setDevice(1, KPORT_DEV_MULTITAP, 5);
+	c.setDevice(1, (KportDevice)KPORT_DEV_COUNT, 5);
+	c.writeReg(REG_CRSR1, CR_READ);
+	CHECK_EQ(c.readReg(REG_DL1), BIT(C62EMU_KP_B1));
+	CHECK_EQ(c.readReg(REG_DH1), 0xF000);
 
 	// 装置の接続は、リセットで変わらない 
-	c.setDevice(0, KPORT_DEV_MOUSE, 4, 1);
+	c.setDevice(0, KPORT_DEV_MOUSE, 4);
 	c.reset();
 	in.mx[4] = 5;
 	c.writeReg(REG_CRSR0, CR_READ);
@@ -228,7 +249,7 @@ static void testMouse()
 	InputProbe in;
 	kport::Core c(&in);
 	c.reset();
-	c.setDevice(1, KPORT_DEV_MOUSE, 3, 1);
+	c.setDevice(1, KPORT_DEV_MOUSE, 3);
 
 	// 何もなし。シグネチャだけ 
 	c.writeReg(REG_CRSR1, CR_READ);
@@ -259,20 +280,28 @@ static void testMouse()
 	c.writeReg(REG_CRSR1, CR_READ);
 	CHECK_EQ(c.readReg(REG_DL1), 0x0000);
 
-	// ボタン。SW-L が D16、SW-R が D17。ほかのビットには出ない 
-	in.down[3] = BIT(C62EMU_KP_MOUSE_L);
+	// ボタン。SW-L が D16、SW-R が D17。パッドのボタンは見ない 
+	in.mdown[3] = BIT(C62EMU_KP_MOUSE_L);
 	c.writeReg(REG_CRSR1, CR_READ);
 	CHECK_EQ(c.readReg(REG_DH1), 0xD001);
 	c.readReg(REG_DL1);						// END をクリア 
-	in.down[3] = BIT(C62EMU_KP_MOUSE_R);
+	in.mdown[3] = BIT(C62EMU_KP_MOUSE_R);
 	c.writeReg(REG_CRSR1, CR_READ);
 	CHECK_EQ(c.readReg(REG_DH1), 0xD002);
 	c.readReg(REG_DL1);
-	in.down[3] = BIT(C62EMU_KP_MOUSE_L) | BIT(C62EMU_KP_MOUSE_R) | BIT(C62EMU_KP_B1);
+	in.mdown[3] = BIT(C62EMU_KP_MOUSE_L) | BIT(C62EMU_KP_MOUSE_R);
+	in.down[3] = BIT(C62EMU_KP_B1);
 	in.mx[3] = 3; in.my[3] = 4;
 	c.writeReg(REG_CRSR1, CR_READ);
 	CHECK_EQ(c.readReg(REG_DH1), 0xD003);
 	CHECK_EQ(c.readReg(REG_DL1), 0x0304);
+
+	// 別の mouseId のボタンは、混ざらない 
+	in.mdown[2] = BIT(C62EMU_KP_MOUSE_L);
+	in.mdown[3] = 0;
+	c.writeReg(REG_CRSR1, CR_READ);
+	CHECK_EQ(c.readReg(REG_DH1), 0xD000);
+	c.readReg(REG_DL1);
 
 	// 出力（IOS=0）のときは、マウスを読まない 
 	int n = in.mouseCalls;
@@ -286,15 +315,16 @@ static void testTap()
 	InputProbe in;
 	kport::Core c(&in);
 	c.reset();
-	// ポート #0 にタップ3台（プレイヤー 4〜6） 
-	c.setDevice(0, KPORT_DEV_MULTITAP, 4, 3);
+	// ポート #0 に、口3つ（pad 4、5、6）。タップは、padId 0 を読まない 
+	const KPORTDEV tap3[] = { { KPORT_DEV_PAD, 4 }, { KPORT_DEV_PAD, 5 }, { KPORT_DEV_PAD, 6 } };
+	c.setMultitap(0, tap3, 3);
 	in.down[4] = BIT(C62EMU_KP_B1);
 	in.down[5] = BIT(C62EMU_KP_B2);
 	in.down[6] = BIT(C62EMU_KP_B3);
-	in.down[0] = BIT(C62EMU_KP_RUN);			// タップは、プレイヤー0を読まない 
+	in.down[0] = BIT(C62EMU_KP_RUN);
 
 	const u32 clr = CR_READ | KPORT_CR_MOD;
-	// クリア付きで1台目。クリアなしで2台目、3台目。次はシグネチャ 
+	// クリア付きで0番目。クリアなしで1番目、2番目。次はシグネチャ 
 	c.writeReg(REG_CRSR0, clr);
 	CHECK_EQ(c.readReg(REG_DH0), 0xF000);
 	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B1));
@@ -311,71 +341,104 @@ static void testTap()
 	c.writeReg(REG_CRSR0, CR_READ);
 	CHECK_EQ(c.readReg(REG_DH0), 0xE000);
 	CHECK_EQ(c.readReg(REG_DL0), 0x0000);
-	// クリアで、1台目に戻る 
+	// クリアで、0番目に戻る 
 	c.writeReg(REG_CRSR0, clr);
 	CHECK_EQ(c.readReg(REG_DH0), 0xF000);
 	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B1));
 
-	// タップに対応しないソフトは、毎回クリアする。いつも1台目 
+	// タップに対応しないソフトは、毎回クリアする。いつも0番目 
 	for (int i = 0; i < 4; i++) {
 		c.writeReg(REG_CRSR0, clr);
 		CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B1));
 		CHECK_EQ(c.readReg(REG_DH0), 0xF000);
 	}
 
-	// 4台までのタップは、5回目の読み込みがシグネチャ 
-	c.setDevice(0, KPORT_DEV_MULTITAP, 4, 4);
-	in.down[7] = BIT(C62EMU_KP_B4);
+	// 口にマウス、空の口。マウスのデータは、マウスのまま。空の口は0 
+	const KPORTDEV mixed[] = { { KPORT_DEV_PAD, 4 }, { KPORT_DEV_NONE, 0 }, { KPORT_DEV_MOUSE, 2 } };
+	c.setMultitap(0, mixed, 3);
+	in.mx[2] = 9;
+	in.mdown[2] = BIT(C62EMU_KP_MOUSE_R);
+	c.writeReg(REG_CRSR0, clr);
+	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B1));
+	c.writeReg(REG_CRSR0, CR_READ);
+	CHECK_EQ(c.readReg(REG_DH0), 0);
+	CHECK_EQ(c.readReg(REG_DL0), 0);
+	c.writeReg(REG_CRSR0, CR_READ);
+	CHECK_EQ(c.readReg(REG_DH0), 0xD002);
+	CHECK_EQ(c.readReg(REG_DL0), 0x0900);
+	c.writeReg(REG_CRSR0, CR_READ);
+	CHECK_EQ(c.readReg(REG_DH0), 0xE000);
+	c.readReg(REG_DL0);						// END をクリア 
+
+	// 口に、パッド、マウス、なし以外を指定しても、空の口になる 
+	const KPORTDEV bad[] = { { KPORT_DEV_MULTITAP, 4 }, { (KportDevice)KPORT_DEV_COUNT, 4 } };
+	c.setMultitap(0, bad, 2);
+	c.writeReg(REG_CRSR0, clr);
+	CHECK_EQ(c.readReg(REG_DH0), 0);
+	c.readReg(REG_DL0);
+	c.writeReg(REG_CRSR0, CR_READ);
+	CHECK_EQ(c.readReg(REG_DH0), 0);
+	c.readReg(REG_DL0);
+
+	// 口の数は、0〜6に丸める。1つなら、次がシグネチャ 
+	const KPORTDEV one[] = { { KPORT_DEV_PAD, 4 } };
+	c.setMultitap(0, one, 0);
 	c.writeReg(REG_CRSR0, clr);
 	c.readReg(REG_DL0);
-	for (int i = 0; i < 2; i++) {
+	c.writeReg(REG_CRSR0, CR_READ);
+	CHECK_EQ(c.readReg(REG_DH0), 0xE000);
+	c.readReg(REG_DL0);						// END をクリア 
+	KPORTDEV six[KPORT_TAP_MAX];
+	for (u32 i = 0; i < KPORT_TAP_MAX; i++) {
+		six[i].dev = KPORT_DEV_PAD;
+		six[i].id = 6 + i;
+		in.down[6 + i] = BIT(C62EMU_KP_B1 + i);
+	}
+	c.setMultitap(0, six, 99);
+	c.writeReg(REG_CRSR0, clr);
+	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B1));
+	for (u32 i = 1; i < KPORT_TAP_MAX; i++) {
 		c.writeReg(REG_CRSR0, CR_READ);
-		c.readReg(REG_DL0);
+		CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B1 + i));
 	}
 	c.writeReg(REG_CRSR0, CR_READ);
-	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B4));	// 4回目 = 4台目（プレイヤー 7） 
-	c.writeReg(REG_CRSR0, CR_READ);
-	CHECK_EQ(c.readReg(REG_DH0), 0xE000);				// 5回目 
+	CHECK_EQ(c.readReg(REG_DH0), 0xE000);				// 6個 → 7回目 
 
-	// 台数は1〜5に丸める 
-	c.setDevice(0, KPORT_DEV_MULTITAP, 0, 0);
-	c.writeReg(REG_CRSR0, clr);
-	c.readReg(REG_DL0);
-	c.writeReg(REG_CRSR0, CR_READ);
-	CHECK_EQ(c.readReg(REG_DH0), 0xE000);				// 1台 → 2回目でシグネチャ 
-	c.setDevice(0, KPORT_DEV_MULTITAP, 0, 99);
-	c.writeReg(REG_CRSR0, clr);
-	c.readReg(REG_DL0);
-	for (int i = 0; i < 4; i++) {
-		c.writeReg(REG_CRSR0, CR_READ);
-		CHECK_EQ(c.readReg(REG_DH0), 0xF000);
-		c.readReg(REG_DL0);
-	}
-	c.writeReg(REG_CRSR0, CR_READ);
-	CHECK_EQ(c.readReg(REG_DH0), 0xE000);				// 5台 → 6回目 
-
-	// 装置を変える、リセットすると、先頭に戻る 
-	c.setDevice(0, KPORT_DEV_MULTITAP, 4, 3);
+	// 装置の変更、リセットで、先頭に戻る 
+	c.setMultitap(0, tap3, 3);
 	c.writeReg(REG_CRSR0, clr);
 	c.readReg(REG_DL0);
 	c.writeReg(REG_CRSR0, CR_READ);
 	c.readReg(REG_DL0);
 	c.reset();
-	c.writeReg(REG_CRSR0, CR_READ);			// リセット直後にクリアなしで始めると、2台目から 
+	c.writeReg(REG_CRSR0, CR_READ);			// リセット直後にクリアなしで始めると、1番目から 
 	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B2));
-	c.setDevice(0, KPORT_DEV_MULTITAP, 4, 3);
+	c.setMultitap(0, tap3, 3);
 	c.writeReg(REG_CRSR0, CR_READ);
 	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B2));
+	c.readReg(REG_DL0);
 
-	// ポート #1 は別。パッドのまま 
+	// ポート #1 は別。パッド 
+	c.setDevice(1, KPORT_DEV_PAD, 1);
 	in.down[1] = BIT(C62EMU_KP_L);
 	c.writeReg(REG_CRSR1, CR_READ);
 	CHECK_EQ(c.readReg(REG_DL1), BIT(C62EMU_KP_L));
 
+	// タップをパッドに戻せる。範囲外のポート、list が nullptr は何もしない 
+	c.setDevice(0, KPORT_DEV_PAD, 5);
+	c.writeReg(REG_CRSR0, clr);
+	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B2));
+	c.readReg(REG_DL0);
+	c.setMultitap(2, tap3, 3);
+	c.setMultitap(0, nullptr, 3);
+	c.writeReg(REG_CRSR0, CR_READ);
+	CHECK_EQ(c.readReg(REG_DL0), BIT(C62EMU_KP_B2));
+	c.readReg(REG_DL0);
+
 	// IInput がなければ0 
 	kport::Core n(nullptr);
 	n.reset();
-	n.setDevice(0, KPORT_DEV_MULTITAP, 0, 2);
+	n.setMultitap(0, tap3, 3);
 	n.writeReg(REG_CRSR0, clr);
 	CHECK_EQ(n.readReg(REG_DH0), 0);
 }
@@ -385,6 +448,7 @@ static void testNoInput()
 	puts("no input");
 	kport::Core c(nullptr);
 	c.reset();
+	c.setDevice(0, KPORT_DEV_PAD, 0);
 	c.writeReg(REG_CRSR0, CR_READ);
 	CHECK_EQ(c.readReg(REG_CRSR0), KPORT_SR_END | KPORT_SR_IOS);
 	CHECK_EQ(c.readReg(REG_DH0), 0);
@@ -397,6 +461,8 @@ static void testIrq()
 	InputProbe in;
 	kport::Core c(&in);
 	c.reset();
+	c.setDevice(0, KPORT_DEV_PAD, 0);
+	c.setDevice(1, KPORT_DEV_PAD, 1);
 	LineProbe l;
 	c.setIrqLine(&l);
 	CHECK(!l.asserted);
@@ -446,6 +512,8 @@ static void testViaBus()
 	bus::Core b(2 * 1024 * 1024);
 	kport::Core c(&in);
 	c.reset();
+	c.setDevice(0, KPORT_DEV_PAD, 0);
+	c.setDevice(1, KPORT_DEV_PAD, 1);
 	CHECK(b.attachReg(bus::BUSDEV_KPORT, &c));
 	in.down[0] = BIT(C62EMU_KP_B2) | BIT(C62EMU_KP_D);
 	in.down[1] = BIT(C62EMU_KP_R);

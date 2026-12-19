@@ -29,19 +29,27 @@
 #define	KPORT_SIG_SHIFT		(28)
 
 // マウスのデータ。D15〜D8 が X、D7〜D0 が Y（符号付き8ビット）。D17=SW-R、D16=SW-L（押すと1）
+#define	KPORT_MOUSE_BIT_L	(16)		// SW-L のビット位置
+#define	KPORT_MOUSE_BIT_R	(17)		// SW-R のビット位置
 #define	KPORT_MOUSE_MAX		(127)		// カウント範囲は -127〜+127。範囲外は張り付く（81h、7Fh）
 
 // マルチタップの台数
 #define	KPORT_TAP_MIN		(1)
-#define	KPORT_TAP_MAX		(5)			// パッドコネクタ数が2〜5個のタップ
+#define	KPORT_TAP_MAX		(6)			// 口ごとのパッドの定義は6個（pad00〜pad05、pad10〜pad15）。資料のタップは、コネクタ数2〜5個
 
 // ポートにつなぐ装置
 enum KportDevice {
 	KPORT_DEV_NONE = 0,		// なにもつないでいない
 	KPORT_DEV_PAD,			// 標準パッド
 	KPORT_DEV_MOUSE,		// マウス
-	KPORT_DEV_MULTITAP,		// マルチタップ（パッドが taps 台）
+	KPORT_DEV_MULTITAP,		// マルチタップ（口ごとに、装置を KPORT_TAP_MAX 個まで）
 	KPORT_DEV_COUNT
+};
+
+// つなぐ装置1つ。dev は NONE、PAD、MOUSE のどれか。id は、IInput に渡す定義の番号（パッドは padId、マウスは mouseId）
+struct KPORTDEV {
+	KportDevice	dev;
+	u32	id;
 };
 
 #endif	// __C62EMU_KPORT_REG_H__
