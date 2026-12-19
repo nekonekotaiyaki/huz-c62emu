@@ -266,7 +266,8 @@ s32 huzApp::init()
 		mKingRasterizer,
 		mRainRasterizer,
 		mAudioMixer,
-		mInput);
+		mInput,
+		mKport);
 
 	// テスト 
 	mGraphics->switchVideoOutSource(AsVideoOutSource(mVce));

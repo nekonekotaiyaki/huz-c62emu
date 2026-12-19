@@ -32,7 +32,6 @@ Core::Core(ICpu *cpu)
 	for (u32 i = 0; i < ITC_LINE_COUNT; i++) {
 		mLine[i] = new Line(this, (ItcLine)i);
 	}
-	reset();
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core
