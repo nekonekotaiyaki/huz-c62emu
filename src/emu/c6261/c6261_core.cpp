@@ -39,6 +39,7 @@ namespace c6261 {
 // Param	: VCEコア 
 //			: Auroraラスタライザ 
 //			: CPU
+//			: TMC（マスタークロックを受ける） 
 //			: SB PSG
 //			: 7upA
 //			: 7upB
@@ -48,6 +49,7 @@ namespace c6261 {
 //--------------------------------------------------------------------------------------------------
 Core::Core(
 	IClock *cpu,
+	IClock *tmc,
 	IClock *psg,
 	IVce *vce,
 	IVdcSelector *vdcsel,
@@ -67,6 +69,7 @@ Core::Core(
 
 	// 破棄しちゃだめ 
 	mCpu = cpu;
+	mTmc = tmc;
 	mPsg = psg;
 	mAurora = dynamic_cast<IClock*>(aur);
 	mKing = king;
@@ -363,7 +366,7 @@ void Core::Interlace(bool shift1by2, bool use7MHz)
 		mReg->SET_SR_DISP(1);
 
 		// サイクルをラスター期間分進ませる 
-		//mCpu->onClock(C62EMU_CLOCK_CPU_H_ACTIVE);
+		mCpu->onClock(C62EMU_CLOCK_CPU_H_ACTIVE);
 		
 		// ビデオデバイスの処理 
 		mVdcBusSel->onDotClock(use7MHz ? C62EMU_CLOCK_DCLK_320 : C62EMU_CLOCK_DCLK_256);
@@ -377,8 +380,9 @@ void Core::Interlace(bool shift1by2, bool use7MHz)
 		mKing->onHsync();
 		
 		// CPUサイクルを水平同期期間分進ませる 
-		//mCpu->onClock(C62EMU_CLOCK_CPU_H_BLANK);
+		mCpu->onClock(C62EMU_CLOCK_CPU_H_BLANK);
 		mPsg->onClock(C62EMU_CLOCK_PSG);
+		mTmc->onClock(C62EMU_CLOCK_TMC);
 		mAurora->onClock(C62EMU_CLOCK_AURORA);
 		
 		// IVceに現状のレジスタを渡しておく 
@@ -398,7 +402,8 @@ void Core::Interlace(bool shift1by2, bool use7MHz)
 	mReg->SET_SR_DISP(0);
 
 	// CPUサイクルを水平同期期間分進ませる 
-	//mCpu->onClock(C62EMU_CLOCK_CPU_V_BLANK);
+	mCpu->onClock(C62EMU_CLOCK_CPU_V_BLANK);
+	mTmc->onClock(C62EMU_CLOCK_TMC_V_BLANK);
 }
 //--------------------------------------------------------------------------------------------------
 // NonInterlace
@@ -421,7 +426,7 @@ void Core::NonInterlace(bool line263, bool use7MHz)
 		mReg->SET_SR_DISP(1);
 
 		// CPUサイクルをラスター期間分進ませる 
-		//mCpu->onClock(C62EMU_CLOCK_CPU_H_ACTIVE);
+		mCpu->onClock(C62EMU_CLOCK_CPU_H_ACTIVE);
 		
 		// ビデオデバイスの処理 
 		mVdcBusSel->onDotClock(use7MHz ? C62EMU_CLOCK_DCLK_320 : C62EMU_CLOCK_DCLK_256);
@@ -435,8 +440,9 @@ void Core::NonInterlace(bool line263, bool use7MHz)
 		mKing->onHsync();
 		
 		// CPUサイクルを水平同期期間分進ませる 
-		//mCpu->onClock(C62EMU_CLOCK_CPU_H_BLANK);
+		mCpu->onClock(C62EMU_CLOCK_CPU_H_BLANK);
 		mPsg->onClock(C62EMU_CLOCK_PSG);
+		mTmc->onClock(C62EMU_CLOCK_TMC);
 		mAurora->onClock(C62EMU_CLOCK_AURORA);
 		
 		// IVceに現状のレジスタを渡しておく 
@@ -450,7 +456,8 @@ void Core::NonInterlace(bool line263, bool use7MHz)
 	mReg->SET_SR_DISP(0);
 
 	// CPUサイクルを水平同期期間分進ませる 
-	//mCpu->onClock(C62EMU_CLOCK_CPU_V_BLANK);
+	mCpu->onClock(C62EMU_CLOCK_CPU_V_BLANK);
+	mTmc->onClock(C62EMU_CLOCK_TMC_V_BLANK);
 }
 
 }	// c6261

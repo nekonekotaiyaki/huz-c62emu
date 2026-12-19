@@ -62,7 +62,7 @@ struct Machine {
 	v810::Context &c;
 	// リセット直後は PSW.NP=1（例外が致命的になる）。実機ではブートコードが PSW を初期化するので、
 	// テストでは最初から PSW=0 にしておく
-	Machine() : bus(1u << 20), cpu(&bus), c(*cpu.context()) { c.setPc(0x1000); c.setPsw(0); }
+	Machine() : bus(1u << 20), cpu(&bus), c(*cpu.context()) { cpu.reset(); c.setPc(0x1000); c.setPsw(0); }
 	void load(const Code &code, u32 addr = 0x1000) {
 		for (size_t i = 0; i < code.size(); i++) bus.write16(addr + (u32)i * 2, code[i]);
 		c.setPc(addr);

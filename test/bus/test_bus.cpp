@@ -251,11 +251,11 @@ static void testIo()
 	struct { BusDevice dev; u32 addr; int rd; int wr; bool w8; } t[] = {
 		{ BUSDEV_KPORT, 0x000, 0, 0, false }, { BUSDEV_KPORT, 0x040, 1, 1, false }, { BUSDEV_KPORT, 0x042, 2, 2, false },
 		{ BUSDEV_KPORT, 0x080, 3, 3, false }, { BUSDEV_KPORT, 0x0C0, 4, 4, false }, { BUSDEV_KPORT, 0x0C2, 5, 5, false },
-		{ BUSDEV_HUC6230, 0x100, -1, 0x00, true }, { BUSDEV_HUC6230, 0x112, -1, 0x09, true },
-		{ BUSDEV_HUC6230, 0x120, -1, 0x10, true }, { BUSDEV_HUC6230, 0x12C, -1, 0x16, true },
-		{ BUSDEV_HUC6271, 0x200, -1, 0, true }, { BUSDEV_HUC6271, 0x202, -1, 6, true }, { BUSDEV_HUC6271, 0x204, -1, 1, true },
-		{ BUSDEV_HUC6271, 0x208, -1, 2, true }, { BUSDEV_HUC6271, 0x20C, -1, 3, true }, { BUSDEV_HUC6271, 0x210, -1, 4, true },
-		{ BUSDEV_HUC6271, 0x214, -1, 5, true },
+		{ BUSDEV_C6230, 0x100, -1, 0x00, true }, { BUSDEV_C6230, 0x112, -1, 0x09, true },
+		{ BUSDEV_C6230, 0x120, -1, 0x10, true }, { BUSDEV_C6230, 0x12C, -1, 0x16, true },
+		{ BUSDEV_C6271, 0x200, -1, 0, true }, { BUSDEV_C6271, 0x202, -1, 6, true }, { BUSDEV_C6271, 0x204, -1, 1, true },
+		{ BUSDEV_C6271, 0x208, -1, 2, true }, { BUSDEV_C6271, 0x20C, -1, 3, true }, { BUSDEV_C6271, 0x210, -1, 4, true },
+		{ BUSDEV_C6271, 0x214, -1, 5, true },
 		{ BUSDEV_SCU, 0x720, 0, 0, false }, { BUSDEV_SCU, 0x722, 1, 1, false }, { BUSDEV_SCU, 0x728, 2, 2, false },
 		{ BUSDEV_PTC, 0x730, 0, 0, false }, { BUSDEV_PTC, 0x732, 1, 1, false },
 		{ BUSDEV_PTC, 0x734, 2, 2, false }, { BUSDEV_PTC, 0x736, 3, 3, false },
@@ -268,17 +268,17 @@ static void testIo()
 		{ BUSDEV_INTERRUPT, 0xE80, 2, 2, false }, { BUSDEV_INTERRUPT, 0xEC0, 3, 3, false },
 		{ BUSDEV_TIMER, 0xF00, 0, 0, false }, { BUSDEV_TIMER, 0xF80, 1, 1, false }, { BUSDEV_TIMER, 0xFC0, 2, -1, false },
 		{ BUSDEV_EXT_IO, 0x400004, 2, 2, false }, { BUSDEV_EXT_IO, 0x4000FE, 0x7F, 0x7F, false },
-		{ BUSDEV_HUC6273, 0x500000, 1, 0, false }, { BUSDEV_HUC6273, 0x500002, 1, 0, false },
-		{ BUSDEV_HUC6273, 0x500004, 2, 2, false }, { BUSDEV_HUC6273, 0x50000E, -1, 7, false },
-		{ BUSDEV_HUC6273, 0x500010, 8, 8, false }, { BUSDEV_HUC6273, 0x50002A, 21, -1, false },
-		{ BUSDEV_HUC6273, 0x50002E, 24, 23, false }, { BUSDEV_HUC6273, 0x500030, 25, 25, false },
-		{ BUSDEV_HUC6273, 0x500032, 26, -1, false }, { BUSDEV_HUC6273, 0x50003C, 27, 27, false },
-		{ BUSDEV_HUC6273, 0x500040, 28, 28, false }, { BUSDEV_HUC6273, 0x500042, 29, 29, false },
-		{ BUSDEV_HUC6273, 0x500060, 30, -1, false }, { BUSDEV_HUC6273, 0x50007E, 45, -1, false },
+		{ BUSDEV_C6273, 0x500000, 1, 0, false }, { BUSDEV_C6273, 0x500002, 1, 0, false },
+		{ BUSDEV_C6273, 0x500004, 2, 2, false }, { BUSDEV_C6273, 0x50000E, -1, 7, false },
+		{ BUSDEV_C6273, 0x500010, 8, 8, false }, { BUSDEV_C6273, 0x50002A, 21, -1, false },
+		{ BUSDEV_C6273, 0x50002E, 24, 23, false }, { BUSDEV_C6273, 0x500030, 25, 25, false },
+		{ BUSDEV_C6273, 0x500032, 26, -1, false }, { BUSDEV_C6273, 0x50003C, 27, 27, false },
+		{ BUSDEV_C6273, 0x500040, 28, 28, false }, { BUSDEV_C6273, 0x500042, 29, 29, false },
+		{ BUSDEV_C6273, 0x500060, 30, -1, false }, { BUSDEV_C6273, 0x50007E, 45, -1, false },
 	};
 	const BusDevice regDevs[] = {
-		BUSDEV_KPORT, BUSDEV_HUC6230, BUSDEV_HUC6271, BUSDEV_EXT_RESET, BUSDEV_SYSTEM_CTRL,
-		BUSDEV_INTERRUPT, BUSDEV_TIMER, BUSDEV_EXT_IO, BUSDEV_HUC6273, BUSDEV_SCU, BUSDEV_PTC
+		BUSDEV_KPORT, BUSDEV_C6230, BUSDEV_C6271, BUSDEV_EXT_RESET, BUSDEV_SYSTEM_CTRL,
+		BUSDEV_INTERRUPT, BUSDEV_TIMER, BUSDEV_EXT_IO, BUSDEV_C6273, BUSDEV_SCU, BUSDEV_PTC
 	};
 	const int nDev = sizeof(regDevs) / sizeof(regDevs[0]);
 	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
@@ -318,10 +318,10 @@ static void testIo()
 		Recorder rec;
 		b.setErrorHandler(&rec);
 		RegProbe sb, ra, k, nt;
-		b.attachReg(BUSDEV_HUC6230, &sb);
-		b.attachReg(BUSDEV_HUC6271, &ra);
+		b.attachReg(BUSDEV_C6230, &sb);
+		b.attachReg(BUSDEV_C6271, &ra);
 		b.attachReg(BUSDEV_KPORT, &k);
-		b.attachReg(BUSDEV_HUC6273, &nt);
+		b.attachReg(BUSDEV_C6273, &nt);
 		RegProbe misc[5];
 		const BusDevice miscDev[5] = { BUSDEV_EXT_RESET, BUSDEV_SCU, BUSDEV_PTC, BUSDEV_SYSTEM_CTRL, BUSDEV_TIMER };
 		for (int m = 0; m < 5; m++) b.attachReg(miscDev[m], &misc[m]);
@@ -360,7 +360,7 @@ static void testIo()
 		Core c;
 		Recorder rec;
 		c.setErrorHandler(&rec);
-		CHECK(c.attachReg(BUSDEV_HUC6273, &q));
+		CHECK(c.attachReg(BUSDEV_C6273, &q));
 		c.out32(0x500000, 0xBBBBAAAA);
 		CHECK_EQ(q.n, 2);
 		CHECK_EQ(q.wrNo[0], 0);
@@ -414,7 +414,7 @@ static void testIo()
 	{
 		Core c;
 		RegProbe sb;
-		c.attachReg(BUSDEV_HUC6230, &sb);
+		c.attachReg(BUSDEV_C6230, &sb);
 		sb.value = 0x7788;
 		CHECK_EQ(c.in8(0x102), 0);
 		CHECK_EQ(c.in16(0x104), 0);
@@ -431,7 +431,7 @@ static void testIo()
 
 	// AR/DR のデバイス
 	const struct { BusDevice dev; u32 base; } ardr[] = {
-		{ BUSDEV_HUC6261, 0x300 }, { BUSDEV_HUC6270A, 0x400 }, { BUSDEV_HUC6270B, 0x500 }, { BUSDEV_HUC6272, 0x600 }
+		{ BUSDEV_C6261, 0x300 }, { BUSDEV_C6270A, 0x400 }, { BUSDEV_C6270B, 0x500 }, { BUSDEV_C6272, 0x600 }
 	};
 	for (int i = 0; i < 4; i++) {
 		Core c;
@@ -486,7 +486,7 @@ static void testIo()
 	{
 		Core c;
 		ArDrProbe nt;
-		c.attachArDr(BUSDEV_HUC6261, &nt);
+		c.attachArDr(BUSDEV_C6261, &nt);
 		nt.value = 0xBEEF;
 		CHECK_EQ(c.in8(0x304), 0xEF);
 		CHECK_EQ(c.in8(0x305), 0xBE);
@@ -503,8 +503,8 @@ static void testIo()
 		Recorder rec;
 		c.setErrorHandler(&rec);
 		MemProbe tp, tu;
-		CHECK(c.attachMem(BUSDEV_HUC6273_TBP, &tp));
-		CHECK(c.attachMem(BUSDEV_HUC6273_TBU, &tu));
+		CHECK(c.attachMem(BUSDEV_C6273_TBP, &tp));
+		CHECK(c.attachMem(BUSDEV_C6273_TBU, &tu));
 		c.out16(0x510010, 0x1234);
 		CHECK_EQ(tp.lastOffset, 0x10);
 		CHECK_EQ(tp.lastData, 0x1234);
@@ -527,19 +527,19 @@ static void testIo()
 		RegProbe r;
 		ArDrProbe a;
 		MemProbe m;
-		CHECK(!c.attachReg(BUSDEV_HUC6261, &r));
-		CHECK(!c.attachReg(BUSDEV_HUC6273_TBP, &r));
-		CHECK(!c.attachArDr(BUSDEV_HUC6230, &a));
+		CHECK(!c.attachReg(BUSDEV_C6261, &r));
+		CHECK(!c.attachReg(BUSDEV_C6273_TBP, &r));
+		CHECK(!c.attachArDr(BUSDEV_C6230, &a));
 		CHECK(!c.attachArDr(BUSDEV_NONE, &a));
-		CHECK(!c.attachMem(BUSDEV_HUC6273, &m));
+		CHECK(!c.attachMem(BUSDEV_C6273, &m));
 		CHECK(!c.attachReg(BUSDEV_NONE, &r));
 		CHECK(!c.attachReg(BUSDEV_COUNT, &r));
 		CHECK_EQ(c.in16(0x300), 0);
 		CHECK_EQ(c.errorCount(), 1);			// 未接続のまま
-		CHECK(c.attachReg(BUSDEV_HUC6230, &r));
+		CHECK(c.attachReg(BUSDEV_C6230, &r));
 		c.out8(0x100, 1);
 		CHECK_EQ(r.writes, 1);
-		CHECK(c.attachReg(BUSDEV_HUC6230, nullptr));
+		CHECK(c.attachReg(BUSDEV_C6230, nullptr));
 		c.out8(0x100, 1);
 		CHECK_EQ(r.writes, 1);
 		CHECK_EQ(c.errorCount(), 2);
@@ -549,8 +549,8 @@ static void testIo()
 	{
 		Core d;
 		ArDrProbe a, c;
-		d.attachArDr(BUSDEV_HUC6270A, &a);
-		d.attachArDr(BUSDEV_HUC6270B, &c);
+		d.attachArDr(BUSDEV_C6270A, &a);
+		d.attachArDr(BUSDEV_C6270B, &c);
 		d.out16(0x406, 1);
 		CHECK_EQ(a.calls, 1);
 		d.out16(0x500, 2);
@@ -598,8 +598,8 @@ static void testWait()
 	// I/O は固定。デバイスへの1回のアクセスが4（16ビットのアクセスは、幅に関係なく1回）
 	ArDrProbe nt;
 	RegProbe sb, ext;
-	b.attachArDr(BUSDEV_HUC6261, &nt);
-	b.attachReg(BUSDEV_HUC6230, &sb);
+	b.attachArDr(BUSDEV_C6261, &nt);
+	b.attachReg(BUSDEV_C6230, &sb);
 	b.attachReg(BUSDEV_EXT_IO, &ext);
 	b.in16(0x300);
 	CHECK_EQ(b.waitCycles(), 4);
@@ -726,8 +726,8 @@ static void testWindow()
 {
 	puts("bit string window");
 	const struct { BusDevice dev; u32 rd; u32 wr; } w[] = {
-		{ BUSDEV_HUC6261, 0xA0000000, 0xB0000000 }, { BUSDEV_HUC6270A, 0xA4000000, 0xB4000000 },
-		{ BUSDEV_HUC6270B, 0xA8000000, 0xB8000000 }, { BUSDEV_HUC6272, 0xAC000000, 0xBC000000 }
+		{ BUSDEV_C6261, 0xA0000000, 0xB0000000 }, { BUSDEV_C6270A, 0xA4000000, 0xB4000000 },
+		{ BUSDEV_C6270B, 0xA8000000, 0xB8000000 }, { BUSDEV_C6272, 0xAC000000, 0xBC000000 }
 	};
 	for (int i = 0; i < 4; i++) {
 		Core c;
@@ -736,7 +736,7 @@ static void testWindow()
 		ArDrProbe p[4];
 		for (int k = 0; k < 4; k++) CHECK(c.attachArDr(w[k].dev, &p[k]));
 		ArDrProbe *d = &p[i];
-		bool is6272 = (w[i].dev == BUSDEV_HUC6272);
+		bool is6272 = (w[i].dev == BUSDEV_C6272);
 		d->value = 0x3000;
 
 		// 読み出しは DR。窓の中のアドレスは見ない
@@ -801,7 +801,7 @@ static void testWindow()
 		Recorder rec;
 		c.setErrorHandler(&rec);
 		ArDrProbe b;
-		CHECK(c.attachArDr(BUSDEV_HUC6270B, &b));
+		CHECK(c.attachArDr(BUSDEV_C6270B, &b));
 		CHECK_EQ(c.read16(0xA4000000), 0);
 		c.write32(0xB0000000, 1);
 		CHECK_EQ(rec.list.size(), 2);

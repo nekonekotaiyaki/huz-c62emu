@@ -41,6 +41,13 @@ Machine::Machine(
 	// 破棄しない 
 	mInput = input;
 
+	// CPU、バス、バスに乗るデバイス。バスが先、次に CPU、次に ITC（CPU に INT、NMI を出す） 
+	mBus = new bus::Core();
+	mCPU = new v810::Core(mBus);
+	mITC = new itc::Core(mCPU);
+	mTMC = new tmc::Core();
+	mKPORT = new kport::Core(input);
+
 	// SoundBox
 	mSB = new c6230::Core(sb);
 
@@ -61,7 +68,8 @@ Machine::Machine(
 
 	// New鉄観音 
 	mNT = new c6261::Core(
-		nullptr,
+		mCPU,
+		mTMC,
 		mSB->psg(),
 		vce,
 		vdcsel,
@@ -69,12 +77,6 @@ Machine::Machine(
 		mSUP[1],
 		mAURORA,
 		mKING);
-
-	// バスと、バスに乗るデバイス。CPU は、まだ載せない（割り込みは ITC で止まる） 
-	mBus = new bus::Core();
-	mITC = new itc::Core(nullptr);
-	mTMC = new tmc::Core();
-	mKPORT = new kport::Core(input);
 
 	// デバイスの割り込み出力を、ITC の要求線につなぐ 
 	mTMC->setIrqLine(mITC->irqLine(ITC_LINE_TIMER));
@@ -109,7 +111,8 @@ Machine::Machine(
 		}
 	}
 
-	// リセットの順。ITC が先（デバイスは、リセットで要求線を下げる） 
+	// リセットの順。CPU、ITC が先（デバイスは、リセットで要求線を下げる） 
+	AddDevice(mCPU);
 	AddDevice(mITC);
 	AddDevice(mTMC);
 	AddDevice(mKPORT);
@@ -134,6 +137,7 @@ Machine::~Machine()
 
 	// 要求線とバスは、つながっているデバイスより後 
 	delete mITC;
+	delete mCPU;
 	delete mBus;
 }
 //--------------------------------------------------------------------------------------------------
