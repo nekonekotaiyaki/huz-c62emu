@@ -79,11 +79,24 @@ Machine::Machine(
 	// デバイスの割り込み出力を、ITC の要求線につなぐ 
 	mTMC->setIrqLine(mITC->irqLine(ITC_LINE_TIMER));
 	mKPORT->setIrqLine(mITC->irqLine(ITC_LINE_KPORT));
+	mSUP[0]->setIrqLine(mITC->irqLine(ITC_LINE_C6270A));
+	mSUP[1]->setIrqLine(mITC->irqLine(ITC_LINE_C6270B));
+	mKING->setIrqLine(mITC->irqLine(ITC_LINE_C6272));
+	mAURORA->setIrqLine(mITC->irqLine(ITC_LINE_C6273));
 
 	// バスに取り付ける 
 	mBus->attachReg(bus::BUSDEV_INTERRUPT, mITC);
 	mBus->attachReg(bus::BUSDEV_TIMER, mTMC);
 	mBus->attachReg(bus::BUSDEV_KPORT, mKPORT);
+	mBus->attachReg(bus::BUSDEV_C6230, mSB);
+	mBus->attachReg(bus::BUSDEV_C6271, mRAINBOW);
+	mBus->attachArDr(bus::BUSDEV_C6261, mNT);
+	mBus->attachArDr(bus::BUSDEV_C6270A, mSUP[0]);
+	mBus->attachArDr(bus::BUSDEV_C6270B, mSUP[1]);
+	mBus->attachArDr(bus::BUSDEV_C6272, mKING);
+	mBus->attachReg(bus::BUSDEV_C6273, mAURORA);
+	mBus->attachMem(bus::BUSDEV_C6273_TBP, mAURORA->texPacked());
+	mBus->attachMem(bus::BUSDEV_C6273_TBU, mAURORA->texUnpacked());
 
 	// K-PORT につなぐ装置 
 	for (u32 port = 0; port < KPORT_PORT_COUNT; port++) {
@@ -111,8 +124,6 @@ Machine::~Machine()
 {
 	delete mKPORT;
 	delete mTMC;
-	delete mITC;
-	delete mBus;
 	delete mSB;
 	delete mSUP[0];
 	delete mSUP[1];
@@ -120,6 +131,10 @@ Machine::~Machine()
 	delete mRAINBOW;
 	delete mAURORA;
 	delete mNT;
+
+	// 要求線とバスは、つながっているデバイスより後 
+	delete mITC;
+	delete mBus;
 }
 //--------------------------------------------------------------------------------------------------
 // reset

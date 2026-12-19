@@ -66,12 +66,12 @@ enum BusTargetKind {
 enum BusDevice {
 	BUSDEV_NONE = 0,
 	BUSDEV_KPORT,			// Kポート
-	BUSDEV_HUC6230,
-	BUSDEV_HUC6271,
-	BUSDEV_HUC6261,
-	BUSDEV_HUC6270A,		// HuC6270 #A
-	BUSDEV_HUC6270B,		// HuC6270 #B
-	BUSDEV_HUC6272,
+	BUSDEV_C6230,
+	BUSDEV_C6271,
+	BUSDEV_C6261,
+	BUSDEV_C6270A,			// HuC6270 #A
+	BUSDEV_C6270B,			// HuC6270 #B
+	BUSDEV_C6272,
 	BUSDEV_EXT_RESET,		// 拡張バスリセット
 	BUSDEV_SCU,				// シリアルコントローラ
 	BUSDEV_PTC,				// PTC（カウンタ）
@@ -79,9 +79,9 @@ enum BusDevice {
 	BUSDEV_INTERRUPT,		// 割り込みコントローラ（内部）
 	BUSDEV_TIMER,			// タイマ（内部）
 	BUSDEV_EXT_IO,			// 拡張I/O
-	BUSDEV_HUC6273,			// HuC6273 のレジスタ
-	BUSDEV_HUC6273_TBP,		// HuC6273 のテクスチャバッファ直接アクセス（パックモード、64Kバイト）
-	BUSDEV_HUC6273_TBU,		// HuC6273 のテクスチャバッファ直接アクセス（アンパックモード、128Kバイト）
+	BUSDEV_C6273,			// HuC6273 のレジスタ
+	BUSDEV_C6273_TBP,		// HuC6273 のテクスチャバッファ直接アクセス（パックモード、64Kバイト）
+	BUSDEV_C6273_TBU,		// HuC6273 のテクスチャバッファ直接アクセス（アンパックモード、128Kバイト）
 	BUSDEV_DBPIO,			// デバッガ・パラレルポート（メモリ空間だけ）
 	BUSDEV_COUNT
 };

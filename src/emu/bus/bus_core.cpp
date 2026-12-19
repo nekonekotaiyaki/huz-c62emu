@@ -17,12 +17,12 @@ struct IOENTRY {
 
 static const IOENTRY sIoMap[] = {
 	{ 0x00000000u, BUSDEV_KPORT },
-	{ 0x00000100u, BUSDEV_HUC6230 },
-	{ 0x00000200u, BUSDEV_HUC6271 },
-	{ 0x00000300u, BUSDEV_HUC6261 },
-	{ 0x00000400u, BUSDEV_HUC6270A },
-	{ 0x00000500u, BUSDEV_HUC6270B },
-	{ 0x00000600u, BUSDEV_HUC6272 },
+	{ 0x00000100u, BUSDEV_C6230 },
+	{ 0x00000200u, BUSDEV_C6271 },
+	{ 0x00000300u, BUSDEV_C6261 },
+	{ 0x00000400u, BUSDEV_C6270A },
+	{ 0x00000500u, BUSDEV_C6270B },
+	{ 0x00000600u, BUSDEV_C6272 },
 	{ 0x00000700u, BUSDEV_EXT_RESET },		// 0700〜071F（0700 のみ）
 	{ 0x00000720u, BUSDEV_SCU },			// 0720〜072F（SYSBOARD.H。FXGA 資料にない）
 	{ 0x00000730u, BUSDEV_PTC },			// 0730〜073F（SYSBOARD.H。FXGA 資料にない）
@@ -33,16 +33,16 @@ static const IOENTRY sIoMap[] = {
 	{ 0x00001000u, BUSDEV_NONE },			// 1000〜3F_FFFF
 	{ 0x00400000u, BUSDEV_EXT_IO },			// 40_0000〜40_00FF
 	{ 0x00400100u, BUSDEV_NONE },			// 拡張I/O（Reserved）
-	{ 0x00500000u, BUSDEV_HUC6273 },		// 50_0000〜50_FFFF（レジスタ）
-	{ 0x00510000u, BUSDEV_HUC6273_TBP },	// 51_0000〜51_FFFF（テクスチャバッファ、パックモード、64Kバイト）
-	{ 0x00520000u, BUSDEV_HUC6273_TBU },	// 52_0000〜53_FFFF（テクスチャバッファ、アンパックモード、128Kバイト）
+	{ 0x00500000u, BUSDEV_C6273 },			// 50_0000〜50_FFFF（レジスタ）
+	{ 0x00510000u, BUSDEV_C6273_TBP },		// 51_0000〜51_FFFF（テクスチャバッファ、パックモード、64Kバイト）
+	{ 0x00520000u, BUSDEV_C6273_TBU },		// 52_0000〜53_FFFF（テクスチャバッファ、アンパックモード、128Kバイト）
 	{ 0x00540000u, BUSDEV_NONE },			// 54_0000〜3FFF_FFFF（拡張I/O の Reserved を含む）
 };
 #define	IO_MAP_COUNT	((u32)(sizeof(sIoMap) / sizeof(sIoMap[0])))
 
 // ビットストリング用の窓の中のデバイス（bit27-26 の値で引く）
 static const BusDevice sWinDevice[BUS_WIN_COUNT] = {
-	BUSDEV_HUC6261, BUSDEV_HUC6270A, BUSDEV_HUC6270B, BUSDEV_HUC6272
+	BUSDEV_C6261, BUSDEV_C6270A, BUSDEV_C6270B, BUSDEV_C6272
 };
 
 // レジスタ表の1行。offset は、デバイスの区画の先頭からのバイト数。
@@ -723,7 +723,7 @@ bool Core::FindReg(BusDevice device, u32 offset, bool isWrite, s32 *no)
 u32 Core::WinOffset(BusDevice device, u32 addr)
 {
 	u32 off = 4 + (addr & 1);
-	if (device == BUSDEV_HUC6272) {
+	if (device == BUSDEV_C6272) {
 		off += (addr & 2);
 	}
 	return (off);
