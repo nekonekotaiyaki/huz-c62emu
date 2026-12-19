@@ -29,11 +29,16 @@ Core::Core(IInput *input)
 	mIrq = nullptr;
 	mIrqOut = false;
 
-	// 初期値は、両ポートともパッド（プレイヤーはポート番号と同じ） 
+	// 初期値は、両ポートとも、なにもつながっていない 
 	for (u32 i = 0; i < KPORT_PORT_COUNT; i++) {
-		mPort[i].dev = KPORT_DEV_PAD;
-		mPort[i].firstPlayer = i;
-		mPort[i].taps = 1;
+		mPort[i].dev = KPORT_DEV_NONE;
+		mPort[i].unit.dev = KPORT_DEV_NONE;
+		mPort[i].unit.id = 0;
+		for (u32 k = 0; k < KPORT_TAP_MAX; k++) {
+			mPort[i].tap[k].dev = KPORT_DEV_NONE;
+			mPort[i].tap[k].id = 0;
+		}
+		mPort[i].taps = KPORT_TAP_MIN;
 		mPort[i].tapIndex = 0;
 	}
 }
@@ -126,28 +131,59 @@ void Core::writeReg(u32 no, u16 data)
 }
 //--------------------------------------------------------------------------------------------------
 // setDevice
-// Desc		: ポートにつなぐ装置を決める。マルチタップの位置は先頭に戻る
+// Desc		: ポートにつなぐ装置（パッド、マウス、なし）を決める。マルチタップの位置は先頭に戻る
 // Param	: ポート番号（0、1）
-//			: 装置
-//			: IInput に渡す最初のプレイヤー番号
-//			: マルチタップの台数（1〜5に丸める）
+//			: 装置（NONE、PAD、MOUSE。それ以外は何もしない）
+//			: IInput に渡す定義の番号（パッドは padId、マウスは mouseId）
 // Return	: なし
 //--------------------------------------------------------------------------------------------------
-void Core::setDevice(u32 port, KportDevice dev, u32 firstPlayer, u32 taps)
+void Core::setDevice(u32 port, KportDevice dev, u32 id)
 {
-	if (port >= KPORT_PORT_COUNT || dev < 0 || dev >= KPORT_DEV_COUNT) {
+	if (port >= KPORT_PORT_COUNT) {
 		return;
 	}
-	if (taps < KPORT_TAP_MIN) {
-		taps = KPORT_TAP_MIN;
-	}
-	if (taps > KPORT_TAP_MAX) {
-		taps = KPORT_TAP_MAX;
+	if (dev != KPORT_DEV_NONE && dev != KPORT_DEV_PAD && dev != KPORT_DEV_MOUSE) {
+		return;
 	}
 	mPort[port].dev = dev;
-	mPort[port].firstPlayer = firstPlayer;
-	mPort[port].taps = taps;
+	mPort[port].unit.dev = dev;
+	mPort[port].unit.id = id;
 	mPort[port].tapIndex = 0;
+}
+//--------------------------------------------------------------------------------------------------
+// setMultitap
+// Desc		: ポートにマルチタップをつなぐ。マルチタップの位置は先頭に戻る
+// Param	: ポート番号（0、1）
+//			: 口の0番目から順の装置（NONE は空の口。装置は NONE、PAD、MOUSE のどれか）
+//			: 口の数（1〜KPORT_TAP_MAX に丸める）
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::setMultitap(u32 port, const KPORTDEV *list, u32 count)
+{
+	if (port >= KPORT_PORT_COUNT || !list) {
+		return;
+	}
+	if (count < KPORT_TAP_MIN) {
+		count = KPORT_TAP_MIN;
+	}
+	if (count > KPORT_TAP_MAX) {
+		count = KPORT_TAP_MAX;
+	}
+
+	PORT *p = &mPort[port];
+	for (u32 k = 0; k < KPORT_TAP_MAX; k++) {
+		p->tap[k].dev = KPORT_DEV_NONE;
+		p->tap[k].id = 0;
+		if (k < count) {
+			KportDevice d = list[k].dev;
+			if (d == KPORT_DEV_PAD || d == KPORT_DEV_MOUSE) {
+				p->tap[k] = list[k];
+			}
+		}
+	}
+	p->dev = KPORT_DEV_MULTITAP;
+	p->taps = count;
+	p->tapIndex = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // setIrqLine
@@ -225,9 +261,8 @@ u32 Core::ReadDevice(u32 port)
 	}
 	switch (p->dev) {
 	case KPORT_DEV_PAD:
-		return (ReadPad(p->firstPlayer));
 	case KPORT_DEV_MOUSE:
-		return (ReadMouse(p->firstPlayer));
+		return (ReadUnit(&p->unit));
 	case KPORT_DEV_MULTITAP:
 		return (ReadTap(port));
 	default:
@@ -236,16 +271,34 @@ u32 Core::ReadDevice(u32 port)
 	return (0);
 }
 //--------------------------------------------------------------------------------------------------
-// ReadPad
-// Desc		: 標準パッドのデータ。D31〜D28 はシグネチャ、ボタンは押されていると1
-// Param	: プレイヤー番号
+// ReadUnit
+// Desc		: パッド、マウス1つぶんのデータ。NONE は0
+// Param	: 装置
 // Return	: 32ビットのデータ
 //--------------------------------------------------------------------------------------------------
-u32 Core::ReadPad(u32 player)
+u32 Core::ReadUnit(const KPORTDEV *unit)
+{
+	switch (unit->dev) {
+	case KPORT_DEV_PAD:
+		return (ReadPad(unit->id));
+	case KPORT_DEV_MOUSE:
+		return (ReadMouse(unit->id));
+	default:
+		break;
+	}
+	return (0);
+}
+//--------------------------------------------------------------------------------------------------
+// ReadPad
+// Desc		: 標準パッドのデータ。D31〜D28 はシグネチャ、ボタンは押されていると1
+// Param	: パッドの定義の番号
+// Return	: 32ビットのデータ
+//--------------------------------------------------------------------------------------------------
+u32 Core::ReadPad(u32 padId)
 {
 	u32 data = (u32)KPORT_SIG_PAD << KPORT_SIG_SHIFT;
 	for (u32 i = 0; i < sizeof(sPadButton) / sizeof(sPadButton[0]); i++) {
-		if (mInput->isButtonDown((s32)player, (s32)sPadButton[i])) {
+		if (mInput->isPadButtonDown((s32)padId, (s32)sPadButton[i])) {
 			data |= 1u << sPadButton[i];
 		}
 	}
@@ -254,14 +307,14 @@ u32 Core::ReadPad(u32 player)
 //--------------------------------------------------------------------------------------------------
 // ReadMouse
 // Desc		: マウスのデータ。D15〜D8 が X、D7〜D0 が Y（-127〜+127に張り付く）、D17=SW-R、D16=SW-L
-// Param	: プレイヤー番号
+// Param	: マウスの定義の番号
 // Return	: 32ビットのデータ
 //--------------------------------------------------------------------------------------------------
-u32 Core::ReadMouse(u32 player)
+u32 Core::ReadMouse(u32 mouseId)
 {
 	s32 dx = 0;
 	s32 dy = 0;
-	mInput->getMouseDelta((s32)player, &dx, &dy);
+	mInput->getMouseDelta((s32)mouseId, &dx, &dy);
 	if (dx < -KPORT_MOUSE_MAX) {
 		dx = -KPORT_MOUSE_MAX;
 	}
@@ -278,18 +331,18 @@ u32 Core::ReadMouse(u32 player)
 	u32 data = (u32)KPORT_SIG_MOUSE << KPORT_SIG_SHIFT;
 	data |= ((u32)dx & 0xFF) << 8;
 	data |= (u32)dy & 0xFF;
-	if (mInput->isButtonDown((s32)player, C62EMU_KP_MOUSE_L)) {
-		data |= 1u << C62EMU_KP_MOUSE_L;
+	if (mInput->isMouseButtonDown((s32)mouseId, C62EMU_KP_MOUSE_L)) {
+		data |= 1u << KPORT_MOUSE_BIT_L;
 	}
-	if (mInput->isButtonDown((s32)player, C62EMU_KP_MOUSE_R)) {
-		data |= 1u << C62EMU_KP_MOUSE_R;
+	if (mInput->isMouseButtonDown((s32)mouseId, C62EMU_KP_MOUSE_R)) {
+		data |= 1u << KPORT_MOUSE_BIT_R;
 	}
 	return (data);
 }
 //--------------------------------------------------------------------------------------------------
 // ReadTap
-// Desc		: マルチタップのデータ。クリア付き（MOD=1）の転送で1台目、クリアなしの転送で次の台。
-//			: 台数ぶん読んだあとは、マルチタップのシグネチャ
+// Desc		: マルチタップのデータ。クリア付き（MOD=1）の転送で0番目の口、クリアなしの転送で次の口。
+//			: 口の数ぶん読んだあとは、マルチタップのシグネチャ
 // Param	: ポート番号
 // Return	: 32ビットのデータ
 //--------------------------------------------------------------------------------------------------
@@ -306,7 +359,7 @@ u32 Core::ReadTap(u32 port)
 	if (p->tapIndex >= p->taps) {
 		return ((u32)KPORT_SIG_TAP << KPORT_SIG_SHIFT);
 	}
-	return (ReadPad(p->firstPlayer + p->tapIndex));
+	return (ReadUnit(&p->tap[p->tapIndex]));
 }
 
 }	// kport
