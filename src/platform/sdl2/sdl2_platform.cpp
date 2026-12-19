@@ -3,6 +3,7 @@
 // Desc		: SDL2を使ったプラットフォーム処理 
 //--------------------------------------------------------------------------------------------------
 #include "sdl2_platform.h"
+#include "sdl2_input.h"
 #include "common/logger.h"
 #include <SDL2/SDL.h>
 
@@ -58,9 +59,6 @@ void SDLPlatform::pumpEvents()
 			switch (ev.window.event) {
 			case SDL_WINDOWEVENT_FOCUS_GAINED:
 			case SDL_WINDOWEVENT_RESTORED:
-				if (mInput) {
-					mInput->updateJoystickStatus(true);
-				}
 				if (mAudio) {
 					mAudio->resume();
 				}
@@ -68,9 +66,6 @@ void SDLPlatform::pumpEvents()
 
 			case SDL_WINDOWEVENT_FOCUS_LOST:
 			case SDL_WINDOWEVENT_MINIMIZED:
-				if (mInput) {
-					mInput->updateJoystickStatus(false);
-				}
 				if (mAudio) {
 					mAudio->suspend();
 				}
@@ -79,14 +74,10 @@ void SDLPlatform::pumpEvents()
 			break;
 
 		case SDL_JOYDEVICEADDED:
-			if (mInput) {
-				mInput->updateJoystickStatus(true);
-			}
-			break;
-
 		case SDL_JOYDEVICEREMOVED:
-			if (mInput) {
-				mInput->updateJoystickStatus(false);
+			// コントローラの接続の変化は、SDL の内側だけの話。IInput には出さない 
+			if (SDLInput *input = dynamic_cast<SDLInput*>(mInput)) {
+				input->updateJoystickStatus();
 			}
 			break;
 		}

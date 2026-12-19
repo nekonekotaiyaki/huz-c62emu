@@ -55,8 +55,6 @@ public:
 	// 右が +X、下が +Y。定義がない mouseId は 0
 	virtual void getMouseDelta(s32 mouseId, s32 *dx, s32 *dy) = 0;
 
-	virtual void updateJoystickStatus(bool connected) = 0;
-
 };
 
 }	// c62emu
