@@ -42,7 +42,6 @@ public:
 		mx[mouseId] = 0;			// 読んだらクリア（IInput の約束） 
 		my[mouseId] = 0;
 	}
-	void updateJoystickStatus(bool connected) override { }
 	u32 down[12];		// パッドのボタン（ビット位置は C62EMU_KP_*） 
 	u32 mdown[12];		// マウスのボタン（ビット位置は C62EMU_KP_MOUSE_*） 
 	s32 mx[12], my[12];
