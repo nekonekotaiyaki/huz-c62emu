@@ -37,7 +37,18 @@ AdpChannel::AdpChannel()
 	mInReset = false;
 	mVolL = 0;
 	mVolR = 0;
-	reset();
+
+	// デコーダの状態は reset() で決まる（コンストラクタでは呼ばない。持ち主が呼ぶ）。それまでは0 
+	mPcmVal = 0;
+	mScaleVal = 0;
+	mScaleLv = 0;
+	for (s32 i = 0; i < 4; i++) {
+		mOutputs[i] = 0;
+		mBase[i] = 0;
+		mDelta[i] = 0;
+	}
+	mLast = 0;
+	mPhase = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // ~AdpChannel

@@ -144,15 +144,6 @@ public:
 		mStatusReg &= ~C6270_SR_MASK_FLAGS;
 	}
 
-	// 割り込み出力。フラグは許可に関係なく立ち、許可ビットは出力だけに効く。
-	// フラグ（SR）と許可の対応: CR=CC(CRのbit0)、OR=OC(bit1)、RR=RC(bit2)、VD=VC(bit3)、DS=DSC(DCRのbit0)、DV=DVC(bit1)
-	inline bool isIrqActive() {
-		u16 ie = mReg[C6270_REG_CR] & C6270_CR_MASK_IE;
-		u16 dcr = mReg[C6270_REG_DCR];
-		u16 enable = (u16)((ie & 0x07) | (((ie >> 3) & 1) << 5) | ((dcr & 0x03) << 3));
-		return (((mStatusReg & enable) & C6270_SR_MASK_FLAGS) != 0);
-	}
-
 private:
 	u16	mReg[0x14];
 	u16	mAddressReg;
