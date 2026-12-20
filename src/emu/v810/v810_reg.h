@@ -54,6 +54,7 @@
 #define	V810_EXC_ADDR_RESET		(0xFFFFFFF0u)
 #define	V810_EXC_CODE_NMI		(0xFFD0)
 #define	V810_EXC_ADDR_NMI		(0xFFFFFFD0u)
+#define	V810_EXC_ADDR_DUPLEXED	(0xFFFFFFD0u)	// 二重例外のハンドラは NMI と同じ。コードは ECR の上位16bit に入る
 #define	V810_EXC_CODE_ADTRAP	(0xFFC0)
 #define	V810_EXC_ADDR_ADTRAP	(0xFFFFFFC0u)
 #define	V810_EXC_CODE_ILLEGAL	(0xFF90)
@@ -63,6 +64,8 @@
 // 浮動小数点例外。ハンドラは共通（FFFFFF60）。FUD、FPR は V810 では例外にならない（TKCW の FUT/FPT が0）
 #define	V810_EXC_ADDR_FPU		(0xFFFFFF60u)
 #define	V810_EXC_CODE_FRO		(0xFF60)
+#define	V810_EXC_CODE_FPR		(0xFF61)		// V810 では発生しない（定義だけ）
+#define	V810_EXC_CODE_FUD		(0xFF62)		// V810 では発生しない（定義だけ）
 #define	V810_EXC_CODE_FOV		(0xFF64)
 #define	V810_EXC_CODE_FZD		(0xFF68)
 #define	V810_EXC_CODE_FIV		(0xFF70)

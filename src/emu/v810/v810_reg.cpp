@@ -94,7 +94,7 @@ void Context::raise(u32 code, u32 handler, u32 restorePc)
 		mSr[V810_SR_FEPSW] = psw & V810_PSW_WRITABLE_MASK;
 		mSr[V810_SR_ECR] = (mSr[V810_SR_ECR] & 0x0000FFFFu) | (code << 16);
 		mSr[V810_SR_PSW] = (psw | V810_PSW_NP | V810_PSW_ID) & ~V810_PSW_AE;
-		mPc = V810_EXC_ADDR_NMI;
+		mPc = V810_EXC_ADDR_DUPLEXED;
 	}
 	else {
 		mSr[V810_SR_EIPC] = restorePc & ~1u;
