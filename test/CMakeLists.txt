@@ -76,6 +76,17 @@ target_link_libraries(test_pio PRIVATE
 
 add_test(NAME test_pio COMMAND test_pio)
 
+add_executable(test_ioc
+	ioc/test_ioc.cpp
+)
+
+target_link_libraries(test_ioc PRIVATE
+	c62emu_ioc
+	c62emu_bus
+)
+
+add_test(NAME test_ioc COMMAND test_ioc)
+
 add_executable(test_c6270
 	c6270/test_c6270.cpp
 )
@@ -109,4 +120,4 @@ target_link_libraries(test_c6273 PRIVATE
 add_test(NAME test_c6273 COMMAND test_c6273)
 
 # tools/test.sh はこのターゲットだけをビルドする（テストを足したら DEPENDS に追加）
-add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc test_nmi_or test_tmc test_kport test_pio test_c6270 test_c6272 test_c6273)
+add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc test_nmi_or test_tmc test_kport test_pio test_ioc test_c6270 test_c6272 test_c6273)
