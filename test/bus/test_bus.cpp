@@ -623,6 +623,67 @@ static void testWait()
 	CHECK_EQ(b.waitCycles(), 0);
 }
 
+// SCU、PTC、拡張I/O は open。取り付けがなければ、実機で読んだ値を返して、バスエラーにしない
+static void testOpen()
+{
+	puts("open");
+	Core b;
+	Recorder r;
+	b.setErrorHandler(&r);
+
+	// 実機で読んだ範囲（16バイト）。SCU、PTC は 0、拡張I/O は FF
+	for (u32 i = 0; i < 16; i += 2) {
+		CHECK_EQ(b.in16(0x720 + i), 0x0000);
+		CHECK_EQ(b.in16(0x730 + i), 0x0000);
+		CHECK_EQ(b.in16(0x400000 + i), 0xFFFF);
+		CHECK_EQ(b.read16(0x80000720u + i), 0x0000);
+		CHECK_EQ(b.read16(0x80400000u + i), 0xFFFF);
+	}
+	// 区画の端まで。バイトと32ビットも
+	CHECK_EQ(b.in16(0x72E), 0);
+	CHECK_EQ(b.in16(0x73E), 0);
+	CHECK_EQ(b.in16(0x4000FE), 0xFFFF);
+	CHECK_EQ(b.read8(0x80400001u), 0xFF);
+	CHECK_EQ(b.read8(0x80000721u), 0x00);
+	CHECK_EQ(b.in32(0x400000), 0xFFFFFFFFu);
+	CHECK_EQ(b.in32(0x720), 0);
+	CHECK_EQ(b.errorCount(), 0);
+
+	// 書き込みは捨てる
+	b.out16(0x720, 0x1234);
+	b.out16(0x736, 0x1234);
+	b.out16(0x400000, 0x1234);
+	b.write8(0x80400003u, 0x12);
+	CHECK_EQ(b.in16(0x720), 0);
+	CHECK_EQ(b.in16(0x400000), 0xFFFF);
+	CHECK_EQ(b.errorCount(), 0);
+
+	// 区画の外は、これまでどおり Reserved
+	b.in16(0x740);
+	CHECK_EQ(b.errorCount(), 1);
+	b.in16(0x400100);
+	CHECK_EQ(b.errorCount(), 2);
+
+	// open でないデバイスは、取り付けがなければバスエラー（ほかのシステム領域）
+	b.in16(0x700);
+	CHECK_EQ(b.errorCount(), 3);
+	b.in16(0xD00);
+	CHECK_EQ(b.errorCount(), 4);
+
+	// 取り付ければ、その口が優先
+	RegProbe p;
+	p.value = 0x1234;
+	CHECK(b.attachReg(BUSDEV_SCU, &p));
+	CHECK_EQ(b.in16(0x720), 0x1234);
+	CHECK_EQ(p.reads, 1);
+	b.out16(0x720, 1);
+	CHECK_EQ(p.writes, 1);
+	// 外すと、また open
+	CHECK(b.attachReg(BUSDEV_SCU, nullptr));
+	CHECK_EQ(b.in16(0x720), 0);
+	CHECK_EQ(b.errorCount(), 4);
+}
+
 static void testDecode()
 {
 	puts("decode");
@@ -638,17 +699,11 @@ static void testDecode()
 		{ false, 0xC00, BUSERR_NOT_ATTACHED },			// システム制御 
 		{ false, 0xD00, BUSERR_NOT_ATTACHED },			// システム制御（REFMASK）
 		{ false, 0xDFE, BUSERR_NOT_ATTACHED },
-		{ false, 0x720, BUSERR_NOT_ATTACHED },			// SCU
-		{ false, 0x72E, BUSERR_NOT_ATTACHED },
-		{ false, 0x730, BUSERR_NOT_ATTACHED },			// PTC
-		{ false, 0x73E, BUSERR_NOT_ATTACHED },
 		{ false, 0x740, BUSERR_RESERVED_IO },
 		{ false, 0x7FE, BUSERR_RESERVED_IO },
 		{ false, 0xE00, BUSERR_NOT_ATTACHED },			// 割り込みコントローラ 
 		{ false, 0xF00, BUSERR_NOT_ATTACHED },			// タイマ 
 		{ false, 0x1000, BUSERR_RESERVED_IO },
-		{ false, 0x400000, BUSERR_NOT_ATTACHED },		// 拡張I/O 
-		{ false, 0x4000FF, BUSERR_NOT_ATTACHED },
 		{ false, 0x400100, BUSERR_RESERVED_IO },
 		{ false, 0x500000, BUSERR_NOT_ATTACHED },		// HuC6273 
 		{ false, 0x50FFFE, BUSERR_NOT_ATTACHED },
@@ -825,6 +880,7 @@ int main()
 	testErrors();
 	testIo();
 	testWait();
+	testOpen();
 	testDecode();
 	testPio();
 	testWindow();

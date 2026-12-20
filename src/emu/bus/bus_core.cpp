@@ -147,6 +147,11 @@ static const REGENTRY sRegsPio[] = {
 // それぞれ +0、+4 が Low、+2、+6 が High（HuC6272 だけが使う）
 #define	ARDR_SIZE		(8)
 
+// 資料がなく、実機の読み出し値だけが分かっている領域（SCU、PTC、拡張I/O）は、open にして、取り付けがなければ
+// その値を返す。実機（FXGA ボード、FXDB で読んだ）で、SCU と PTC は区画の16バイトすべてが 00、拡張I/O は FF だった
+// CAUTION: SCU、PTC は、FXGA ボードではなく PC-FX 本体用のレジスタではないか（SYSBOARD.H にだけ名前がある）。
+//          読んで 00 なのは、何もデコードしていないだけの可能性がある。拡張I/O の FF は、拡張バスに何も差して
+//          いないときの値（引き上げられている）と考えられる。書き込みの効果は不明なので捨てる
 // デバイスの口の決まり。regs が nullptr の REG は、番号をアドレスの bit1 以上（offset >> 1）にする
 // （CAUTION: 拡張I/O。資料に並びの記述がない）
 struct IODEVINFO {
@@ -154,6 +159,8 @@ struct IODEVINFO {
 	u32				width;		// バス幅（ビット）。REG のデバイスのレーンの扱いに使う
 	const REGENTRY	*regs;
 	u32				regCount;
+	bool			open;		// true なら、取り付けがないとき、バスエラーにせず openValue を読ませる（書き込みは捨てる）
+	u16				openValue;
 };
 
 static const IODEVINFO sDevInfo[BUSDEV_COUNT] = {
@@ -166,12 +173,12 @@ static const IODEVINFO sDevInfo[BUSDEV_COUNT] = {
 	{ BUSPORT_ARDR, BUS_WIDTH_16, nullptr, 0 },									// HuC6270 #1
 	{ BUSPORT_ARDR, BUS_WIDTH_16, nullptr, 0 },									// HuC6272（32ビット＝16ビット×2）
 	{ BUSPORT_REG, BUS_WIDTH_16, sRegsExtReset, REGS_COUNT(sRegsExtReset) },	// 拡張バスリセット
-	{ BUSPORT_REG, BUS_WIDTH_16, sRegsScu, REGS_COUNT(sRegsScu) },				// シリアルコントローラ
-	{ BUSPORT_REG, BUS_WIDTH_16, sRegsPtc, REGS_COUNT(sRegsPtc) },				// PTC
+	{ BUSPORT_REG, BUS_WIDTH_16, sRegsScu, REGS_COUNT(sRegsScu), true, 0x0000 },// シリアルコントローラ
+	{ BUSPORT_REG, BUS_WIDTH_16, sRegsPtc, REGS_COUNT(sRegsPtc), true, 0x0000 },// PTC
 	{ BUSPORT_REG, BUS_WIDTH_16, sRegsSysCtrl, REGS_COUNT(sRegsSysCtrl) },		// システム制御
 	{ BUSPORT_REG, BUS_WIDTH_16, sRegsInterrupt, REGS_COUNT(sRegsInterrupt) },	// 割り込みコントローラ
 	{ BUSPORT_REG, BUS_WIDTH_16, sRegsTimer, REGS_COUNT(sRegsTimer) },			// タイマ
-	{ BUSPORT_REG, BUS_WIDTH_16, nullptr, 0 },									// 拡張I/O
+	{ BUSPORT_REG, BUS_WIDTH_16, nullptr, 0, true, 0xFFFF },					// 拡張I/O
 	{ BUSPORT_REG, BUS_WIDTH_16, sRegsC6273, REGS_COUNT(sRegsC6273) },			// HuC6273 のレジスタ
 	{ BUSPORT_MEM, BUS_WIDTH_16, nullptr, 0 },									// HuC6273 のテクスチャバッファ（パック）
 	{ BUSPORT_MEM, BUS_WIDTH_16, nullptr, 0 },									// HuC6273 のテクスチャバッファ（アンパック）
@@ -784,9 +791,19 @@ void Core::WinWrite(BusDevice device, u32 addr, u32 data, u32 width)
 // IsAttached
 // Desc		: デバイスの口が取り付けてあるか
 // Param	: デバイス
-// Return	: 取り付けてあれば true
+// Return	: 取り付けてあれば true（open のデバイスは、取り付けがなくても true）
 //--------------------------------------------------------------------------------------------------
 bool Core::IsAttached(BusDevice device)
+{
+	return (sDevInfo[device].open || IsPortSet(device));
+}
+//--------------------------------------------------------------------------------------------------
+// IsPortSet
+// Desc		: デバイスの口が、実際に取り付けてあるか（open かどうかは見ない）
+// Param	: デバイス
+// Return	: 取り付けてあれば true
+//--------------------------------------------------------------------------------------------------
+bool Core::IsPortSet(BusDevice device)
 {
 	switch (sDevInfo[device].kind) {
 	case BUSPORT_REG:
@@ -943,6 +960,10 @@ u32 Core::DeviceRead(BusDevice device, u32 offset, bool *reserved)
 {
 	const IODEVINFO *info = &sDevInfo[device];
 
+	if (info->open && !IsPortSet(device)) {
+		return (info->openValue);
+	}
+
 	switch (info->kind) {
 	case BUSPORT_REG: {
 		s32 no;
@@ -980,6 +1001,10 @@ u32 Core::DeviceRead(BusDevice device, u32 offset, bool *reserved)
 void Core::DeviceWrite(BusDevice device, u32 offset, u16 data, bool *reserved)
 {
 	const IODEVINFO *info = &sDevInfo[device];
+
+	if (info->open && !IsPortSet(device)) {
+		return;
+	}
 
 	switch (info->kind) {
 	case BUSPORT_REG: {
