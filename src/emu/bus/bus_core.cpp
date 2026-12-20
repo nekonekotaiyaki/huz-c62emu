@@ -136,7 +136,7 @@ static const REGENTRY sRegsC6273[] = {
 
 // デバッガ・パラレルポート（FXGABOAD.WRI 2.3、8ビット幅）。アドレスの A2、A1 が番号（0、1、2）。
 // 3（F800_0006）は資料にないが、A2、A1 で選ぶ範囲なので含める（CAUTION）
-static const REGENTRY sRegsDbpio[] = {
+static const REGENTRY sRegsPio[] = {
 	{ 0x00, 0, 0 }, { 0x02, 1, 1 }, { 0x04, 2, 2 }, { 0x06, 3, 3 }
 };
 
@@ -174,7 +174,7 @@ static const IODEVINFO sDevInfo[BUSDEV_COUNT] = {
 	{ BUSPORT_REG, BUS_WIDTH_16, sRegsC6273, REGS_COUNT(sRegsC6273) },			// HuC6273 のレジスタ
 	{ BUSPORT_MEM, BUS_WIDTH_16, nullptr, 0 },									// HuC6273 のテクスチャバッファ（パック）
 	{ BUSPORT_MEM, BUS_WIDTH_16, nullptr, 0 },									// HuC6273 のテクスチャバッファ（アンパック）
-	{ BUSPORT_REG, BUS_WIDTH_8, sRegsDbpio, REGS_COUNT(sRegsDbpio) }			// DBPIO
+	{ BUSPORT_REG, BUS_WIDTH_8, sRegsPio, REGS_COUNT(sRegsPio) }				// PIO
 };
 
 //--------------------------------------------------------------------------------------------------
@@ -505,7 +505,7 @@ void Core::DecodeMem(u32 addr, BUSTARGET *out)
 
 		// デバッガ・パラレルポート（メモリ空間だけ）
 		out->kind = BUSTGT_IO;
-		out->device = BUSDEV_DBPIO;
+		out->device = BUSDEV_PIO;
 		out->offset = addr - BUS_PIO_BASE;
 	}
 	else if (addr >= BUS_ROM_BASE) {
@@ -679,7 +679,7 @@ void Core::AddIoWait(BusDevice device, u32 count)
 		mWait += BUS_WAIT_EXT * count;
 		return;
 	}
-	if (device == BUSDEV_DBPIO) {
+	if (device == BUSDEV_PIO) {
 		mWait += BUS_WAIT_PIO * count;
 		return;
 	}

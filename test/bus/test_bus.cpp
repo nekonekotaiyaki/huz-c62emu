@@ -380,11 +380,11 @@ static void testIo()
 		CHECK_EQ(rec.list.size(), 0);
 	}
 
-	// 8ビット幅のデバイス（DBPIO）。1回のアクセスはD7-D0の1回だけ。奇数アドレスはデバイスに届かない
+	// 8ビット幅のデバイス（PIO）。1回のアクセスはD7-D0の1回だけ。奇数アドレスはデバイスに届かない
 	{
 		Core c;
 		RegProbe sb;
-		c.attachReg(BUSDEV_DBPIO, &sb);
+		c.attachReg(BUSDEV_PIO, &sb);
 		sb.value = 0x7788;
 		CHECK_EQ(c.read8(0xF8000002), 0x88);
 		CHECK_EQ(sb.lastNo, 1);
@@ -694,7 +694,7 @@ static void testPio()
 	puts("debugger pio");
 	Core b;
 	RegProbe pio;
-	CHECK(b.attachReg(BUSDEV_DBPIO, &pio));
+	CHECK(b.attachReg(BUSDEV_PIO, &pio));
 	pio.value = 0x5A;
 	CHECK_EQ(b.read8(0xF8000000), 0x5A);
 	CHECK_EQ(pio.lastNo, 0);

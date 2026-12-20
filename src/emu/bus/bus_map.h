@@ -31,7 +31,7 @@
 #define	BUS_WIN_COUNT			(4)
 #define	BUS_WIN_DEV_SHIFT		(26)
 
-// デバッガ・パラレルポート（DBPIO）。メモリ空間だけにあって、I/O空間には無い。8ビット幅。
+// デバッガ・パラレルポート（PIO。基板のマニュアルでは DBPIO）。メモリ空間だけにあって、I/O空間には無い。8ビット幅。
 // F800_0000（A2=A1=0）、F800_0002（A2=0、A1=1）、F800_0004（A2=1、A1=0）の3つ。F800_0006 は資料にない
 // CAUTION: 領域の大きさは資料にない。8バイトとしている（A2、A1 で選ぶ範囲）
 #define	BUS_PIO_BASE			(0xF8000000u)
@@ -59,7 +59,7 @@
 // モデル化しない）。読み出しも同じにした（CAUTION）。拡張バスは4クロック
 #define	BUS_WAIT_IO				(4)
 #define	BUS_WAIT_EXT			(2)
-// DBPIO の待ちは資料にない（CAUTION）。I/O と同じにした
+// PIO の待ちは資料にない（CAUTION）。I/O と同じにした
 #define	BUS_WAIT_PIO			(4)
 
 #endif	// __C62EMU_BUS_MAP_H__
