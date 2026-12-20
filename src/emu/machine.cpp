@@ -50,6 +50,7 @@ Machine::Machine(
 	mTMC = new tmc::Core();
 	mKPORT = new kport::Core(input);
 	mPIO = new pio::Core();
+	mIOC = new ioc::Core();
 
 	// SoundBox
 	mSB = new c6230::Core(sb);
@@ -96,6 +97,10 @@ Machine::Machine(
 	mBus->attachReg(bus::BUSDEV_TIMER, mTMC);
 	mBus->attachReg(bus::BUSDEV_KPORT, mKPORT);
 	mBus->attachReg(bus::BUSDEV_PIO, mPIO);
+	// IOC は、拡張バスリセット（0700）とシステム制御（0C00〜）の2つの区画を、1つの口で受ける 
+	mBus->attachReg(bus::BUSDEV_EXT_RESET, mIOC);
+	mBus->attachReg(bus::BUSDEV_SYSTEM_CTRL, mIOC);
+	mBus->setSupArWatch(mIOC);
 	mBus->attachReg(bus::BUSDEV_C6230, mSB);
 	mBus->attachReg(bus::BUSDEV_C6271, mRAINBOW);
 	mBus->attachArDr(bus::BUSDEV_C6261, mNT);
@@ -123,6 +128,7 @@ Machine::Machine(
 	AddDevice(mTMC);
 	AddDevice(mKPORT);
 	AddDevice(mPIO);
+	AddDevice(mIOC);
 }
 //--------------------------------------------------------------------------------------------------
 // pioHost
@@ -142,6 +148,7 @@ IPioHost *Machine::pioHost()
 //--------------------------------------------------------------------------------------------------
 Machine::~Machine()
 {
+	delete mIOC;
 	delete mPIO;
 	delete mKPORT;
 	delete mTMC;

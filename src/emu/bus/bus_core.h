@@ -22,6 +22,8 @@
 //   - 主メモリの取り付けサイズの外、末尾をまたぐアクセスは Reserved 扱い
 //   - 拡張バスリセット、システム制御、SCU、PTC、拡張I/Oは16ビット幅とした（拡張バス上のデバイスと同じと推論）（割り込みコントローラ、タイマ、
 //     K-PORT は VLIB.A が .h/.w で触るので確定。PIO は8ビット幅と資料にある）
+//   - HuC6270 の AR への書き込みは、ISupArWatch（IOC の 7AR 保持）にも知らせる。書き込みのたびに、
+//     デバイスに渡す前に呼ぶ（AR は バイト +0 の16ビット。ビットストリングの窓は DR だけなので対象外）
 //   - システム制御の D00（REFMASK）、D40（IO_WAIT）、D80（KCS）、SCU（0720〜）、PTC（0730〜）は、
 //     SYSBOARD.H にだけある。FXGA 資料にない。PIO の F800_0006 も資料にない（A2=A1=1）
 //   - HuC6230、HuC6271 は書き込み専用（ライブラリに読み出しがない）。読むと0
@@ -45,6 +47,7 @@
 #include "interface/iregport.h"
 #include "interface/iardrport.h"
 #include "interface/imemport.h"
+#include "interface/isuparwatch.h"
 #include "bus_map.h"
 #include "bus_error.h"
 
@@ -130,6 +133,10 @@ public:
 	// バスエラー（範囲外アクセス）の通知先。nullptr なら通知しない（数えるだけ）
 	void setErrorHandler(IBusErrorHandler *handler);
 
+	// HuC6270 の AR への書き込みを知らせる先（IOC の 7AR 用）。nullptr なら知らせない。
+	// 書き込みごとに、HuC6270 へ渡す前に呼ぶ（HuC6270 #0、#1 の AR（バイト +0）だけ）
+	void setSupArWatch(ISupArWatch *watch);
+
 	// 検出したバスエラーの数
 	inline u32 errorCount() {
 		return (mErrorCount);
@@ -191,6 +198,7 @@ private:
 	std::vector<u8>	mRom;
 	u32	mRomMask;
 	IBusErrorHandler	*mHandler;
+	ISupArWatch	*mSupArWatch;
 	u32	mErrorCount;
 	u32	mWait;
 	IRegPort	*mReg[BUSDEV_COUNT];

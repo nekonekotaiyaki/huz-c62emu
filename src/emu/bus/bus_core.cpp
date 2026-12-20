@@ -80,13 +80,14 @@ static const REGENTRY sRegsC6271[] = {
 };
 
 // 拡張バスリセット（IO_IO_RESET。拡張バスとバックアップメモリ拡張バスへのリセット信号。bit0 の ERST）
+// 番号は7（システム制御の0〜6の続き。同じ IOC の口に、2つの区画をつなぐため）
 // CAUTION: 幅は資料にない。拡張バス上のデバイス（HuC6273 など）と同じ16ビットと推論した
 static const REGENTRY sRegsExtReset[] = {
-	{ 0x00, 0, 0 }
+	{ 0x00, 7, 7 }
 };
 
 // システム制御（C00〜）。7up A/B のアドレス保持、バックアップ、バージョン、リフレッシュマスク、
-// I/Oウェイト設定、K-PORT クロック。番号は0〜6。D00 以降は SYSBOARD.H にあって、FXGA 資料にない
+// I/Oウェイト設定、K-PORT クロック。番号は0〜6（拡張バスリセットが7）。D00 以降は SYSBOARD.H にあって、FXGA 資料にない
 // CAUTION: IO_WAIT（D40）が書き換え可能なら、I/Oのウェイトは固定ではない。今は値を保持するだけで、反映しない
 static const REGENTRY sRegsSysCtrl[] = {
 	{ 0x00, 0, 0 }, { 0x40, 1, 1 }, { 0x80, 2, 2 }, { 0xC0, 3, 3 },
@@ -191,6 +192,7 @@ Core::Core(u32 ramSize)
 	mRam.assign(ramSize, 0);
 	mRomMask = 0;
 	mHandler = nullptr;
+	mSupArWatch = nullptr;
 	mErrorCount = 0;
 	mWait = 0;
 	for (u32 i = 0; i < BUSDEV_COUNT; i++) {
@@ -297,6 +299,16 @@ bool Core::attachMem(BusDevice device, IMemPort *port)
 void Core::setErrorHandler(IBusErrorHandler *handler)
 {
 	mHandler = handler;
+}
+//--------------------------------------------------------------------------------------------------
+// setSupArWatch
+// Desc		: HuC6270 の AR 書き込みの通知先を設定する。nullptr なら通知しない
+// Param	: 通知先
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::setSupArWatch(ISupArWatch *watch)
+{
+	mSupArWatch = watch;
 }
 //--------------------------------------------------------------------------------------------------
 // read8 
@@ -990,6 +1002,14 @@ void Core::DeviceWrite(BusDevice device, u32 offset, u16 data, bool *reserved)
 			mArDr[device]->writeDR((offset >> 1) & 1, data);
 		}
 		else {
+			if ((mSupArWatch != nullptr) && ((offset & 2) == 0)) {
+				if (device == BUSDEV_C6270A) {
+					mSupArWatch->onArWrite(0, data);
+				}
+				else if (device == BUSDEV_C6270B) {
+					mSupArWatch->onArWrite(1, data);
+				}
+			}
 			mArDr[device]->writeAR((offset >> 1) & 1, data);
 		}
 		return;

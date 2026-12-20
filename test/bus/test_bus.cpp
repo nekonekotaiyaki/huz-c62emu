@@ -261,7 +261,7 @@ static void testIo()
 		{ BUSDEV_PTC, 0x734, 2, 2, false }, { BUSDEV_PTC, 0x736, 3, 3, false },
 		{ BUSDEV_SYSTEM_CTRL, 0xD00, 4, 4, false }, { BUSDEV_SYSTEM_CTRL, 0xD40, 5, 5, false },
 		{ BUSDEV_SYSTEM_CTRL, 0xD80, 6, 6, false },
-		{ BUSDEV_EXT_RESET, 0x700, 0, 0, false },
+		{ BUSDEV_EXT_RESET, 0x700, 7, 7, false },
 		{ BUSDEV_SYSTEM_CTRL, 0xC00, 0, 0, false }, { BUSDEV_SYSTEM_CTRL, 0xC40, 1, 1, false },
 		{ BUSDEV_SYSTEM_CTRL, 0xC80, 2, 2, false }, { BUSDEV_SYSTEM_CTRL, 0xCC0, 3, 3, false },
 		{ BUSDEV_INTERRUPT, 0xE00, 0, 0, false }, { BUSDEV_INTERRUPT, 0xE40, 1, 1, false },

@@ -19,6 +19,7 @@
 #include "tmc/tmc_core.h"
 #include "kport/kport_core.h"
 #include "pio/pio_core.h"
+#include "ioc/ioc_core.h"
 #include "c6261/c6261_core.h"
 #include "c6270/c6270_core.h"
 #include "c6271/c6271_core.h"
@@ -69,6 +70,7 @@ private:
 	tmc::Core	*mTMC;
 	kport::Core	*mKPORT;
 	pio::Core	*mPIO;
+	ioc::Core	*mIOC;
 	NmiOr		*mNmiOr;
 
 	// reset() で順に呼ぶデバイス 
