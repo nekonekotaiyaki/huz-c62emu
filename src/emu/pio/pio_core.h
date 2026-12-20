@@ -17,7 +17,11 @@
 //   - リセットで、出力バッファは空、データは 0、ビット4、5 は 0。ホストが出している線（データ、ストローブ、
 //     応答）は、ボードのリセットでは変わらない
 //   - ホストの線の初期値は、ストローブ、応答が 1（無効）、データが 0
-//   - ホストからのブレーク（NMI）は、まだ作っていない
+//   - ホストのブレーク線が 0 の間、CPU に NMI を出す（IIrqLine）。CPU は NMI を立ち上がりで1回受け付けるので、
+//     ホストが線を 0 にして戻すと、1回の NMI になる。実機で CTRL+B のブレークのあと、ECR の FECC が FFD0（NMI）、
+//     FEPC が止まった位置だったことから。線の向きは、ホスト側ドライバの動きからの推測。ITC は通らない
+//     （基板上のつながりは資料にない）。F800_0004 のビット5 との関係は不明（NMI のマスクかもしれない）
+//   - ブレーク線の初期値は 1（無効）。ボードのリセットでは変わらない
 //--------------------------------------------------------------------------------------------------
 #ifndef	__C62EMU_PIO_CORE_H__
 #define	__C62EMU_PIO_CORE_H__
@@ -26,6 +30,7 @@
 #include "interface/idevice.h"
 #include "interface/iregport.h"
 #include "interface/ipio.h"
+#include "interface/iirqline.h"
 #include "pio_reg.h"
 
 namespace c62emu {
@@ -48,9 +53,13 @@ public:
 	virtual void setData(u8 data) override;
 	virtual void setStrobe(bool level) override;
 	virtual void setAck(bool level) override;
+	virtual void setBreak(bool level) override;
 	virtual u8 getData() const override;
 	virtual bool isOutputFull() const override;
 	virtual bool getBoardAck() const override;
+
+	// NMI の出力先（破棄しない）。つながないと、NMI は出さない 
+	void setNmiLine(IIrqLine *line);
 
 private:
 	// ボードが持つ状態（リセットで変わる） 
@@ -62,6 +71,10 @@ private:
 	u8		mDataIn;
 	bool	mStrobe;
 	bool	mAck;
+	bool	mBreak;
+
+	// NMI 
+	IIrqLine	*mNmiLine;
 };
 
 }	// pio

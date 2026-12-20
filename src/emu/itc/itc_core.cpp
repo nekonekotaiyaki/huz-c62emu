@@ -17,13 +17,14 @@ static const u32 sInitLevel[ITC_LINE_COUNT] = { 7, 6, 5, 4, 3, 2, 1 };
 //--------------------------------------------------------------------------------------------------
 // Core
 // Desc		: コンストラクタ
-// Param	: INT、NMI の出力先。nullptr なら出さない（確認用の状態だけ更新する）
+// Param	: INT の出力先。nullptr なら出さない（確認用の状態だけ更新する）
 // Return	: なし
 //--------------------------------------------------------------------------------------------------
 Core::Core(ICpu *cpu)
 {
 	// 破棄しちゃダメ 
 	mCpu = cpu;
+	mNmiLine = nullptr;
 
 	mReq = 0;
 	mOutInt = false;
@@ -103,6 +104,19 @@ void Core::writeReg(u32 no, u16 data)
 	case ITC_REG_ILR1:
 		WriteLevels(no - ITC_REG_ILR0, data);
 		break;
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// setNmiLine
+// Desc		: NMI の出力先を設定する
+// Param	: 出力先（破棄しない）。nullptr なら出さない
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::setNmiLine(IIrqLine *line)
+{
+	mNmiLine = line;
+	if (mNmiLine && mOutNmi) {
+		mNmiLine->setIrq(true);
 	}
 }
 //--------------------------------------------------------------------------------------------------
@@ -215,8 +229,8 @@ void Core::Update()
 	}
 	if (mAerr != mOutNmi) {
 		mOutNmi = mAerr;
-		if (mCpu) {
-			mCpu->setNmi(mAerr);
+		if (mNmiLine) {
+			mNmiLine->setIrq(mAerr);
 		}
 	}
 }

@@ -164,6 +164,51 @@ static void testObserved()
 	CHECK_EQ(c.readReg(PIO_REG_CTRL), 0xFF);
 }
 
+// NMI の出力先 
+class NmiProbe : public IIrqLine {
+public:
+	NmiProbe() : asserted(false), calls(0) { }
+	void setIrq(bool a) override { asserted = a; calls++; }
+	bool asserted;
+	int calls;
+};
+
+static void testBreak()
+{
+	puts("break");
+	pio::Core c;
+	NmiProbe nmi;
+	c.setNmiLine(&nmi);
+	c.reset();
+
+	// 初期値は無効。ホストが 0 にしている間だけ NMI。戻すと下がる 
+	CHECK(!nmi.asserted);
+	c.setBreak(false);
+	CHECK(nmi.asserted);
+	CHECK_EQ(nmi.calls, 1);
+	c.setBreak(false);
+	CHECK_EQ(nmi.calls, 1);
+	c.setBreak(true);
+	CHECK(!nmi.asserted);
+	CHECK_EQ(nmi.calls, 2);
+
+	// ボードのリセットでは、ブレーク線は変わらない。NMI も出し直さない 
+	c.setBreak(false);
+	c.reset();
+	CHECK(nmi.asserted);
+	CHECK_EQ(nmi.calls, 3);
+
+	// 出力先をつなぐ前から有効だったら、つないだときに出す。つながなくても動く 
+	pio::Core d;
+	d.setBreak(false);
+	NmiProbe late;
+	d.setNmiLine(&late);
+	CHECK(late.asserted);
+	pio::Core e;
+	e.setBreak(false);
+	e.setBreak(true);
+}
+
 static void testBus()
 {
 	puts("via bus");
@@ -196,6 +241,7 @@ int main()
 	testCtrlBits();
 	testReset();
 	testObserved();
+	testBreak();
 	testBus();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);

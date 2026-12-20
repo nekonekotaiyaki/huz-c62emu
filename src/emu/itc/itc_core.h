@@ -2,7 +2,7 @@
 // File		: itc_core.h
 // Desc		: 割り込みコントローラ（ITC）
 //			: 周辺チップの割り込み要求線とタイマの要求を、マスクとレベルを掛けて1本のINT（レベル付き）にまとめる。
-//			: CPU のアドレスエラーは NMI の要因で、ISR に残す
+//			: CPU のアドレスエラーは NMI の要因で、ISR に残す。NMI は IIrqLine に出す（つながり先は知らない）
 //
 // 【資料にない、または推測で決めた点（CAUTION の一覧）】
 //   - ISR のビット位置は D7=AERR、D6=TM、D5=EX、D4=KP、D3=7A、D2=72、D1=7B、D0=73 とした
@@ -42,6 +42,9 @@ public:
 	// デバイスにつなぐ要求線。デバイスは、これに setIrq() するだけ
 	IIrqLine *irqLine(ItcLine line);
 
+	// NMI の出力先。つながないと、NMI は出さない（確認用の状態だけ更新する）
+	void setNmiLine(IIrqLine *line);
+
 	// CPU が検出したアドレスエラー。ISR の D7 に立て、NMI を出す。IO_ADRERR_CLR を書くまで保持する
 	void setAddressError();
 
@@ -78,6 +81,7 @@ private:
 	void Update();
 
 	ICpu	*mCpu;
+	IIrqLine	*mNmiLine;
 	Line	*mLine[ITC_LINE_COUNT];
 	u32		mReq;		// 要求線の状態（ビット位置は ITC_LINE_*）
 	u32		mMask;		// IMR（1で禁止）
