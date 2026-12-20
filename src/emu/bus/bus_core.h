@@ -11,6 +11,9 @@
 //
 // 【資料にない、または推測で決めた点（CAUTION の一覧）】
 //   - Reserved、取り付けなしの読み出しは0。書き込みは捨てる
+//   - SCU、PTC、拡張I/O は「open」。取り付けがなければ、バスエラーにせず、実機で読んだ値を返す
+//     （SCU と PTC は 0、拡張I/O は FFFF。区画の全体。書き込みは捨てる）。PC-FX 本体用のレジスタで、
+//     FXGA にはないのかもしれない（SYSBOARD.H にだけ名前がある）。取り付ければ、その口が優先
 //   - 取り付けのないデバイスの領域は取り付けなしとしてバスエラー、Reserved の領域は Reserved
 //     としてバスエラーにする
 //   - ビットストリング用の窓（A000_0000〜 がリード、B000_0000〜 がライト）は、デバイスの DR に当たる
@@ -184,6 +187,7 @@ private:
 	u32 WinRead(BusDevice device, u32 addr, u32 width);
 	void WinWrite(BusDevice device, u32 addr, u32 data, u32 width);
 	bool IsAttached(BusDevice device);
+	bool IsPortSet(BusDevice device);
 	u32 IoRead(BusDevice device, u32 offset, u32 width, BusAccess access, u32 addr);
 	void IoWrite(BusDevice device, u32 offset, u32 data, u32 width, BusAccess access, u32 addr);
 	u32 IoReadHalf(BusDevice device, u32 offset, u32 width, bool *reserved);
