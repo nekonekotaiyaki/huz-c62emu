@@ -47,6 +47,7 @@ Machine::Machine(
 	mITC = new itc::Core(mCPU);
 	mTMC = new tmc::Core();
 	mKPORT = new kport::Core(input);
+	mPIO = new pio::Core();
 
 	// SoundBox
 	mSB = new c6230::Core(sb);
@@ -90,6 +91,7 @@ Machine::Machine(
 	mBus->attachReg(bus::BUSDEV_INTERRUPT, mITC);
 	mBus->attachReg(bus::BUSDEV_TIMER, mTMC);
 	mBus->attachReg(bus::BUSDEV_KPORT, mKPORT);
+	mBus->attachReg(bus::BUSDEV_PIO, mPIO);
 	mBus->attachReg(bus::BUSDEV_C6230, mSB);
 	mBus->attachReg(bus::BUSDEV_C6271, mRAINBOW);
 	mBus->attachArDr(bus::BUSDEV_C6261, mNT);
@@ -116,6 +118,17 @@ Machine::Machine(
 	AddDevice(mITC);
 	AddDevice(mTMC);
 	AddDevice(mKPORT);
+	AddDevice(mPIO);
+}
+//--------------------------------------------------------------------------------------------------
+// pioHost
+// Desc		: PIO のホスト側の口を返す。デバッガ（ホスト側のアプリ）が、線を動かすために使う 
+// Param	: なし 
+// Return	: ホスト側の口（Machine が持つ。破棄しない） 
+//--------------------------------------------------------------------------------------------------
+IPioHost *Machine::pioHost()
+{
+	return (mPIO);
 }
 //--------------------------------------------------------------------------------------------------
 // ~Machine
@@ -125,6 +138,7 @@ Machine::Machine(
 //--------------------------------------------------------------------------------------------------
 Machine::~Machine()
 {
+	delete mPIO;
 	delete mKPORT;
 	delete mTMC;
 	delete mSB;

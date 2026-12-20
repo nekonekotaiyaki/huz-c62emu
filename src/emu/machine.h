@@ -12,11 +12,13 @@
 #include "interface/irasterizer.h"
 #include "interface/isoundbox.h"
 #include "interface/idevice.h"
+#include "interface/ipio.h"
 #include "bus/bus_core.h"
 #include "v810/v810_core.h"
 #include "itc/itc_core.h"
 #include "tmc/tmc_core.h"
 #include "kport/kport_core.h"
+#include "pio/pio_core.h"
 #include "c6261/c6261_core.h"
 #include "c6270/c6270_core.h"
 #include "c6271/c6271_core.h"
@@ -47,6 +49,7 @@ public:
 	void reset();
 	void run();
 	void setRom(const u8 *data, u32 size);
+	IPioHost *pioHost();
 
 private:
 	void AddDevice(IDevice *device);
@@ -64,6 +67,7 @@ private:
 	itc::Core	*mITC;
 	tmc::Core	*mTMC;
 	kport::Core	*mKPORT;
+	pio::Core	*mPIO;
 
 	// reset() で順に呼ぶデバイス 
 	IDevice		*mDevice[MACHINE_DEVICE_MAX];
