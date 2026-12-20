@@ -18,6 +18,8 @@ Core::Core()
 	mDataIn = 0;
 	mStrobe = true;
 	mAck = true;
+	mBreak = true;
+	mNmiLine = nullptr;
 	mDataOut = 0;
 	mObf = false;
 	mCtrlOut = 0;
@@ -128,6 +130,22 @@ void Core::setAck(bool level)
 	mAck = level;
 }
 //--------------------------------------------------------------------------------------------------
+// setBreak
+// Desc		: ホストのブレーク線を設定する（0 で有効）。有効の間、NMI を出す
+// Param	: レベル
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::setBreak(bool level)
+{
+	if (mBreak == level) {
+		return;
+	}
+	mBreak = level;
+	if (mNmiLine) {
+		mNmiLine->setIrq(!mBreak);
+	}
+}
+//--------------------------------------------------------------------------------------------------
 // getData
 // Desc		: ボードのデータ線（ボードが書いたデータ）を返す
 // Param	: なし
@@ -156,6 +174,19 @@ bool Core::isOutputFull() const
 bool Core::getBoardAck() const
 {
 	return ((mCtrlOut & PIO_CTRL_ACK) != 0);
+}
+//--------------------------------------------------------------------------------------------------
+// setNmiLine
+// Desc		: NMI の出力先を設定する。つなぐ前からブレーク線が有効だったら、つないだときに出す
+// Param	: 出力先（破棄しない）。nullptr なら出さない
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::setNmiLine(IIrqLine *line)
+{
+	mNmiLine = line;
+	if (mNmiLine && !mBreak) {
+		mNmiLine->setIrq(true);
+	}
 }
 
 }	// pio

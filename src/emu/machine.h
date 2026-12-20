@@ -25,6 +25,7 @@
 #include "c6272/c6272_core.h"
 #include "c6273/c6273_core.h"
 #include "c6230/c6230_core.h"
+#include "nmi_or.h"
 
 // reset() で呼ぶデバイスの最大数
 #define	MACHINE_DEVICE_MAX	(16)
@@ -68,6 +69,7 @@ private:
 	tmc::Core	*mTMC;
 	kport::Core	*mKPORT;
 	pio::Core	*mPIO;
+	NmiOr		*mNmiOr;
 
 	// reset() で順に呼ぶデバイス 
 	IDevice		*mDevice[MACHINE_DEVICE_MAX];

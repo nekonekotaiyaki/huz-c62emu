@@ -22,6 +22,7 @@ public:
 	virtual void setData(u8 data) = 0;			// データ線（ボードの PIO_REG_DATA_IN に見える）
 	virtual void setStrobe(bool level) = 0;		// ストローブ線（ボードの PIO_CTRL_STB に見える。0 で有効）
 	virtual void setAck(bool level) = 0;		// 応答線（1→0 で、ボードの出力バッファが空になる）
+	virtual void setBreak(bool level) = 0;		// ブレーク線（0 の間、ボードは CPU に NMI を出す）
 
 	// ボードからホストへ 
 	virtual u8 getData() const = 0;				// データ線（ボードが PIO_REG_DATA_OUT に書いた値）

@@ -41,10 +41,12 @@ Machine::Machine(
 	// 破棄しない 
 	mInput = input;
 
-	// CPU、バス、バスに乗るデバイス。バスが先、次に CPU、次に ITC（CPU に INT、NMI を出す） 
+	// CPU、バス、バスに乗るデバイス。
+	// バスが先、次に CPU、次に ITC（CPU に INT を出す）。NMI は NmiOr で合流させて CPU に出す 
 	mBus = new bus::Core();
 	mCPU = new v810::Core(mBus);
 	mITC = new itc::Core(mCPU);
+	mNmiOr = new NmiOr(mCPU);
 	mTMC = new tmc::Core();
 	mKPORT = new kport::Core(input);
 	mPIO = new pio::Core();
@@ -80,6 +82,8 @@ Machine::Machine(
 		mKING);
 
 	// デバイスの割り込み出力を、ITC の要求線につなぐ 
+	mITC->setNmiLine(mNmiOr->input(NMIOR_INPUT_ITC));
+	mPIO->setNmiLine(mNmiOr->input(NMIOR_INPUT_PIO));
 	mTMC->setIrqLine(mITC->irqLine(ITC_LINE_TIMER));
 	mKPORT->setIrqLine(mITC->irqLine(ITC_LINE_KPORT));
 	mSUP[0]->setIrqLine(mITC->irqLine(ITC_LINE_C6270A));
@@ -150,6 +154,7 @@ Machine::~Machine()
 	delete mNT;
 
 	// 要求線とバスは、つながっているデバイスより後 
+	delete mNmiOr;
 	delete mITC;
 	delete mCPU;
 	delete mBus;

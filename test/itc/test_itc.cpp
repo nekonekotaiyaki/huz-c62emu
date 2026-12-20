@@ -16,16 +16,24 @@ static int gFail = 0, gCount = 0;
 // INT、NMI を受けるだけの CPU 
 class CpuProbe : public ICpu {
 public:
-	CpuProbe() : asserted(false), level(0), nmi(false), intCalls(0), nmiCalls(0) { }
+	CpuProbe() : asserted(false), level(0), intCalls(0) { }
 	void reset() override { }
 	void process() override { }
 	void onClock(u32 cycles) override { }
 	void setInt(bool a, u32 l) override { asserted = a; level = l; intCalls++; }
-	void setNmi(bool a) override { nmi = a; nmiCalls++; }
+	void setNmi(bool a) override { }		// ITC は NMI を CPU に直接出さない（IIrqLine に出す）
 	bool asserted;
 	u32 level;
-	bool nmi;
-	int intCalls, nmiCalls;
+	int intCalls;
+};
+
+// ITC の NMI の出力先 
+class NmiProbe : public IIrqLine {
+public:
+	NmiProbe() : asserted(false), calls(0) { }
+	void setIrq(bool a) override { asserted = a; calls++; }
+	bool asserted;
+	int calls;
 };
 
 // ISR のビット位置（資料の並び）
@@ -42,14 +50,16 @@ static void testReset()
 {
 	puts("reset");
 	CpuProbe cpu;
+	NmiProbe nmi;
 	itc::Core c(&cpu);
+	c.setNmiLine(&nmi);
 	c.reset();
 	CHECK_EQ(c.readReg(ITC_REG_ISR), 0);
 	CHECK_EQ(c.readReg(ITC_REG_IMR), 0x7F);			// 全部禁止
 	CHECK_EQ(c.readReg(ITC_REG_ILR0), (4 << 9) | (5 << 6) | (6 << 3) | 7);	// 7A=100 72=101 7B=110 73=111
 	CHECK_EQ(c.readReg(ITC_REG_ILR1), (1 << 6) | (2 << 3) | 3);				// TM=001 EX=010 KP=011
 	CHECK(!cpu.asserted);
-	CHECK(!cpu.nmi);
+	CHECK(!nmi.asserted);
 }
 
 static void testMaskAndStatus()
@@ -153,27 +163,41 @@ static void testAddressError()
 {
 	puts("address error");
 	CpuProbe cpu;
+	NmiProbe nmi;
 	itc::Core c(&cpu);
+	c.setNmiLine(&nmi);
 	c.reset();
 
 	// NMI。マスクとは関係なく出る。クリアするまで残る
 	c.setAddressError();
 	CHECK_EQ(c.readReg(ITC_REG_ISR), BIT_AERR);
-	CHECK(cpu.nmi);
+	CHECK(nmi.asserted);
 	CHECK(!cpu.asserted);
 	c.setAddressError();
-	CHECK_EQ(cpu.nmiCalls, 1);
+	CHECK_EQ(nmi.calls, 1);
 
 	// 書き込み（値は見ない）でクリア
 	c.writeReg(ITC_REG_ISR, 0x1234);
 	CHECK_EQ(c.readReg(ITC_REG_ISR), 0);
-	CHECK(!cpu.nmi);
+	CHECK(!nmi.asserted);
 
 	// リセットでも消える
 	c.setAddressError();
 	c.reset();
 	CHECK_EQ(c.readReg(ITC_REG_ISR), 0);
-	CHECK(!cpu.nmi);
+	CHECK(!nmi.asserted);
+
+	// 出力先をつなぐ前に起きていたら、つないだときに出す。つながなくても動く
+	itc::Core d(&cpu);
+	d.reset();
+	d.setAddressError();
+	NmiProbe late;
+	d.setNmiLine(&late);
+	CHECK(late.asserted);
+	itc::Core e(&cpu);
+	e.reset();
+	e.setAddressError();
+	CHECK_EQ(e.readReg(ITC_REG_ISR), BIT_AERR);
 }
 
 static void testReset2()
@@ -206,7 +230,9 @@ static void testViaBus()
 {
 	puts("via bus");
 	CpuProbe cpu;
+	NmiProbe nmi;
 	itc::Core c(&cpu);
+	c.setNmiLine(&nmi);
 	c.reset();
 	bus::Core b(2 * 1024 * 1024);
 	CHECK(b.attachReg(bus::BUSDEV_INTERRUPT, &c));
@@ -226,7 +252,7 @@ static void testViaBus()
 	CHECK_EQ(b.read16(0x80000E00), BIT_72 | BIT_AERR);
 	b.write16(0x80000E00, 0);
 	CHECK_EQ(b.read16(0x80000E00), BIT_72);
-	CHECK(!cpu.nmi);
+	CHECK(!nmi.asserted);
 }
 
 int main()

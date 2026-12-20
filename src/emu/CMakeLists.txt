@@ -18,6 +18,8 @@ add_subdirectory(bus)
 add_library(c62emu_emu STATIC
 	machine.h
 	machine.cpp
+	nmi_or.h
+	nmi_or.cpp
 )
 
 target_include_directories(c62emu_emu PUBLIC
