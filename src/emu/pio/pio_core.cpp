@@ -57,7 +57,7 @@ u16 Core::readReg(u32 no)
 	case PIO_REG_DATA_OUT:
 		return (mDataOut);
 	case PIO_REG_CTRL: {
-		u32 v = mCtrlOut;
+		u32 v = mCtrlOut | PIO_CTRL_UNUSED;
 		if (mObf) {
 			v |= PIO_CTRL_OBF;
 		}
@@ -66,6 +66,8 @@ u16 Core::readReg(u32 no)
 		}
 		return ((u16)v);
 	}
+	case PIO_REG_RSV:
+		return (PIO_RSV_VALUE);
 	default:
 		break;
 	}

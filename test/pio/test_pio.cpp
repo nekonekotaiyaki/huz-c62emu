@@ -23,8 +23,8 @@ static void testInitial()
 	// ホストの線は無効（ストローブ 1）。データは 0 
 	CHECK_EQ(c.readReg(PIO_REG_DATA_IN), 0);
 	CHECK_EQ(c.readReg(PIO_REG_DATA_OUT), 0);
-	CHECK_EQ(c.readReg(PIO_REG_CTRL), PIO_CTRL_STB);
-	CHECK_EQ(c.readReg(PIO_REG_RSV), 0);
+	CHECK_EQ(c.readReg(PIO_REG_CTRL), PIO_CTRL_STB | PIO_CTRL_UNUSED);
+	CHECK_EQ(c.readReg(PIO_REG_RSV), PIO_RSV_VALUE);
 	CHECK(!c.isOutputFull());
 	CHECK(!c.getBoardAck());
 }
@@ -106,16 +106,16 @@ static void testCtrlBits()
 
 	// 読み出し専用のビット（OBF、STB）は書けない。ボードが書けるのはビット4、5だけ 
 	c.writeReg(PIO_REG_CTRL, 0xFF);
-	CHECK_EQ(c.readReg(PIO_REG_CTRL), PIO_CTRL_ACK | PIO_CTRL_B5 | PIO_CTRL_STB);
+	CHECK_EQ(c.readReg(PIO_REG_CTRL), PIO_CTRL_ACK | PIO_CTRL_B5 | PIO_CTRL_STB | PIO_CTRL_UNUSED);
 	c.writeReg(PIO_REG_CTRL, 0x00);
-	CHECK_EQ(c.readReg(PIO_REG_CTRL), PIO_CTRL_STB);
+	CHECK_EQ(c.readReg(PIO_REG_CTRL), PIO_CTRL_STB | PIO_CTRL_UNUSED);
 
 	// DATA_IN、RSV に書いても何も起きない 
 	c.setData(0x5A);
 	c.writeReg(PIO_REG_DATA_IN, 0x12);
 	c.writeReg(PIO_REG_RSV, 0x34);
 	CHECK_EQ(c.readReg(PIO_REG_DATA_IN), 0x5A);
-	CHECK_EQ(c.readReg(PIO_REG_RSV), 0);
+	CHECK_EQ(c.readReg(PIO_REG_RSV), PIO_RSV_VALUE);
 	CHECK(!c.isOutputFull());
 
 	// 範囲外の番号は 0 
@@ -142,12 +142,26 @@ static void testReset()
 	CHECK_EQ(c.getData(), 0);
 	CHECK(!c.getBoardAck());
 	CHECK_EQ(c.readReg(PIO_REG_DATA_IN), 0x77);
-	CHECK_EQ(c.readReg(PIO_REG_CTRL), 0);		// ストローブは 0 のまま 
+	CHECK_EQ(c.readReg(PIO_REG_CTRL), PIO_CTRL_UNUSED);		// ストローブは 0 のまま 
 
 	// 応答線が 0 のままなので、立ち下がりは起きない 
 	c.writeReg(PIO_REG_DATA_OUT, 0x01);
 	c.setAck(false);
 	CHECK(c.isOutputFull());
+}
+
+static void testObserved()
+{
+	puts("observed on hardware");
+	pio::Core c;
+	c.reset();
+
+	// 実機のモニタの待機中。ボードが F800_0002 に FF を書いたまま、ホストは取っていない。
+	// ホストの線は無効。応答、ビット5 は 1。F800_0002、F800_0004 は FF に見える 
+	c.writeReg(PIO_REG_CTRL, PIO_CTRL_ACK | PIO_CTRL_B5);
+	c.writeReg(PIO_REG_DATA_OUT, 0xFF);
+	CHECK_EQ(c.readReg(PIO_REG_DATA_OUT), 0xFF);
+	CHECK_EQ(c.readReg(PIO_REG_CTRL), 0xFF);
 }
 
 static void testBus()
@@ -165,6 +179,7 @@ static void testBus()
 	CHECK_EQ(c.getData(), 0x3C);
 	CHECK(c.isOutputFull());
 	CHECK_EQ(b.read8(0xF8000004) & PIO_CTRL_OBF, PIO_CTRL_OBF);
+	CHECK_EQ(b.read8(0xF8000006), PIO_RSV_VALUE);
 	b.write8(0xF8000004, PIO_CTRL_ACK);
 	CHECK(c.getBoardAck());
 
@@ -180,6 +195,7 @@ int main()
 	testBoardToHost();
 	testCtrlBits();
 	testReset();
+	testObserved();
 	testBus();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);
