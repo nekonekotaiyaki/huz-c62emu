@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#include <vector>
 
 #define	APP_NAME	"huz"
 #define	APP_VERSION	"0.0.1"
@@ -269,6 +270,9 @@ s32 huzApp::init()
 		mInput,
 		mKport);
 
+	// ROM 
+	LoadRom();
+
 	// テスト 
 	mGraphics->switchVideoOutSource(AsVideoOutSource(mVce));
 	mAudio->attachSource(mAudioMixer);
@@ -512,7 +516,49 @@ void huzApp::LoadKportSetting()
 		set->id = unit.id;
 	}
 }	
+//--------------------------------------------------------------------------------------------------
+// LoadRom
+// Desc		: 設定の [rom] の path のファイルを読んで、マシンに渡す 
+//			: path がない、読めない、空、1Mバイトより大きい、のときは、警告を出して、ROMなしで進む 
+//			: （ROM の領域は、取り付けのない領域と同じ扱いになる） 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void huzApp::LoadRom()
+{
+	std::string path = C62EMU_CONFIG->getString("rom", "path", "");
+	if (path.empty()) {
+		C62EMU_LOG_WARN("huz", "[rom] path is not set. running without ROM.");
+		return;
+	}
+
+	FILE *fp = fopen(path.c_str(), "rb");
+	if (!fp) {
+		C62EMU_LOG_WARN("huz", "cannot open ROM: %s. running without ROM.", path.c_str());
+		return;
+	}
+	std::vector<u8> data;
+	u8 buf[4096];
+	size_t n;
+	while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) {
+		data.insert(data.end(), buf, buf + n);
+		if (data.size() > BUS_ROM_IMAGE_SIZE) {
+			break;
+		}
+	}
+	fclose(fp);
+
+	if (data.empty()) {
+		C62EMU_LOG_WARN("huz", "ROM is empty: %s. running without ROM.", path.c_str());
+		return;
+	}
+	if (data.size() > BUS_ROM_IMAGE_SIZE) {
+		C62EMU_LOG_WARN("huz", "ROM is larger than %u bytes: %s. running without ROM.",
+			(u32)BUS_ROM_IMAGE_SIZE, path.c_str());
+		return;
+	}
+
+	mMachine->setRom(data.data(), (u32)data.size());
+	C62EMU_LOG_INFO("huz", "ROM loaded: %s (%u bytes)", path.c_str(), (u32)data.size());
+}
 }	// c62emu
-
-
-
