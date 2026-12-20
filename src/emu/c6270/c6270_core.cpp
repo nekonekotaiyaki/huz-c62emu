@@ -453,13 +453,28 @@ void Core::writeDR(u32 part, u16 data)
 void Core::setIrqLine(IIrqLine *irq)
 {
 	mIrq = irq;
-	mIrqOut = mReg->isIrqActive();
+	mIrqOut = IsIrqActive();
 	if (mIrq) {
 		mIrq->setIrq(mIrqOut);
 	}
 }
 //--------------------------------------------------------------------------------------------------
 // private
+//--------------------------------------------------------------------------------------------------
+// IsIrqActive
+// Desc		: 割り込み出力の値を、フラグと許可から決める。フラグは許可に関係なく立ち、許可ビットは出力だけに効く。
+//			: フラグ（SR）と許可の対応: CR=CC(CRのbit0)、OR=OC(bit1)、RR=RC(bit2)、VD=VC(bit3)、
+//			: DS=DSC(DCRのbit0)、DV=DVC(bit1)
+// Param	: なし
+// Return	: 出力が有効なら true
+//--------------------------------------------------------------------------------------------------
+bool Core::IsIrqActive()
+{
+	u16 ie = mReg->getReg(C6270_REG_CR) & C6270_CR_MASK_IE;
+	u16 dcr = mReg->getReg(C6270_REG_DCR);
+	u16 enable = (u16)((ie & 0x07) | (((ie >> 3) & 1) << 5) | ((dcr & 0x03) << 3));
+	return (((mReg->readStatusReg() & enable) & C6270_SR_MASK_FLAGS) != 0);
+}
 //--------------------------------------------------------------------------------------------------
 // UpdateIrq
 // Desc		: 割り込み出力を決め直す。フラグと許可から決まる。変わったときだけ要求線に伝える
@@ -468,7 +483,7 @@ void Core::setIrqLine(IIrqLine *irq)
 //--------------------------------------------------------------------------------------------------
 void Core::UpdateIrq()
 {
-	bool active = mReg->isIrqActive();
+	bool active = IsIrqActive();
 	if (active != mIrqOut) {
 		mIrqOut = active;
 		if (mIrq) {

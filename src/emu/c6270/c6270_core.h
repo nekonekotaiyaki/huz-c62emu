@@ -42,6 +42,7 @@ public:
 	void setIrqLine(IIrqLine *irq);
 
 private:
+	bool IsIrqActive();
 	void UpdateIrq();
 	void WriteReg(u16 data);
 	u16 ReadReg();
