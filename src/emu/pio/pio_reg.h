@@ -20,5 +20,9 @@
 #define	PIO_CTRL_ACK		(1 << 4)	// 読み書き: ボードの応答線。ホスト側の状態に見える（0 で有効）
 #define	PIO_CTRL_B5			(1 << 5)	// 読み書き: ROM が起動時に 1 にする。意味は不明（値を持つだけ）
 #define	PIO_CTRL_OUT_MASK	(PIO_CTRL_ACK | PIO_CTRL_B5)	// ボードが書けるビット
+#define	PIO_CTRL_UNUSED		(0xC3)		// 使っていないビット（0、1、6、7）。実機の観測では、読むと 1
+
+// PIO_REG_RSV（F800_0006）を読んだ値。実機の観測値（1回だけ）。意味は不明
+#define	PIO_RSV_VALUE		(0x02)
 
 #endif	// __C62EMU_PIO_REG_H__
