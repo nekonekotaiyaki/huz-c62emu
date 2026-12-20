@@ -46,6 +46,7 @@ public:
 
 	void reset();
 	void run();
+	void setRom(const u8 *data, u32 size);
 
 private:
 	void AddDevice(IDevice *device);

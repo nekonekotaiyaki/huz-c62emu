@@ -36,6 +36,7 @@ public:
 private:
 	s32 InitInput();
 	void LoadKportSetting();
+	void LoadRom();
 
 	Machine	*mMachine;
 	SDLWindow	*mWindow;
