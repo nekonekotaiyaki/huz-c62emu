@@ -106,3 +106,9 @@ MSYS2のMinGWシェルで、gcc / cmake / make を用意します（例はMINGW3
 DirectX 12を使うため、Windows専用です。
 Windows以外へ移植する場合は、`src/devices/d3d12/` を差し替えてください。
 
+
+## License
+
+GNU General Public License v3.0 (GPLv3)。全文は [`LICENSE`](./LICENSE) を参照してください。
+
+(C)2026 Huz Project
