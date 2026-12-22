@@ -20,6 +20,7 @@ Core::Core()
 	mAck = true;
 	mBreak = true;
 	mNmiLine = nullptr;
+	mListener = nullptr;
 	mDataOut = 0;
 	mObf = false;
 	mCtrlOut = 0;
@@ -44,6 +45,9 @@ void Core::reset()
 	mDataOut = 0;
 	mObf = false;
 	mCtrlOut = 0;
+	if (mListener) {
+		mListener->onPioReset();
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // readReg
@@ -93,7 +97,10 @@ void Core::writeReg(u32 no, u16 data)
 		mCtrlOut = (u8)data & PIO_CTRL_OUT_MASK;
 		break;
 	default:
-		break;
+		return;
+	}
+	if (mListener) {
+		mListener->onPioWrite();
 	}
 }
 //--------------------------------------------------------------------------------------------------
@@ -187,6 +194,16 @@ void Core::setNmiLine(IIrqLine *line)
 	if (mNmiLine && !mBreak) {
 		mNmiLine->setIrq(true);
 	}
+}
+//--------------------------------------------------------------------------------------------------
+// setListener
+// Desc		: ボード側の線が動いたときの知らせ先を設定する
+// Param	: 知らせ先（破棄しない）。nullptr なら知らせない
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Core::setListener(IPioHostListener *listener)
+{
+	mListener = listener;
 }
 
 }	// pio
