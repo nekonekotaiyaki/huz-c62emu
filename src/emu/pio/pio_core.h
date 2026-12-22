@@ -57,6 +57,7 @@ public:
 	virtual u8 getData() const override;
 	virtual bool isOutputFull() const override;
 	virtual bool getBoardAck() const override;
+	virtual void setListener(IPioHostListener *listener) override;
 
 	// NMI の出力先（破棄しない）。つながないと、NMI は出さない 
 	void setNmiLine(IIrqLine *line);
@@ -75,6 +76,9 @@ private:
 
 	// NMI 
 	IIrqLine	*mNmiLine;
+
+	// ホスト側の知らせ先（破棄しない） 
+	IPioHostListener	*mListener;
 };
 
 }	// pio

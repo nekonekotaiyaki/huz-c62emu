@@ -9,6 +9,17 @@
 
 namespace c62emu {
 
+// ボード側の線が動いたことを、ホスト側で受け取る口。ボード上のプログラムがレジスタに書いた、その場で呼ばれる。
+// 呼ばれている間に、IPioHost の線を動かしてよい
+class IPioHostListener {
+public:
+	IPioHostListener() { }
+	virtual ~IPioHostListener() { }
+
+	virtual void onPioWrite() = 0;				// ボードが、データか制御を書いた
+	virtual void onPioReset() = 0;				// ボードがリセットされた
+};
+
 // PIO の線を、ホスト（PC-98 側のつもりのアプリ）から見た口。ハードウェアは線があるだけで、
 // その上のやり取り（手順、コマンド）は、ホストとボード上のプログラムの取り決め。ここは、それを知らない。
 // 線の値は、レベルで渡す。ストローブ、応答は、0 が有効（アクティブ・ロー）。
@@ -28,6 +39,9 @@ public:
 	virtual u8 getData() const = 0;				// データ線（ボードが PIO_REG_DATA_OUT に書いた値）
 	virtual bool isOutputFull() const = 0;		// ボードの出力バッファが埋まっている（ホストが取るまで真）
 	virtual bool getBoardAck() const = 0;		// ボードの応答線（ボードの PIO_CTRL_ACK。0 で有効）
+
+	// 線が動いたときの知らせ先（破棄しない）。nullptr なら知らせない
+	virtual void setListener(IPioHostListener *listener) = 0;
 };
 
 }	// c62emu

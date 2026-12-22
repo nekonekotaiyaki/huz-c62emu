@@ -5,6 +5,7 @@
 //--------------------------------------------------------------------------------------------------
 #include <stdio.h>
 #include "emu/pio/pio_core.h"
+#include "emu/pio/pio_stream.h"
 #include "emu/bus/bus_core.h"
 
 using namespace c62emu;
@@ -233,6 +234,87 @@ static void testBus()
 	CHECK_EQ(c.getData(), 0x34);
 }
 
+static void testStream()
+{
+	puts("stream");
+	const u8 idle = PIO_CTRL_ACK | PIO_CTRL_B5;
+	pio::Core c;
+	NmiProbe nmi;
+	c.setNmiLine(&nmi);
+	{
+		pio::Stream s(&c);
+		c.reset();
+
+		// ボードの準備ができる（応答が 1）まで、送り始めない 
+		const u8 msg[] = { 0x48, 0x75, 0x07 };
+		s.send(msg, 3);
+		CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_STB, PIO_CTRL_STB);
+		c.writeReg(PIO_REG_CTRL, idle);
+
+		// ボード側のプログラムの手順で、順に受け取れる。ストローブは、ボードが書いたその場で動く 
+		for (u32 i = 0; i < 3; i++) {
+			CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_STB, 0);
+			CHECK_EQ(c.readReg(PIO_REG_DATA_IN), msg[i]);
+			CHECK_EQ(s.sendCount(), 3 - i);
+			c.writeReg(PIO_REG_CTRL, PIO_CTRL_B5);
+			CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_STB, PIO_CTRL_STB);
+			c.writeReg(PIO_REG_CTRL, idle);
+		}
+		CHECK_EQ(s.sendCount(), 0);
+		CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_STB, PIO_CTRL_STB);
+
+		// ボードから。書いたその場で取るので、出力バッファはすぐ空になる 
+		for (u32 i = 0; i < 5; i++) {
+			c.writeReg(PIO_REG_DATA_OUT, (u16)(0x30 + i));
+			CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_OBF, 0);
+		}
+		CHECK_EQ(s.recvCount(), 5);
+		u8 buf[8];
+		CHECK_EQ(s.recv(buf, 2), 2);
+		CHECK_EQ(s.recv(buf + 2, 8 - 2), 3);
+		CHECK_EQ(s.recv(buf, 0), 0);
+		for (u32 i = 0; i < 5; i++) {
+			CHECK_EQ(buf[i], 0x30 + i);
+		}
+
+		// たまりすぎたら、ボードを待たせる。取り出すと再開する 
+		for (u32 i = 0; i < PIO_STREAM_RECV_MAX; i++) {
+			c.writeReg(PIO_REG_DATA_OUT, (u16)(i & 0xFF));
+		}
+		CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_OBF, 0);
+		c.writeReg(PIO_REG_DATA_OUT, 0x99);
+		CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_OBF, PIO_CTRL_OBF);
+		CHECK_EQ(s.recvCount(), PIO_STREAM_RECV_MAX);
+		CHECK_EQ(s.recv(buf, 1), 1);
+		CHECK_EQ(buf[0], 0);
+		CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_OBF, 0);
+		CHECK_EQ(s.recvCount(), PIO_STREAM_RECV_MAX);
+
+		// ブレークは、線を 0 にして戻すので、2回変わる 
+		int calls = nmi.calls;
+		s.breakProgram();
+		CHECK_EQ(nmi.calls, calls + 2);
+		CHECK(!nmi.asserted);
+
+		// 送っている途中のリセットで、すべて捨てて、線は無効に戻る 
+		s.send(msg, 3);
+		CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_STB, 0);
+		c.reset();
+		CHECK_EQ(s.sendCount(), 0);
+		CHECK_EQ(s.recvCount(), 0);
+		CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_STB, PIO_CTRL_STB);
+		s.send(msg, 1);
+		c.writeReg(PIO_REG_CTRL, idle);
+		CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_STB, 0);
+		CHECK_EQ(c.readReg(PIO_REG_DATA_IN), 0x48);
+	}
+
+	// 破棄したあとは、誰も取らない。線は無効 
+	CHECK_EQ(c.readReg(PIO_REG_CTRL) & PIO_CTRL_STB, PIO_CTRL_STB);
+	c.writeReg(PIO_REG_DATA_OUT, 1);
+	CHECK(c.isOutputFull());
+}
+
 int main()
 {
 	testInitial();
@@ -243,6 +325,7 @@ int main()
 	testObserved();
 	testBreak();
 	testBus();
+	testStream();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);
 }
