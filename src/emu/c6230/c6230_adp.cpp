@@ -5,6 +5,7 @@
 #include "c6230_adp.h"
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 namespace c62emu {
 namespace c6230 {
@@ -35,6 +36,7 @@ Adpcm::Adpcm(Register *r)
 		}
 	}
 	mFrameCount = 0;
+	memset(mFrames, 0, sizeof(mFrames));
 }
 //--------------------------------------------------------------------------------------------------
 // ~Adpcm

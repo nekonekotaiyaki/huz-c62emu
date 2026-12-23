@@ -25,6 +25,7 @@ Bg::Bg(Register *r, Kbus *bus, IKingRasterizer *rasterizer)
 	mRasterizer = rasterizer;
 
 	// エミュレータとして不定にしないための初期値。ハードの初期値ではない（リセットでは触らない）
+	memset(mPl, 0, sizeof(mPl));
 	memset(mW, 0, sizeof(mW));
 	memset(mSub, 0, sizeof(mSub));
 	memset(mBank, 0, sizeof(mBank));

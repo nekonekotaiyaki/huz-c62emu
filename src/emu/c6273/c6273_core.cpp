@@ -55,6 +55,8 @@ Core::Core(IAurRasterizer *r)
 	mDot = 0;
 	mRaster = 0;
 	mRasterHit = false;
+	mHtim = 0;
+	mVtim = 0;
 	mVblRemain = 0;
 
 	// 割り込み 	

@@ -5,6 +5,7 @@
 #include "c6230_psg.h"
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 namespace c62emu {
 namespace c6230 {
@@ -36,6 +37,11 @@ Psg::Psg(Register *r)
 		mChannels[i] = new PsgChannel(r, hasNoise);
 	}
 	mLfo = new PsgLfo(r);
+
+	mSampleAcc = 0;
+	mStepAcc = 0;
+	mFrameCount = 0;
+	memset(mFrames, 0, sizeof(mFrames));
 
 	// 減衰テーブル。1ステップ=1.5dB
 	for (s32 i = 0; i < 96; i++) {
