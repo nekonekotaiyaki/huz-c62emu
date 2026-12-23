@@ -5,6 +5,7 @@
 #include "c6230_core.h"
 #include <stdio.h>
 #include <math.h>
+#include <string.h>
 
 namespace c62emu {
 namespace c6230 {
@@ -31,6 +32,7 @@ Core::Core(ISoundBox *mixer)
 		mMixer->setWeight(C62EMU_SB_INPUT_LINE, 1);		// line-in
 		mMixer->setWeight(C62EMU_SB_INPUT_PSG, 2);		// 6ch
 	}
+	memset(mOut, 0, sizeof(mOut));
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core

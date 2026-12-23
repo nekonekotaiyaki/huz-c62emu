@@ -86,6 +86,19 @@ Core::Core(ISupRasterizer *r)
 	mDotClockCycles = 0;
 	mRaster = 0;
 	mIsRasterDone = false;
+
+	// ラッチ変数は、reset() で決まる。それまでは0 
+	memset(mSpriteCache, 0, sizeof(mSpriteCache));
+	mBxr = 0;
+	mByr = 0;
+	mVdw = 0;
+	mBB = 0;
+	mSB = 0;
+	mSpriteMode = 0;
+	mVramMode = 0;
+	mScreen = 0;
+	mCGMode = 0;
+	mIsBurst = false;
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core

@@ -43,6 +43,10 @@ Core::Core(IRainRasterizer *rasterizer)
 	memset(mRRam, 0, sizeof(mRRam));
 	mStage = 0;
 	mBlkPhase = 0;
+	mSrtWritten = false;
+	memset(mMcuCoef, 0, sizeof(mMcuCoef));
+	mRleCode = 0;
+	mRleCount = 0;
 }
 //--------------------------------------------------------------------------------------------------
 // ~Core

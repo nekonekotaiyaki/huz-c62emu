@@ -26,6 +26,7 @@ Core::Core(ICpu *cpu)
 	mCpu = cpu;
 	mNmiLine = nullptr;
 
+	mAerr = false;
 	mReq = 0;
 	mOutInt = false;
 	mOutLevel = 0;
