@@ -6,6 +6,7 @@
 #include "common/profile.h"
 #include "common/config.h"
 #include "common/logger.h"
+#include "debug/debug_protocol.h"
 #include <stdio.h>
 #include <string.h>
 #include <string>
@@ -127,6 +128,7 @@ huzApp::huzApp()
 	mKingRasterizer = nullptr;
 	mRainRasterizer = nullptr;
 	mAudioMixer = nullptr;
+	mDebugServer = nullptr;
 	mInitialized = false;
 	memset(mKport, 0, sizeof(mKport));
 }
@@ -273,6 +275,9 @@ s32 huzApp::init()
 	// ROM 
 	LoadRom();
 
+	// デバッガの待ち受け 
+	InitDebugServer();
+
 	// テスト 
 	mGraphics->switchVideoOutSource(AsVideoOutSource(mVce));
 	mAudio->attachSource(mAudioMixer);
@@ -296,6 +301,11 @@ void huzApp::shutdown(s32 mode)
 
 	// 0のとき、あるいは初期化済の時に削除が走る 
 	if (!mode || mInitialized) {
+		// デバッガは、マシンの PIO を使うので、先に破棄 
+		if (mDebugServer) {
+			delete mDebugServer;
+			mDebugServer = nullptr;
+		}
 		if (mMachine) {
 			delete mMachine;
 			mMachine = nullptr;
@@ -385,6 +395,10 @@ void huzApp::run()
 	const double frameTime = 1.0 / 60.0;
 	while (mPlatform->isRunning()) {
 		mPlatform->pumpEvents();
+		if (mDebugServer && mDebugServer->update()) {
+			mMachine->reset();
+			mDebugServer->onReset();
+		}
 		{
 			C62EMU_PROFILE_SCOPE(profile::gMachine);
 			mMachine->run();
@@ -560,5 +574,27 @@ void huzApp::LoadRom()
 
 	mMachine->setRom(data.data(), (u32)data.size());
 	C62EMU_LOG_INFO("huz", "ROM loaded: %s (%u bytes)", path.c_str(), (u32)data.size());
+}
+//--------------------------------------------------------------------------------------------------
+// InitDebugServer
+// Desc		: 設定の [debugger] の enable が true なら、デバッガ（huzdb など）の待ち受けを始める 
+//			: 始められないときは、警告を出して、デバッガなしで進む 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void huzApp::InitDebugServer()
+{
+	if (!C62EMU_CONFIG->getBool("debugger", "enable", false)) {
+		return;
+	}
+	s32 port = C62EMU_CONFIG->getInt("debugger", "port", DEBUG_PORT_DEFAULT);
+	mDebugServer = new DebugServer(mMachine->pioHost());
+	if ((port <= 0) || !mDebugServer->open((u32)port)) {
+		C62EMU_LOG_WARN("huz", "cannot open debugger port: %d. running without debugger.", port);
+		delete mDebugServer;
+		mDebugServer = nullptr;
+		return;
+	}
+	C62EMU_LOG_INFO("huz", "waiting for debugger: 127.0.0.1:%u", mDebugServer->port());
 }
 }	// c62emu

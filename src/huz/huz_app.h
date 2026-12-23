@@ -21,6 +21,7 @@
 #include "devices/sdl2/sb_mixer.h"
 #include "emu/machine.h"
 #include "emu/kport/kport_reg.h"
+#include "debug/debug_server.h"
 
 namespace c62emu {
 
@@ -37,6 +38,7 @@ private:
 	s32 InitInput();
 	void LoadKportSetting();
 	void LoadRom();
+	void InitDebugServer();
 
 	Machine	*mMachine;
 	SDLWindow	*mWindow;
@@ -53,6 +55,7 @@ private:
 	RainRasterizer	*mRainRasterizer;
 	SbMixer			*mAudioMixer;
 	KPORTSETTING	mKport[KPORT_PORT_COUNT];
+	DebugServer		*mDebugServer;	// 設定で有効なときだけ作る 
 	bool	mInitialized;
 };
 

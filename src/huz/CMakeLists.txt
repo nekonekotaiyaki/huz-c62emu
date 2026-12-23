@@ -20,6 +20,7 @@ target_link_libraries(c62emu_huz PRIVATE
 	c62emu_render_d3d12
 	c62emu_device
 	c62emu_emu
+	c62emu_debug
 )
 
 
