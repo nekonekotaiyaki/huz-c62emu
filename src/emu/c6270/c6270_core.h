@@ -5,6 +5,7 @@
 #ifndef	__C62EMU_C6270_CORE_H__
 #define	__C62EMU_C6270_CORE_H__
 
+#include "emu/device_test.h"
 #include "common/types.h"
 #include "interface/ivideodevice.h"
 #include "interface/iardrport.h"
@@ -93,6 +94,12 @@ private:
 	u8	mScreen;
 	u8	mCGMode;
 	bool mIsBurst;
+
+#if C62EMU_DEVICE_TEST
+	// テストコード（c6270_core_test.cpp）
+	void TestReset();
+	void TestVsync();
+#endif
 };
 
 }	// c6270

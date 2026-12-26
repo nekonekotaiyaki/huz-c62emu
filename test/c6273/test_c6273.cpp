@@ -57,6 +57,7 @@ static void testMask()
 	Core c(&r);
 	LineProbe l;
 	c.reset();
+	c.writeReg(C6273_REG_ICLR, 0xffff);		// ISTATはリセットで決まらないので、ソフトが消す（SDKのライブラリと同じ） 
 	c.setIrqLine(&l);
 	CHECK(!l.asserted);
 
@@ -174,12 +175,38 @@ static void testAttach()
 	CHECK(!l.asserted);
 }
 
+// スプライトの動作中に、テクスチャバッファへ書いても、書き込みが消えない 
+static void testWriteWhileSprite()
+{
+	puts("texture buffer write while sprite is busy");
+	DummyRast r;
+	Core c(&r);
+	c.reset();
+
+	// バンク15の先頭に、SCTを1つ置く（Fnc 1、64x64） 
+	const u16 sct[6] = { 0x1000, 0x0000, 0x0000, 0x0000, 0x3f3f, 0x0000 };
+	c.writeReg(C6273_REG_CMTBK, 15);
+	for (u32 i = 0; i < 6; i++) {
+		c.writeToTBuff(true, i * 2, sct[i]);
+	}
+	c.writeReg(C6273_REG_SCTAH, 15 << 3);
+	c.writeReg(C6273_REG_SPCTL, 1);
+	CHECK((c.readReg(C6273_REG_MSTAT) & C6273_MSTAT_SBSY) != 0);
+
+	c.writeToTBuff(true, 4, 0x1234);
+	c.writeToTBuff(false, 0x8000, 0x0156);
+	CHECK((c.readReg(C6273_REG_MSTAT) & C6273_MSTAT_SBSY) != 0);
+	CHECK_EQ(c.readFromTBuff(true, 4), 0x1234);
+	CHECK_EQ(c.readFromTBuff(false, 0x8000), 0x0156);
+}
+
 int main()
 {
 	testMask();
 	testClear();
 	testRasterHit();
 	testAttach();
+	testWriteWhileSprite();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);
 }

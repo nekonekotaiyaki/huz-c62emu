@@ -291,7 +291,7 @@ void MemoryController::process()
 //			: データ（下位9bitを書く）
 // Return	: 真=書いた 
 //			: 偽=範囲外 
-// Note		: CPUのダイレクトアクセスとの調停は、Core::writeToTBuff()でMBSYを見て行う
+// Note		: CPUのダイレクトアクセスとの調停は、していない（Core::writeToTBuff()のCAUTION）
 //--------------------------------------------------------------------------------------------------
 bool MemoryController::writeTexel(u32 bank, u32 x, u32 y, u16 data)
 {

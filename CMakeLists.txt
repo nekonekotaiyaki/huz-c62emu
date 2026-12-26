@@ -23,6 +23,12 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/bin)
 # デバッグ定義 
 add_compile_definitions($<$<CONFIG:Debug>:C62EMU_DEBUG>)
 
+# デバイスのテストコードを動かすか（src/emu/device_test.h の説明を参照）
+option(C62EMU_DEVICE_TEST "デバイスのテストコードを動かす" OFF)
+if(C62EMU_DEVICE_TEST)
+	add_compile_definitions(C62EMU_DEVICE_TEST=1)
+endif()
+
 # サードパーティライブラリの追加 
 add_library(nlohmann_json INTERFACE)
 

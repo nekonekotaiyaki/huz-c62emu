@@ -470,6 +470,10 @@ void Core::DecodeIo(u32 addr, BUSTARGET *out)
 	out->device = BUSDEV_NONE;
 	out->offset = addr;
 
+	// イメージは、元のアドレスに直す
+	if ((addr >= BUS_IO_SPACE_IMAGE_BASE) && (addr < BUS_IO_SPACE_IMAGE_END)) {
+		addr -= BUS_IO_SPACE_IMAGE_BASE;
+	}
 	if (addr >= BUS_IO_SPACE_END) {
 		return;
 	}

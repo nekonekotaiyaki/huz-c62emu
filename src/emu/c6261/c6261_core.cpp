@@ -25,10 +25,6 @@
 #define	VIDEO_ACTIVE_LINE_END		(C62EMU_VIDEO_LINES + C62EMU_VIDEO_TOP_LINE)
 
 
-#define	C62EMU_KING_BG_TEST		(0)
-//#define	C62EMU_KING_BG_TEST		(2)
-#define	C62EMU_KING_RAINBOW_TEST	(1)
-
 namespace c62emu {
 namespace c6261 {
 
@@ -130,107 +126,8 @@ void Core::reset()
 	mReg->SET_SR_OE(0);
 	mReg->SET_SR_DISP(0);
 
-	// test
-	mReg->setReg(C6261_REG_CR, 0x0301);		// 5MHz
-	//mReg->setReg(C6261_REG_CR, 0x0309);	// 7MHz
-	mReg->setReg(C6261_REG_PRI1, 0x0576);
-	mReg->setReg(C6261_REG_PRI2, 0x1234);
-
-	// 白 
-	for (s32 i = 1; i < 16; i++) {
-		mPltt->write(i, ((i*0x11)<<8)|0x88);
-	}
-
-#if 0
-	// 70BG:16-31、70SP:32-47
-	mReg->setReg(C6261_REG_CPO1, 0x2010);
-	const u16 gp2_clut[16] = {
-		0x0088, 0x537a, 0x547c, 0x7f7a, 0x7e6c, 0x5599, 0x57b8, 0x4a9a,
-		0x7c99, 0x7eb8, 0x7d9a, 0xab7a, 0xdc59, 0xfa88, 0xa599, 0xdd89,
-	};
-	const u16 sp_clut[16] = {
-		0x6f43, 0x537a, 0x4c5f, 0x8e3c, 0x0088, 0x7f88, 0x1df7, 0xe109,
-		0xd659, 0xc088, 0xb2b0, 0xada2, 0xff88, 0x537a, 0x537a, 0x90f8,
-	};
-	for (s32 i = 0; i < 16; i++) {
-		mPltt->write(16 + i, gp2_clut[i]);
-		mPltt->write(32 + i, sp_clut[i]);
-	}
-#else
-	// 73
-	mReg->setReg(C6261_REG_CPO1, 0x8000);
-	mPltt->write(0x101, 0xff88);
-	mPltt->write(0x102, 0x0088);
-
-#if 0
-	// I-Cカラーモードの輝度ランプ（C=1、I=1..7）。インデックス = I*64 + 1
-	mPltt->write(0x041, 0x2488);	// I=1
-	mPltt->write(0x081, 0x4988);	// I=2
-	mPltt->write(0x0c1, 0x6d88);	// I=3
-	mPltt->write(0x101, 0x9288);	// I=4（今は0xff88を上書き）
-	mPltt->write(0x141, 0xb688);	// I=5
-	mPltt->write(0x181, 0xdb88);	// I=6
-	mPltt->write(0x1c1, 0xff88);	// I=7
-	mPltt->write(0x102, 0x0088);	// 背景（I=4、C=2）。今のまま
-#else
-	for (u32 i = 0; i < 64; i++) {
-		u32 y = i * 255 / 63;
-		mPltt->write(i * 8 + 1, (u16)((y << 8) | 0x88));
-	}
-	mPltt->write(0x102, 0x0088);	// 背景（clear color 0x0802 = I=32, C=2 → 0x102）
-#endif
-
-#endif
-
-#if C62EMU_KING_RAINBOW_TEST == 1
-#if C62EMU_KING_RAINBOW_TEST == 1
-	// RLE のclut。16バイトのヘッダー + 16bit(LE)のパレット。VCE は R07 の下位 8bit を足して引く 
-	{
-#define	C62EMU_KING_RAINBOW_CLUT	"lb7.clut"
-		mReg->setReg(C6261_REG_CPO4, 0x0080);
-		FILE *fp = fopen(C62EMU_KING_RAINBOW_CLUT, "rb");
-		if (fp) {
-			u8 h[16];
-			if (fread(h, 1, 16, fp) == 16) {
-				u32 n = h[4] | (h[5] << 8);
-				for (u32 i = 0; (i < n) && (i < 128); i++) {
-					u8 b[2];
-					if (fread(b, 1, 2, fp) != 2) {
-						break;
-					}
-					mPltt->write((u16)(0x80 + i), (u16)(b[0] | (b[1] << 8)));
-				}
-			}
-			fclose(fp);
-		}
-	}
-#endif
-
-	// RAINBOW test（c6272::Core::reset と Machine::reset の設定とセット）。
-	// RAINBOW を表示して、優先度 3（VDC は 0）
-	mReg->setReg(C6261_REG_CR, mReg->getReg(C6261_REG_CR) | CR_MASK_BG71);
-	mReg->setReg(C6261_REG_PRI1, 0x0300);
-	mReg->setReg(C6261_REG_PRI2, 0x0000);
-	mReg->setReg(C6261_REG_BLE, 0x0000);
-#endif
-
-#if C62EMU_KING_BG_TEST == 2
-	// KING test（モード7風。BG0のみ。VDCより上に重ねる）
-	mReg->setReg(C6261_REG_CR, mReg->getReg(C6261_REG_CR) | CR_MASK_BMG0);
-	mReg->setReg(C6261_REG_PRI2, 0x0007);	// BMG0=7 
-	mReg->setReg(C6261_REG_PRI1, 0x0021);
-	mReg->setReg(C6261_REG_BLE, 0x0000);
-#elif C62EMU_KING_BG_TEST == 1
-	// KING test（c6272::Core::reset の BG面テストとセット）
-	// BMG0、BMG1ともに64Kダイレクト。パレットは使わない（Auroraが512色すべてを使うので、書き込むとVDCの色が変わる）
-	mReg->setReg(C6261_REG_CR, mReg->getReg(C6261_REG_CR) | CR_MASK_BMG0 | CR_MASK_BMG1);
-	mReg->setReg(C6261_REG_PRI2, 0x0067);	// BMG0=7、BMG1=6 
-	mReg->setReg(C6261_REG_PRI1, 0x0021);	// VDCはKINGの下（BG=1、SP=2）。BMG1の縞がVDCの上に見える 
-
-	// セロファン。BMG0（BLE bit5-4）を係数セット1、下の面と半々（係数は8分の4ずつ）。5MHzのみ有効 
-	mReg->setReg(C6261_REG_BLE, 0x0010);
-	mReg->setReg(C6261_REG_BL1A, 0x0444);	// 重ねる面 Y/U/V 
-	mReg->setReg(C6261_REG_BL1B, 0x0444);	// 重ねられる面 Y/U/V 
+#if C62EMU_DEVICE_TEST
+	TestReset();
 #endif
 }
 //--------------------------------------------------------------------------------------------------
@@ -362,6 +259,9 @@ void Core::Interlace(bool shift1by2, bool use7MHz)
 			continue;
 		}
 
+		// ラスターカウント。CAUTION: 垂直同期の先頭のラインを 0 とした（インターレースでは、フィールドの中のライン）
+		mReg->SET_SR_RASTER((u16)line);
+
 		// 表示状態にする 
 		mReg->SET_SR_DISP(1);
 
@@ -421,6 +321,9 @@ void Core::NonInterlace(bool line263, bool use7MHz)
 	// 標準的なラインで回す 
 	s32 numLines = line263 ? 263 : 262;
 	for (s32 raster = 0; raster < numLines; raster++) {
+
+		// ラスターカウント。CAUTION: 垂直同期の先頭のラインを 0 とした（263ラインでは 0〜262）
+		mReg->SET_SR_RASTER((u16)raster);
 
 		// 表示状態にする 
 		mReg->SET_SR_DISP(1);

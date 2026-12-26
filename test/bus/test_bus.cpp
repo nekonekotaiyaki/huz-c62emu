@@ -307,6 +307,10 @@ static void testIo()
 		b.write16(0x80000000 + t[i].addr, 0x1111);
 		CHECK_EQ(p[self].writes, t[i].wr < 0 ? 0 : 2);
 		CHECK_EQ(b.read16(0x80000000 + t[i].addr), expect);
+		// I/O空間のイメージも同じ（SDK は、HuC6273 を IN、OUT 命令の 0x80500000 で使う）
+		b.out16(0x80000000 + t[i].addr, 0x2222);
+		CHECK_EQ(p[self].writes, t[i].wr < 0 ? 0 : 3);
+		CHECK_EQ(b.in16(0x80000000 + t[i].addr), expect);
 		// ほかのデバイスは触られていない。バスエラーにもならない
 		for (int k = 0; k < nDev; k++) if (k != self) CHECK_EQ(p[k].reads + p[k].writes, 0);
 		CHECK_EQ(rec.list.size(), 0);
@@ -715,6 +719,10 @@ static void testDecode()
 		{ false, 0x5FFFFE, BUSERR_RESERVED_IO },
 		{ false, 0x600000, BUSERR_RESERVED_IO },
 		{ false, 0x40000000, BUSERR_RESERVED_IO },		// I/O空間の外 
+		{ false, 0x7FFFFFFE, BUSERR_RESERVED_IO },
+		{ false, 0x80000300, BUSERR_NOT_ATTACHED },		// I/O空間のイメージ 
+		{ false, 0x80000800, BUSERR_RESERVED_IO },
+		{ false, 0xC0000000, BUSERR_RESERVED_IO },
 		{ true, 0x80000300, BUSERR_NOT_ATTACHED },		// I/Oイメージ 
 		{ true, 0x80000800, BUSERR_RESERVED_IO },
 		{ true, 0x9FFFFFFE, BUSERR_RESERVED_IO },
