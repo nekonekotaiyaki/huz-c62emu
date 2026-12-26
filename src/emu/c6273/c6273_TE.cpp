@@ -37,6 +37,7 @@ TE::TE(
 	mCore = new TECopCore();
 	mCop = new TECopMtx(mReg, mCore);
 	mLight = new TECopLight(mReg, mCore);
+	mClip = new TEClip();
 	mPolyPrev = {};
 	mPolyBack = false;
 }
@@ -51,7 +52,18 @@ TE::~TE()
 	delete mReg;
 	delete mCop;
 	delete mLight;
+	delete mClip;
 	delete mCore;
+}
+//--------------------------------------------------------------------------------------------------
+// attachPE
+// Desc		: PEを接続する
+// Param	: PE
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void TE::attachPE(IPEBus *pe)
+{
+	mClip->attachPE(pe);
 }
 //--------------------------------------------------------------------------------------------------
 // reset
@@ -884,13 +896,13 @@ void TE::TransformT(IAurRasterizer::VERTEX *out, const u16 *p)
 
 	s16 offset[2];
 	mReg->readUVOffset(offset);
-	out->u = (s16)((p[0] + offset[0]) & 0xff);
-	out->v = (s16)((p[1] + offset[1]) & 0xff);
+	out->u = (u16)(((p[0] + offset[0]) & 0xff) << 8);	// 小数部8bit 
+	out->v = (u16)(((p[1] + offset[1]) & 0xff) << 8);
 	out->tex = 1;
 }
 //--------------------------------------------------------------------------------------------------
 // KickTriangle
-// Desc		: ラスタライザーに三角形を飛ばす 
+// Desc		: 三角形をクリップして、ラスタライザーに飛ばす 
 // Param	: 入力 
 // Return	: 画素数 
 //--------------------------------------------------------------------------------------------------
@@ -910,7 +922,14 @@ u32 TE::KickTriangle(const IAurRasterizer::VERTEX *v)
 	};
 	u16 cr = mReg->getReg(C6273_TEADDR_CTRLREG);
 	u16 meshPattern = mReg->readMeshPattern();
-	u32 pixels = mRasterizer->drawTriangle(v, clip, st, cr, meshPattern);
+
+	// リジェクトとZクリップ。ラスタライザには、描ける三角形だけを渡す 
+	IAurRasterizer::VERTEX tri[C6273_TE_CLIP_TRIANGLE_MAX][3];
+	u32 count = mClip->clipTriangle(tri, v, st, cr);
+	u32 pixels = 0;
+	for (u32 i = 0; i < count; i++) {
+		pixels += mRasterizer->drawTriangle(tri[i], clip, st, cr, meshPattern);
+	}
 
 	// 段1: ラスタライザは1フラグメント/クロックでピクセルFIFOへ出力する。
 	mBus->onCost(CmdCostKind::Raster, pixels * C6273_CLK_RASTER_PIXEL);
@@ -922,7 +941,7 @@ u32 TE::KickTriangle(const IAurRasterizer::VERTEX *v)
 }
 //--------------------------------------------------------------------------------------------------
 // KickLine
-// Desc		: ラスタライザーに線分を飛ばす。頂点の変換は済んでいるので、その時間は
+// Desc		: 線分をクリップして、ラスタライザーに飛ばす。頂点の変換は済んでいるので、その時間は
 //			: 呼び出し前に課金されている。ここは、ラスタライズの時間だけを課金する 
 // Param	: 入力 
 //			: 真=背面カリングで捨てる（ラスタライズの時間はかからない）
@@ -948,7 +967,13 @@ u32 TE::KickLine(const IAurRasterizer::VERTEX *v, bool culled)
 	};
 	u16 cr = mReg->getReg(C6273_TEADDR_CTRLREG);
 	u16 meshPattern = mReg->readMeshPattern();
-	u32 pixels = mRasterizer->drawLine(v, clip, st, cr, meshPattern);
+
+	// リジェクトとZクリップ 
+	IAurRasterizer::VERTEX seg[2];
+	if (!mClip->clipLine(seg, v, st, cr)) {
+		return (0);
+	}
+	u32 pixels = mRasterizer->drawLine(seg, clip, st, cr, meshPattern);
 
 	// 段1、段2は三角形と同じ 
 	mBus->onCost(CmdCostKind::Raster, pixels * C6273_CLK_RASTER_PIXEL);

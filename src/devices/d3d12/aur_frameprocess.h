@@ -114,9 +114,9 @@ public:
 			s32 dx, dy;	// デバイス座標 
 			s32 z;
 			u16 c;
-			u16 light;	// ライトによる明るさの倍率（1.0.15）。C62EMU_AUR_LIGHT_NONEはライトなし
+			u16 light;	// ライトによる明るさの倍率（1.0.15）。C62EMU_AUR_LIGHT_NONEはライトなし（下位15bitはIの小数部）
 			s32 rw;		// 1/W。テクスチャのu、vの透視補正に使う 
-			u32 uv;		// テクスチャ座標。u | v<<8 
+			u32 uv;		// テクスチャ座標（小数部8bit）。u | v<<16 
 		} p[3];
 		s32 minX, minY;	// バウンディングボックス（クリップ後） 
 		s32 maxX, maxY;

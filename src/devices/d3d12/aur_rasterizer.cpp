@@ -13,17 +13,10 @@
 
 // 正規スクリーン座標(xs, ys, zs)は 1.0.15（32768 = 1.0）。
 // 画面に映る範囲は -1.0 <= xs < 1.0（上端は限りなく1.0に近い値）。
-// 論理領域(-7.0 <= x < 8.0 など)は、16bitに切り詰める前の値に対する範囲と解釈している。
-// そのためRasterVertexのx, y, zはs32で、切り詰め前の値を受け取る。
-// CAUTION: この解釈はマニュアルの記述から推測したもの。確認できていない 
+// 論理領域(-7.0 <= x < 8.0 など)の中の値を受け取るので、VERTEXのx, y, zはs32にしている。
+// 論理領域のチェックは、TE（c6273_TE_clip）が行う 
 #define	AUR_XS_FRAC_BITS		(15)
 #define	AUR_XS_ONE				(1 << AUR_XS_FRAC_BITS)
-#define	AUR_NSC_MIN_XY			(-7 * AUR_XS_ONE)			// -7.0 <= x, y
-#define	AUR_NSC_MAX_XY			(8 * AUR_XS_ONE)			// x, y < 8.0
-#define	AUR_NSC_MIN_Z			(-17 * AUR_XS_ONE / 2)		// -8.5 <= z
-#define	AUR_NSC_MAX_Z			(7 * AUR_XS_ONE)			// z <= 7.0
-#define	AUR_DEV_MIN				(-4088)
-#define	AUR_DEV_MAX				(4096)
 
 // display control registerのクリアモード 
 #define AUR_DPCTL_BCM_MASK		(3 << 9)	// BCM Mask
@@ -1021,79 +1014,39 @@ void AurRasterizer::LatchSlot(RASTER *r, u32 pos)
 
 //--------------------------------------------------------------------------------------------------
 // SetupVertex
-// Desc		: 頂点1つのチェックと、デバイス座標への変換（三角形と線分で共通）
-// Param	: 出力先 
-//			: 頂点 
+// Desc		: 頂点1つを、デバイス座標へ変換する（三角形と線分で共通）。リジェクトとZクリップは、TEで済んでいる
+// Param	: 出力先
+//			: 頂点
 //			: window scale register x4
-//			: TE control register。SOVF=1のときは、論理領域のチェックをしない
-// Return	: 真=変換した 
-//			: 偽=リジェクト 
+//			: TE control register。SOVF=1のときは、16bitに折り返す
+// Return	: なし
 //--------------------------------------------------------------------------------------------------
-bool AurRasterizer::SetupVertex(
+void AurRasterizer::SetupVertex(
 	TRIANGLE::POINT *out,
 	const IAurRasterizer::VERTEX &v,
 	const s16 *st,
 	u16 cr)
 {
-	// CAUTION	: SOVF=1のとき、論理領域の外の頂点は、折り返された位置に演算される（マニュアル）。
-	//			: 折り返しは、正規スクリーン座標（1.0.15）とデバイス座標（1.15.0）のそれぞれの16bitで行うと解釈した。
-	//			: マニュアルに桁数の記述はない。また、座標変換が少し速くなる分の時間は入れていない 
+	//   xd = scx * xs + trx
+	//   yd = scy * ys + try
+	//   zd = 65536 * zs + 65535
+	// scx, trx, scy, try は 1.15.0（符号付き整数）。xs, ys, zs は小数(1.0.15)なので、
+	// 積を15bit算術右シフトして整数にする。
+	// 積はs32を超えるため、ScaleFrac()で整数部と小数部に分けて計算する（結果は同じ）。
+	// 透視除算(1/Wを掛ける)はTEのtransformVertexで済んでいる。ここでは行わない
+	out->dx = ScaleFrac(st[0], v.x) + st[1];
+	out->dy = ScaleFrac(st[2], v.y) + st[3];
+	out->z = 2 * v.z + 65535;
+	out->c = v.C;
+	out->light = v.I;
+	out->rw = v.rw;
+	out->uv = (u32)v.u | ((u32)v.v << 16);
 
-	const bool skipOverflow = ((cr & AUR_CR_SOVF) != 0);
-	s32 xs = v.x;
-	s32 ys = v.y;
-	s32 zs = v.z;
-
-	// リジェクト1
-	{
-		// 透視投影の W が 0 以下（ビュー座標系のZがfより大きい）。
-		// 割り算ができないため、その頂点を含むプリミティブはリジェクトされる。
-		// TEはこのとき 1/W = 0 を渡す
-		if (v.rw <= 0) {
-			return (false);
-		}
-
-		// 正規スクリーン座標系の論理領域外。SOVF=1のときは、リジェクトせず、16bitに折り返す 
-		if (skipOverflow) {
-			xs = (s16)v.x;
-			ys = (s16)v.y;
-			zs = (s16)v.z;
-		}
-		else if ((v.x < AUR_NSC_MIN_XY) || (v.x >= AUR_NSC_MAX_XY) ||
-			(v.y < AUR_NSC_MIN_XY) || (v.y >= AUR_NSC_MAX_XY) ||
-			(v.z < AUR_NSC_MIN_Z)  || (v.z > AUR_NSC_MAX_Z)) {
-			return (false);
-		}
-	}
-
-	// 正規スクリーン座標からデバイス座標へ変換 
-	{
-		//   xd = scx * xs + trx
-		//   yd = scy * ys + try
-		//   zd = 65536 * zs + 65535
-		// scx, trx, scy, try は 1.15.0（符号付き整数）。xs, ys, zs は小数(1.0.15)なので、
-		// 積を15bit算術右シフトして整数にする。
-		// 積はs32を超えるため、ScaleFrac()で整数部と小数部に分けて計算する（結果は同じ）。
-		// 透視除算(1/Wを掛ける)はTEのtransformVertexで済んでいる。ここでは行わない
-		out->dx = ScaleFrac(st[0], xs) + st[1];
-		out->dy = ScaleFrac(st[2], ys) + st[3];
-		out->z = 2 * zs + 65535;
-		out->c = v.C;
-		out->light = v.I;
-		out->rw = v.rw;
-		out->uv = ((u32)v.u & 0xff) | (((u32)v.v & 0xff) << 8);
-	}
-
-	// リジェクト2: デバイス座標系の論理領域外。SOVF=1のときは、リジェクトせず、16bitに折り返す 
-	if (skipOverflow) {
+	// SOVF=1のとき、デバイス座標系の論理領域外は、16bitに折り返す（TEClipの説明を参照）
+	if ((cr & AUR_CR_SOVF) != 0) {
 		out->dx = (s16)out->dx;
 		out->dy = (s16)out->dy;
 	}
-	else if ((out->dx < AUR_DEV_MIN) || (out->dx >= AUR_DEV_MAX) ||
-		(out->dy < AUR_DEV_MIN) || (out->dy >= AUR_DEV_MAX)) {
-		return (false);
-	}
-	return (true);
 }
 //--------------------------------------------------------------------------------------------------
 // SetupLine
@@ -1105,7 +1058,7 @@ bool AurRasterizer::SetupVertex(
 //			: window scale register x4
 //			: TE control register
 // Return	: 真=セットアップ 
-//			: 偽=リジェクト、またはクリップ矩形の外 
+//			: 偽=クリップ矩形の外 
 //--------------------------------------------------------------------------------------------------
 bool AurRasterizer::SetupLine(
 	TRIANGLE *out,
@@ -1119,11 +1072,9 @@ bool AurRasterizer::SetupLine(
 	out->area = 0;
 	out->pixels = 0;
 
-	// チェック、座標変換 
+	// 座標変換 
 	for (s32 i = 0; i < 2; i++) {
-		if (!SetupVertex(&out->p[i], v[i], st, cr)) {
-			return (false);
-		}
+		SetupVertex(&out->p[i], v[i], st, cr);
 	}
 	out->p[2] = out->p[1];
 
@@ -1171,7 +1122,7 @@ bool AurRasterizer::SetupLine(
 //			: window scale register x4
 //			: TE control register
 // Return	: 真=セットアップ 
-//			: 偽=リジェクト 
+//			: 偽=描かない（面積0、背面、クリップ矩形の外）
 //--------------------------------------------------------------------------------------------------
 bool AurRasterizer::SetupTriangle(
 	TRIANGLE *out,
@@ -1190,11 +1141,9 @@ bool AurRasterizer::SetupTriangle(
 	s32 bottom	= clip[3] & 0xff;
 	//printf("clip: l=%d,t=%d,r=%d,b=%d\n", left, top, right, bottom);
 
-	// チェック、座標変換 
+	// 座標変換 
 	for (s32 i = 0; i < 3; i++) {
-		if (!SetupVertex(&out->p[i], v[i], st, cr)) {
-			return (false);
-		}
+		SetupVertex(&out->p[i], v[i], st, cr);
 	}
 
 	// 外積。符号が向き、絶対値の半分が面積。
@@ -1263,7 +1212,7 @@ bool AurRasterizer::SetupTriangle(
 		maxY = bottom;
 	}
 
-	// 全部クリップ矩形の外。頂点は論理領域内なのでリジェクトではなくクリップ 
+	// 全部クリップ矩形の外 
 	if ((minX > maxX) || (minY > maxY)) {
 		return (false);	
 	}
@@ -1275,7 +1224,7 @@ bool AurRasterizer::SetupTriangle(
 	out->maxY = maxY;
  
 	// 画素数の見積もり。面積と、クリップ後のbbox面積の小さい方。
-	// Zクリップ(zdが0..65535の外)で落ちる画素は見積もりに含めない。
+	// Zクリップ(zdが0..65535の外)は、TEで済んでいる。
 	// クリップ矩形は最大512x256なのでu32に収まる
 	u32 w = (u32)(maxX - minX + 1);
 	u32 h = (u32)(maxY - minY + 1);

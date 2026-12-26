@@ -16,6 +16,7 @@
 #include "c6273_TE_reg.h"
 #include "c6273_TE_cop_mtx.h"
 #include "c6273_TE_cop_light.h"
+#include "c6273_TE_clip.h"
 
 // CR
 #define C6273_TE_CR_RJM				(1 << 9)	// Reject mode
@@ -42,6 +43,9 @@ public:
 		IAurRasterizer *r,
 		PixelFifo *pixelFifo);
 	virtual ~TE();
+
+	// ZクリップがPE I-C mask registerを読む 
+	void attachPE(IPEBus *pe);
 
 	// IDevice
 	virtual void reset() override;
@@ -107,6 +111,7 @@ private:
 	TECopCore		*mCore;
 	TECopMtx		*mCop;
 	TECopLight		*mLight;
+	TEClip			*mClip;
 
 	// トライアングルストリップのキャッシュ 
 	IAurRasterizer::VERTEX	mStrip[2];

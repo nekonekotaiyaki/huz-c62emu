@@ -11,17 +11,19 @@
 #include "itexturesource.h"
 
 // VERTEX::I の「ライトなし」の印。ライト計算を行わなかったことを示す。
-// ライト計算を行ったときのI（明るさの倍率）は、1.0.15（0〜0x7fff）
+// ライト計算を行ったときのI（明るさの倍率）は、1.0.15（0〜0x7fff）。
+// 下位15bitは、CのIの小数部。TEがZクリップで作った頂点だけが使い、ほかは0
 #define C62EMU_AUR_LIGHT_NONE	(0x8000)
 
 namespace c62emu {
 
 class IAurRasterizer : public IRasterizer {
 public:
+	// TEがリジェクトとZクリップを済ませた頂点。デバイス座標のZ（65536 * z + 65535）は、必ず 0〜65535 に入る 
 	struct VERTEX {
 		s32	x, y, z;
 		s32	rw;
-		s16	u, v;
+		u16	u, v;	// 0〜255。小数部8bit 
 		u16	I;		// ライトによる明るさの倍率（1.0.15）。C62EMU_AUR_LIGHT_NONEはライトなし
 		u16 C;		// 色（12bit）。テクスチャ付きのときは、TE default color register
 		u8	tex;	// 1=テクスチャ付き（u、vが有効）。0=なし

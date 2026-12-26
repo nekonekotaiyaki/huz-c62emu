@@ -161,7 +161,7 @@ private:
 	};
 
 	s32 InitBuffers(ID3D12Device *dev);
-	bool SetupVertex(
+	void SetupVertex(
 		TRIANGLE::POINT *out,
 		const IAurRasterizer::VERTEX &v,
 		const s16 *st,
