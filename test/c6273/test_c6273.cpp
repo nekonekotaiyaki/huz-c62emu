@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include "emu/c6273/c6273_core.h"
 #include "emu/c6273/c6273_reg.h"
+#include "emu/c6273/c6273_TE_cop_light.h"
 
 using namespace c62emu;
 using namespace c62emu::c6273;
@@ -200,6 +201,41 @@ static void testWriteWhileSprite()
 	CHECK_EQ(c.readFromTBuff(false, 0x8000), 0x0156);
 }
 
+static void testLight()
+{
+	puts("light vector");
+	TERegister reg;
+	TECopCore core;
+	TECopLight light(&reg, &core);
+
+	// 環境光 0.25、ライト1の拡散反射 0.5、鏡面反射 0.25。ライト2は使わない 
+	s16 coef[5] = { 0x2000, 0x4000, 0, 0x2000, 0 };
+	s16 off[3] = { 0, 0, 0 };
+	reg.writeLightCoef(coef);
+	reg.writeLight2Vec(off);
+
+	// ライトベクタは、光源のある向き。(0,0,+1)は、視点の側から照らす 
+	s16 front[3] = { 0, 0, 0x7fff };
+	reg.writeLight1Vec(front);
+	const VEC3 toViewer = { 0, 0, 0x7fff };
+	const VEC3 away = { 0, 0, -0x7fff };
+	const VEC3 up = { 0, 0x7fff, 0 };
+	CHECK(light.lighting(toViewer, false) >= 0x5ff0);
+	CHECK_EQ(light.lighting(away, false), 0x2000);
+	CHECK_EQ(light.lighting(up, false), 0x2000);
+
+	// 鏡面反射も、同じ向き。光源と視点のあいだを向く面で、いちばん強い 
+	CHECK(light.lighting(toViewer, true) >= 0x7f00);
+	CHECK_EQ(light.lighting(away, true), 0x2000);
+
+	// 上から照らすと、上を向いた面だけが明るい 
+	s16 top[3] = { 0, 0x7fff, 0 };
+	reg.writeLight1Vec(top);
+	const VEC3 down = { 0, -0x7fff, 0 };
+	CHECK(light.lighting(up, false) >= 0x5ff0);
+	CHECK_EQ(light.lighting(down, false), 0x2000);
+}
+
 int main()
 {
 	testMask();
@@ -207,6 +243,7 @@ int main()
 	testRasterHit();
 	testAttach();
 	testWriteWhileSprite();
+	testLight();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);
 }
