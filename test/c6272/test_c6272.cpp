@@ -1,12 +1,13 @@
 //--------------------------------------------------------------------------------------------------
 // File		: test_c6272.cpp
-// Desc		: HuC6272 の割り込み出力とSR読み出しのテスト
+// Desc		: HuC6272 の割り込み出力とSR読み出し、KS転送のテスト
 //			: 割り込み出力は、SR の D10-D14（割り込みステータス）のどれかが立っていること。
 //			: クリアの条件は割り込みごとに違う（SRの部分読み出し、RINT、REG.53 など。c6272_reg.h に一覧）
 //--------------------------------------------------------------------------------------------------
 #include <stdio.h>
 #include "emu/c6272/c6272_core.h"
 #include "emu/c6272/c6272_reg.h"
+#include "emu/c6272/c6272_ks.h"
 #include "emu/clock_timing.h"
 
 using namespace c62emu;
@@ -166,11 +167,111 @@ static void testAttach()
 	CHECK(!l.asserted);
 }
 
+// KS転送の受け口。チャンネルごとに、届いたデータの数と最後の値を覚える。
+// onTick は、その回の転送より先に呼ばれるので、1ライン前に読んだデータが届く 
+class KsProbe : public IKbusReceiver {
+public:
+	KsProbe() {
+		clear();
+	}
+	void clear() {
+		kick[0] = kick[1] = 0;
+		last[0] = last[1] = 0;
+	}
+	void onTick(IKbus *kbus) override {
+		for (int i = 0; i < 2; i++) {
+			if ((kbus->signal() >> (i * KS_KBUSSIG_SHIFT_CH1)) & KBUS_SIG_KICK) {
+				kick[i]++;
+				last[i] = (u16)(kbus->fetch() >> (i * 16));
+			}
+		}
+	}
+	int kick[2];
+	u16 last[2];
+};
+
+static void wrH(Core *c, u16 reg, u16 data)
+{
+	c->writeAR(0, reg);
+	c->writeDR(1, data);
+}
+
+static u16 rdL(Core *c, u16 reg)
+{
+	c->writeAR(0, reg);
+	return (c->readDR(0));
+}
+
+static void lines(Core *c, int n)
+{
+	for (int i = 0; i < n; i++) {
+		c->onHsync();
+	}
+}
+
+// KS: 2チャンネルの再生。終了のビットは読むと下りる。停止と再生を続けて書いても、先頭から始まる 
+static void testKs()
+{
+	puts("ks");
+	DummyRast rast;
+	DummyReceiver kr;
+	KsProbe ks;
+	Core c(&rast, &kr, &ks);
+	c.reset();
+
+	// KRAM 100H-2FFH に、アドレスと同じ値を書く 
+	wrL(&c, C6272_REG_KRAM_AWR, 0x100);
+	wrH(&c, C6272_REG_KRAM_AWR, 1 << 2);
+	for (u16 i = 0x100; i < 0x300; i++) {
+		wrL(&c, C6272_REG_KRAM_DATA, i);
+	}
+
+	// #1は100H-107H、#2は200H-23FH。2Hに1回 
+	wrL(&c, C6272_REG_KS_START0, 1);
+	wrL(&c, C6272_REG_KS_END0, 0x108);
+	wrL(&c, C6272_REG_KS_START1, 2);
+	wrL(&c, C6272_REG_KS_END1, 0x240);
+	(void)rdL(&c, C6272_REG_KS_STAT);
+	wrL(&c, C6272_REG_KS_MODE, C6272_KS_MODE_READ_EN1 | C6272_KS_MODE_READ_EN2);
+
+	// #1だけが終わる 
+	lines(&c, 20);
+	CHECK_EQ(ks.kick[0], 8);
+	CHECK_EQ(ks.last[0], 0x107);
+	CHECK(ks.kick[1] > 8);
+	CHECK_EQ(rdL(&c, C6272_REG_KS_MODE), C6272_KS_MODE_READ_EN2);
+
+	// 終了のビットは、1回目だけ読める 
+	CHECK_EQ(rdL(&c, C6272_REG_KS_STAT), C6272_KS_STAT_END1);
+	CHECK_EQ(rdL(&c, C6272_REG_KS_STAT), 0);
+
+	// #2の再生中に、同じラインで止めて再生し直す。先頭の200Hから、また40H個届く 
+	wrL(&c, C6272_REG_KS_MODE, 0);
+	wrL(&c, C6272_REG_KS_MODE, C6272_KS_MODE_READ_EN2);
+	lines(&c, 1);
+	ks.clear();
+	lines(&c, 1);
+	CHECK_EQ(ks.kick[1], 1);
+	CHECK_EQ(ks.last[1], 0x200);
+	lines(&c, 200);
+	CHECK_EQ(ks.kick[1], 0x40);
+	CHECK_EQ(ks.last[1], 0x23f);
+	CHECK_EQ(rdL(&c, C6272_REG_KS_STAT), C6272_KS_STAT_END2);
+
+	// 有効なまま書き直しただけでは、先頭に戻らない 
+	wrL(&c, C6272_REG_KS_MODE, C6272_KS_MODE_READ_EN2);
+	lines(&c, 9);
+	wrL(&c, C6272_REG_KS_MODE, C6272_KS_MODE_READ_EN2);
+	lines(&c, 4);
+	CHECK(ks.last[1] > 0x203);
+}
+
 int main()
 {
 	testRegister();
 	testCoreRaster();
 	testAttach();
+	testKs();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);
 }

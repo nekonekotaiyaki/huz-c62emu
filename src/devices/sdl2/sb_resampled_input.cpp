@@ -237,7 +237,7 @@ void SbResampledInput::ConvertOutput(s16 *stream, s32 frames)
 //--------------------------------------------------------------------------------------------------
 void SbResampledInput::FillMissingFrames(s16 *stream, s32 gen, s32 numFrames)
 {
-	for (s32 i = 0; i < numFrames; i++) {
+	for (s32 i = gen; i < numFrames; i++) {
 		stream[i * 2 + 0] = mLastL;
 		stream[i * 2 + 1] = mLastR;
 	}

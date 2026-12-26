@@ -286,6 +286,11 @@ void Core::WriteRegL(u16 data)
 		mBus->writeScsiRegL(ar, data);
 	}
 
+	// KS 再生モード 
+	if (ar == C6272_REG_KS_MODE) {
+		mBus->onWriteKsMode(data);
+	}
+
 	// BG マイクロプログラムデータ 
 	if (ar == C6272_REG_BG_MPDR) {
 		mBg->onWriteMicroData(data);
@@ -358,6 +363,11 @@ u16 Core::ReadRegL()
 	}
 	else if (ar == C6272_REG_KS_STAT) {
 		mReg->CLR_SR_STAT_IRQ_SOUND();
+
+		// 終了・ハーフのビットも、読んだら下ろす（CAUTION: c6272_core.h の説明）
+		u16 stat = mReg->readRegL(ar);
+		mReg->setReg(ar, 0);
+		return (stat);
 	}
 
 	// ReadKRAM（L/H 関係なくKRAMにアクセスする）
