@@ -118,7 +118,7 @@
 //        Command FIFOへ積む。1回の読み出しを1クロックと仮置き。
 //        10万トライアングル/秒の校正（頂点398クロック）に比べて十分小さく、校正には影響しない。
 //        Texture bufferを同時に使うPE・スプライトとの競合による待ちは、クロックに入れていない。
-//        CPUのダイレクト書き込みは、MBSY=1の間は無視される（Core::writeToTBuff）
+//        CPUのダイレクト書き込みは、MBSY=1の間も、待たずに受け付ける（Core::writeToTBuff）
 #define	C6273_CLK_CMT_WORD			(2)
 
 #endif	// __C62EMU_C6273_TIMING_H__

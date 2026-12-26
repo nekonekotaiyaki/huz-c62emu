@@ -5,6 +5,7 @@
 #ifndef	__C62EMU_C6273_CORE_H__
 #define	__C62EMU_C6273_CORE_H__
 
+#include "emu/device_test.h"
 #include "common/types.h"
 #include "interface/ivideodevice.h"
 #include "interface/iauroraselect.h"
@@ -121,7 +122,11 @@ private:
 	u16		mVtim;		// VSYNCでラッチしたVTIM 
 	u32		mVblRemain;	// Frame syncまでの残りVBlank数 
 
-#ifdef C62EMU_DEBUG
+#if C62EMU_DEVICE_TEST
+	// テストコード（c6273_core_test.cpp）
+	void TestReset();
+	void TestHsync();
+	void TestVsync();
 	void SendCommand(const u16 *words, u32 count);
 	void PlaceMacro(u16 bank, u32 addr, const u16 *words, u32 count);
 	void KickMacro(u16 bank, u32 addr, u32 count);

@@ -5,6 +5,7 @@
 #ifndef	__C62EMU_C6230_CORE_H__
 #define	__C62EMU_C6230_CORE_H__
 
+#include "emu/device_test.h"
 #include "common/types.h"
 #include "interface/idevice.h"
 #include "interface/iregport.h"
@@ -54,6 +55,11 @@ private:
 	LineIn		*mLineIn;
 	Register	*mReg;
 	s16			mOut[1024 * 2];	// L,R,L,R,L,R...
+
+#if C62EMU_DEVICE_TEST
+	// テストコード（c6230_core_test.cpp）
+	void TestReset();
+#endif
 };
 
 }	// c6230

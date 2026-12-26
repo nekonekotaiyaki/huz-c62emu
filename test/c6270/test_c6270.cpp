@@ -60,6 +60,19 @@ static int runUntilIrq(Core *c, LineProbe *l, int maxLines)
 
 #define	FRAME_LINES		(600)	// 1フレームより十分長い 
 
+// リセットして、画面のタイミングを決める（5MHz、256x240）。レジスタはリセットで決まらないので、プログラムが書くもの 
+static void setup(Core *c)
+{
+	c->reset();
+	wr(c, C6270_REG_MWR, 0x7 << 4);
+	wr(c, C6270_REG_HSR, 0x0202);
+	wr(c, C6270_REG_HDR, 0x041f);
+	wr(c, C6270_REG_VPR, 0x1102);
+	wr(c, C6270_REG_VDR, 0x00ef);
+	wr(c, C6270_REG_VCR, 0x0002);
+	wr(c, C6270_REG_RCR, 0);
+}
+
 static void testReset()
 {
 	puts("reset");
@@ -78,7 +91,7 @@ static void testVblank()
 	DummyRast r;
 	Core c(&r);
 	LineProbe l;
-	c.reset();
+	setup(&c);
 	c.setIrqLine(&l);
 	wr(&c, C6270_REG_CR, 0);					// 許可なし
 	wr(&c, C6270_REG_DCR, 0);
@@ -113,7 +126,7 @@ static void testEnableAfterFlag()
 	DummyRast r;
 	Core c(&r);
 	LineProbe l;
-	c.reset();
+	setup(&c);
 	c.setIrqLine(&l);
 	wr(&c, C6270_REG_CR, 0);
 	wr(&c, C6270_REG_DCR, 0);
@@ -134,7 +147,7 @@ static void testRaster()
 	DummyRast r;
 	Core c(&r);
 	LineProbe l;
-	c.reset();
+	setup(&c);
 	c.setIrqLine(&l);
 	wr(&c, C6270_REG_DCR, 0);
 	wr(&c, C6270_REG_RCR, 0x80);
@@ -155,7 +168,7 @@ static void testDma()
 	DummyRast r;
 	Core c(&r);
 	LineProbe l;
-	c.reset();
+	setup(&c);
 	c.setIrqLine(&l);
 	wr(&c, C6270_REG_CR, 0);
 
@@ -198,7 +211,7 @@ static void testLineAttach()
 	puts("attach");
 	DummyRast r;
 	Core c(&r);
-	c.reset();
+	setup(&c);
 	wr(&c, C6270_REG_DCR, 0);
 	wr(&c, C6270_REG_CR, C6270_CR_IE_MASK_VC);
 

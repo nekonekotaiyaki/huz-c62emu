@@ -46,6 +46,11 @@
 // 0000_0000〜3FFF_FFFF。デバイスの割り当ては bus_core.cpp の表 (sIoMap)
 #define	BUS_IO_SPACE_END		(0x40000000u)
 
+// I/O空間のイメージ。I/O空間（IN、OUT 命令）の 8000_0000〜BFFF_FFFF にも、同じものが見える（FXGABOAD.WRI 2.1 の図の
+// 「I/O（イメージ）」）。SDK のライブラリは、HuC6273 を IN、OUT 命令の 8050_0000 で使う
+#define	BUS_IO_SPACE_IMAGE_BASE	(0x80000000u)
+#define	BUS_IO_SPACE_IMAGE_END	(0xC0000000u)
+
 // デバイスのバス幅（ビット）
 #define	BUS_WIDTH_8				(8)
 #define	BUS_WIDTH_16			(16)

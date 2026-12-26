@@ -23,6 +23,11 @@ add_library(c62emu_emu STATIC
 	nmi_or.cpp
 )
 
+# テストコード（リポジトリには入れていない。emu/device_test.h の説明を参照）
+if(C62EMU_DEVICE_TEST)
+	target_sources(c62emu_emu PRIVATE machine_test.cpp)
+endif()
+
 target_include_directories(c62emu_emu PUBLIC
 	${CMAKE_SOURCE_DIR}/src
 )
