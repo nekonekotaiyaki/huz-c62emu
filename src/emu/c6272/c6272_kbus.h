@@ -46,6 +46,11 @@ public:
 		return (mScsi->readRegH(ar));
 	}
 
+	// KS再生モード（REG.50）の書き込みを知らせる 
+	inline void onWriteKsMode(u16 mode) {
+		mKS->onWriteMode(mode);
+	}
+
 	// SCSI バスにターゲットを挿す。ID が使用済みなら false 
 	inline bool attachScsi(IScsiTarget *t) {
 		return (mScsiBus->attach(t));

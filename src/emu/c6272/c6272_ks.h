@@ -21,6 +21,7 @@ public:
 	KS(Register *r, Kbus *bus, IKbusReceiver *rcv);
 	virtual ~KS();
 	void tick();
+	void onWriteMode(u16 mode);
 
 	// IKbus
 	virtual u32 fetch() override;
@@ -34,7 +35,7 @@ private:
 	IKbusReceiver	*mRcv;
 	u32		mCurrentAddr[2];	// リードポインタ 
 	u32		mDivCount[2];		// チャンネルごとの転送間隔カウンタ 
-	bool	mPrevReadEn[2];		// 直近tickでのREAD EN状態 
+	bool	mPrevReadEn[2];		// 直近のtickまたは書き込みでのREAD EN状態 
 	u32		mLastSignal;		// 直近tickで確定したKBusの制御線 
 	u16		mLastData[2];		// 直近tickで読み出したデータ 
 };
