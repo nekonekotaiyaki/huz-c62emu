@@ -12,14 +12,14 @@
 // Dispatch(1,256,1) numthreads(256,1,1)
 
 // 頂点データ（C++のAurFrameProcess::TRIANGLE::POINTと同じ並び。
-// cは下位16bitが色、上位16bitがライトによる明るさの倍率（1.0.15）。LIGHT_NONEはライトなし）
+// cは下位16bitが色、上位16bitがライトによる明るさの倍率（1.0.15）。LIGHT_NONEはライトなしで、その下位15bitはIの小数部）
 struct POINT {
 	int	dx;	
 	int	dy;
 	int z;
 	uint c;
 	int rw;		// 1/W。テクスチャのu、vの透視補正に使う 
-	uint uv;	// テクスチャ座標。u | v<<8 
+	uint uv;	// テクスチャ座標（小数部8bit）。u | v<<16 
 };
 
 // 三角形（C++のAurFrameProcess::TRIANGLEと同じ並び。96バイト）
@@ -187,10 +187,18 @@ int Edge(int2 a, int2 b, int2 p)
 //          倍率の最大が1.0.15の0x7fff（1.0未満）なので、四捨五入にして、全開のときにIが減らないようにする。
 uint LitI(uint i, uint light, uint iMax)
 {
-	if (light == LIGHT_NONE) {
-		return (i);
-	}
 	return (min((i * light + 0x4000) >> 15, iMax));
+}
+
+// 頂点のI。ライトなしのときは、頂点のIと小数部（TEがZクリップで作った頂点だけが持つ）をそのまま使う 
+float VertexI(uint c, uint iMask, uint sh, uint iMax)
+{
+	uint i = (c & iMask) >> sh;
+	uint light = (c >> 16) & 0xffff;
+	if ((light & LIGHT_NONE) != 0) {
+		return ((float)i + (float)(light & 0x7fff) / 32768.0f);
+	}
+	return ((float)LitI(i, light, iMax));
 }
 
 // 画素の色（12bit）。
@@ -214,11 +222,11 @@ uint PixelColor(TRIANGLE tri, uint icMask, uint teControl, int e0, int e1, int e
 	}
 	uint sh = firstbitlow(iMask);
 	uint iMax = iMask >> sh;
-	int i0 = (int)LitI((tri.p[0].c & iMask) >> sh, (tri.p[0].c >> 16) & 0xffff, iMax);
-	int i1 = (int)LitI((tri.p[1].c & iMask) >> sh, (tri.p[1].c >> 16) & 0xffff, iMax);
-	int i2 = (int)LitI((tri.p[2].c & iMask) >> sh, (tri.p[2].c >> 16) & 0xffff, iMax);
+	float i0 = VertexI(tri.p[0].c, iMask, sh, iMax);
+	float i1 = VertexI(tri.p[1].c, iMask, sh, iMax);
+	float i2 = VertexI(tri.p[2].c, iMask, sh, iMax);
 	float sum = (float)(e0 + e1 + e2);
-	float iv = (float)i0 + ((float)e2 * (float)(i1 - i0) + (float)e0 * (float)(i2 - i0)) / sum;
+	float iv = i0 + ((float)e2 * (i1 - i0) + (float)e0 * (i2 - i0)) / sum;
 	uint ip = min((uint)max(iv, 0.0f), iMax);
 	return ((last & cMask) | ((ip << sh) & iMask));
 }
@@ -337,10 +345,10 @@ bool TextureColor(PE_PROCESS e, TRIANGLE tri, int e0, int e1, int e2, out uint c
 		a2 = w2;
 		asum = w0 + w1 + w2;
 	}
-	float u = (a0 * (float)(tri.p[0].uv & 0xff) + a1 * (float)(tri.p[1].uv & 0xff) + a2 * (float)(tri.p[2].uv & 0xff)) / asum;
-	float v = (a0 * (float)((tri.p[0].uv >> 8) & 0xff) + a1 * (float)((tri.p[1].uv >> 8) & 0xff) + a2 * (float)((tri.p[2].uv >> 8) & 0xff)) / asum;
-	uint iu = (uint)clamp(u, 0.0f, 255.0f);
-	uint iv = (uint)clamp(v, 0.0f, 255.0f);
+	float u = (a0 * (float)(tri.p[0].uv & 0xffff) + a1 * (float)(tri.p[1].uv & 0xffff) + a2 * (float)(tri.p[2].uv & 0xffff)) / asum;
+	float v = (a0 * (float)(tri.p[0].uv >> 16) + a1 * (float)(tri.p[1].uv >> 16) + a2 * (float)(tri.p[2].uv >> 16)) / asum;
+	uint iu = (uint)clamp(u / 256.0f, 0.0f, 255.0f);
+	uint iv = (uint)clamp(v / 256.0f, 0.0f, 255.0f);
 
 	uint n = iv * 256 + iu;
 	uint pair = Textures[e.texSlot * TEXTURE_WORDS + (n >> 1)];
@@ -363,7 +371,7 @@ bool TextureColor(PE_PROCESS e, TRIANGLE tri, int e0, int e1, int e2, out uint c
 			}
 			else {
 				uint l0 = (tri.p[0].c >> 16) & 0xffff;
-				if (l0 != LIGHT_NONE) {
+				if ((l0 & LIGHT_NONE) == 0) {
 					uint l1 = (tri.p[1].c >> 16) & 0xffff;
 					uint l2 = (tri.p[2].c >> 16) & 0xffff;
 					float sum = (float)(e0 + e1 + e2);
@@ -814,7 +822,7 @@ void main(
 				e1 = len - n;
 				e2 = n;
 				// z0 + floor(n * dz / len)。dz = len * dzq + dzr（0 <= dzr < len）に分けて、32bitを超えないようにする。
-				// デバイス座標のZは、クリップ前の範囲（-8.5〜7.0）なので、dzは100万近くになりうる 
+				// デバイス座標のZは、TEでクリップ済みなので、dzは65535までに収まる 
 				int dz = tri.p[1].z - tri.p[0].z;
 				int dzq = dz / len;
 				int dzr = dz - dzq * len;

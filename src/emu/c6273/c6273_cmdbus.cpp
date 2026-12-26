@@ -67,6 +67,7 @@ CmdBus::CmdBus(
 
 	// PEをメモリコントローラーに接続 
 	memCtrl->attachPE(mPE);
+	mTE->attachPE(mPE);
 	mPE->attachReceiver(memCtrl);
 
 	// その他 

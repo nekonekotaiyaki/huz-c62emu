@@ -32,6 +32,8 @@ add_library(c62emu_c6273 STATIC
 	c6273_TE_cop_mtx.cpp
 	c6273_TE_cop_light.h
 	c6273_TE_cop_light.cpp
+	c6273_TE_clip.h
+	c6273_TE_clip.cpp
 	c6273_PE_reg.h
 	c6273_PE.h
 	c6273_PE.cpp
