@@ -241,11 +241,11 @@ static void testKs()
 		wrL(&c, C6272_REG_KRAM_DATA, i);
 	}
 
-	// #1は100H-107H、#2は200H-23FH。2Hに1回 
+	// #1は100H-107H、#2は200H-23FH。2Hに1回。終了アドレスのワードも読む 
 	wrL(&c, C6272_REG_KS_START0, 1);
-	wrL(&c, C6272_REG_KS_END0, 0x108);
+	wrL(&c, C6272_REG_KS_END0, 0x107);
 	wrL(&c, C6272_REG_KS_START1, 2);
-	wrL(&c, C6272_REG_KS_END1, 0x240);
+	wrL(&c, C6272_REG_KS_END1, 0x23f);
 	(void)rdL(&c, C6272_REG_KS_STAT);
 	wrL(&c, C6272_REG_KS_MODE, C6272_KS_MODE_READ_EN1 | C6272_KS_MODE_READ_EN2);
 
@@ -272,6 +272,19 @@ static void testKs()
 	CHECK_EQ(ks.kick[1], 0x40);
 	CHECK_EQ(ks.last[1], 0x23f);
 	CHECK_EQ(rdL(&c, C6272_REG_KS_STAT), C6272_KS_STAT_END2);
+
+	// リングバッファ。最後のワードまで読んでから、抜けも重なりもなく先頭に戻る 
+	wrL(&c, C6272_REG_KS_CR0, C6272_KS_CR_RING_BUF);
+	wrL(&c, C6272_REG_KS_MODE, 0);
+	ks.clear();
+	wrL(&c, C6272_REG_KS_MODE, C6272_KS_MODE_READ_EN1);
+	for (int i = 0; i < 20; i++) {
+		lines(&c, 2);
+		CHECK_EQ(ks.last[0], 0x100 + (i % 8));
+	}
+	CHECK_EQ(ks.kick[0], 20);
+	wrL(&c, C6272_REG_KS_MODE, 0);
+	wrL(&c, C6272_REG_KS_CR0, 0);
 
 	// 有効なまま書き直しただけでは、先頭に戻らない 
 	wrL(&c, C6272_REG_KS_MODE, C6272_KS_MODE_READ_EN2);

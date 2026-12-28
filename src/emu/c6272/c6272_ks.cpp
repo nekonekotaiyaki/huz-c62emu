@@ -4,7 +4,6 @@
 //--------------------------------------------------------------------------------------------------
 #include "c6272_ks.h"
 #include "c6272_kbus.h"
-#include <stdio.h>
 
 namespace c62emu {
 namespace c6272 {
@@ -162,8 +161,8 @@ void KS::TickChannel(s32 chan)
 		u16 data = mBus->read(page ? 1 : 0, kaddr);
 		mLastData[chan] = data;
 
-		// リードポインタを進める 
-		mCurrentAddr[chan] = kaddr + 1;
+		// リードポインタを進める。バンク内で回り込む 
+		mCurrentAddr[chan] = (kaddr & 0x20000) | ((kaddr + 1) & 0x1ffff);
 
 		// CRを取り出す 
 		u32 cr = mReg->getReg(crReg);
@@ -181,12 +180,13 @@ void KS::TickChannel(s32 chan)
 			u32 ksStat = mReg->getReg(C6272_REG_KS_STAT);
 			ksStat |= ((chan == 0) ? C6272_KS_STAT_HALF1 : C6272_KS_STAT_HALF2);
 			mReg->setReg(C6272_REG_KS_STAT, ksStat);
-			printf("half\n");
 		}
 
-		// 終了アドレス到達判定  
+		// 終了アドレス到達判定。終了アドレスのワードまで読む。
+		// CAUTION: 根拠は SDK のサンプル（mixplay）。リングバッファの最後のワードのアドレスを書いているので、
+		// 手前で止めると、回り込むたびに1ワード（4サンプル）抜けて、そのあとの音がずれる 
 		u32 endAddr = mReg->getReg(endReg) & 0x3ffff;
-		if (mCurrentAddr[chan] == endAddr) {
+		if (kaddr == endAddr) {
 
 			// 割り込み許可チェック 
 			if (cr & C6272_KS_CR_BUF_END) {
@@ -203,7 +203,6 @@ void KS::TickChannel(s32 chan)
 
 				// リードポインタにスタートアドレスを再ロード 
 				mCurrentAddr[chan] = mReg->readRegL(startReg) << 8;	// 下位8bitは0
-				printf("ring\n");
 			}
 			else {
 
