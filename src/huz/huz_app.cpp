@@ -128,6 +128,7 @@ huzApp::huzApp()
 	mKingRasterizer = nullptr;
 	mRainRasterizer = nullptr;
 	mAudioMixer = nullptr;
+	mCdMedia = nullptr;
 	mDebugServer = nullptr;
 	mInitialized = false;
 	memset(mKport, 0, sizeof(mKport));
@@ -275,6 +276,9 @@ s32 huzApp::init()
 	// ROM 
 	LoadRom();
 
+	// CD 
+	LoadCdrom();
+
 	// デバッガの待ち受け 
 	InitDebugServer();
 
@@ -309,6 +313,10 @@ void huzApp::shutdown(s32 mode)
 		if (mMachine) {
 			delete mMachine;
 			mMachine = nullptr;
+		}
+		if (mCdMedia) {
+			delete mCdMedia;
+			mCdMedia = nullptr;
 		}
 		if (mAudioMixer) {
 
@@ -574,6 +582,30 @@ void huzApp::LoadRom()
 
 	mMachine->setRom(data.data(), (u32)data.size());
 	C62EMU_LOG_INFO("huz", "ROM loaded: %s (%u bytes)", path.c_str(), (u32)data.size());
+}
+//--------------------------------------------------------------------------------------------------
+// LoadCdrom
+// Desc		: 設定の [cdrom] の cde の .cde ファイルを読んで、CD-ROM ドライブをつなぐ 
+//			: cde がないときは、ドライブをつながない。読めないときは、警告を出して、ドライブなしで進む 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void huzApp::LoadCdrom()
+{
+	std::string path = C62EMU_CONFIG->getString("cdrom", "cde", "");
+	if (path.empty()) {
+		return;
+	}
+	mCdMedia = new CdeMedia();
+	if (!mCdMedia->load(path.c_str())) {
+		C62EMU_LOG_WARN("huz", "running without CD-ROM drive.");
+		delete mCdMedia;
+		mCdMedia = nullptr;
+		return;
+	}
+	mMachine->attachCdrom(mCdMedia);
+	C62EMU_LOG_INFO("huz", "CDE loaded: %s (%u tracks, %u sectors)", path.c_str(),
+		mCdMedia->trackCount(), mCdMedia->sectorCount());
 }
 //--------------------------------------------------------------------------------------------------
 // InitDebugServer

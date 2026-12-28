@@ -14,6 +14,7 @@ add_subdirectory(pio)
 add_subdirectory(ioc)
 add_subdirectory(v810)
 add_subdirectory(bus)
+add_subdirectory(scsi)
 
 # ソース 
 add_library(c62emu_emu STATIC
@@ -50,5 +51,6 @@ target_link_libraries(c62emu_emu PRIVATE
 	c62emu_ioc
 	c62emu_v810
 	c62emu_bus
+	c62emu_scsi
 	c62emu_device)
 

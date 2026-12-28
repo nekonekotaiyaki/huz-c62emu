@@ -69,7 +69,7 @@ static void wrL(Core *c, u16 reg, u16 data)
 	c->writeDR(0, data);
 }
 
-// Core: ラスター割り込み。許可がなければ立たない。許可すると立って、SRを読むとクリアされる
+// Core: ラスター割り込み。許可がなければ立たない。許可すると、REG.44 のラスターで立って、SRを読むとクリアされる
 static void testCoreRaster()
 {
 	puts("core raster");
@@ -82,20 +82,24 @@ static void testCoreRaster()
 	CHECK(!l.asserted);
 
 	// 許可なし 
+	wrL(&c, C6272_REG_KR_RASTER, 100);
 	for (int i = 0; i < 300; i++) {
 		c.onDotClock(C62EMU_CLOCK_DCLK_256);
 	}
 	CHECK(!l.asserted);
 	CHECK((c.readSR(0) & C6272_SR_STAT_IRQ_RASTER) == 0);
 
-	// 許可 
+	// 許可。VSYNC から数えて、REG.44 のラスターになったところで立つ 
+	c.onVsync();
 	wrL(&c, C6272_REG_KR_CR, C6272_KR_CR_RINT);
-	for (int i = 0; i < 300; i++) {
+	for (int i = 0; i < 99; i++) {
 		c.onDotClock(C62EMU_CLOCK_DCLK_256);
 	}
+	CHECK(!l.asserted);
+	c.onDotClock(C62EMU_CLOCK_DCLK_256);
 	CHECK(l.asserted);
 
-	// RINT が立っているあいだは、SRを読んでもクリアされない（ラスターごとにまた立つ）。part 1 でも同じ 
+	// RINT が立っているあいだは、SRを読んでもクリアされない。part 1 でも同じ 
 	u16 sr = c.readSR(0);
 	CHECK((sr & C6272_SR_STAT_IRQ_RASTER) != 0);
 	CHECK(l.asserted);
@@ -113,10 +117,18 @@ static void testCoreRaster()
 	CHECK((c.readSR(0) & C6272_SR_STAT_IRQ_RASTER) == 0);
 
 	// 下ろしたあとは、ラスターが進んでも立たない 
+	c.onVsync();
 	for (int i = 0; i < 300; i++) {
 		c.onDotClock(C62EMU_CLOCK_DCLK_256);
 	}
 	CHECK(!l.asserted);
+
+	// ラスター 0 は、VSYNC で立つ。D15-D9 は見ない 
+	wrL(&c, C6272_REG_KR_RASTER, 0xfe00);
+	wrL(&c, C6272_REG_KR_CR, C6272_KR_CR_RINT);
+	CHECK(!l.asserted);
+	c.onVsync();
+	CHECK(l.asserted);
 }
 
 // 要求線の接続と取り外し。つないだ時点の状態がすぐ伝わる。外したあとは呼ばれない 
@@ -129,6 +141,7 @@ static void testAttach()
 	c.reset();
 
 	// 要求線なしでも動く（ラスター割り込みを立てる）
+	wrL(&c, C6272_REG_KR_RASTER, 100);
 	wrL(&c, C6272_REG_KR_CR, C6272_KR_CR_RINT);
 	for (int i = 0; i < 300; i++) {
 		c.onDotClock(C62EMU_CLOCK_DCLK_256);
@@ -145,6 +158,7 @@ static void testAttach()
 	CHECK(!l.asserted);
 
 	// 外す
+	c.onVsync();
 	wrL(&c, C6272_REG_KR_CR, C6272_KR_CR_RINT);
 	for (int i = 0; i < 300; i++) {
 		c.onDotClock(C62EMU_CLOCK_DCLK_256);
@@ -158,6 +172,7 @@ static void testAttach()
 
 	// リセットで下がる 
 	c.setIrqLine(&l);
+	c.onVsync();
 	wrL(&c, C6272_REG_KR_CR, C6272_KR_CR_RINT);
 	for (int i = 0; i < 300; i++) {
 		c.onDotClock(C62EMU_CLOCK_DCLK_256);

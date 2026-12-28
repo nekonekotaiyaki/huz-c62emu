@@ -1,7 +1,9 @@
 //--------------------------------------------------------------------------------------------------
 // File		: scsi_cdrom.cpp
 // Desc		: SCSI CD-ROM ターゲット
-//			: 仕様は『GMAKER スタータキットプラス SCSIコマンドの解説』(SCSICMD.TXT)による 
+//			: 仕様は『GMAKER スタータキットプラス SCSIコマンドの解説』(SCSICMD.TXT)による。
+//			: 本物のドライブと、当時の CD エミュレータで違うところは、CD エミュレータに合わせる（NXCD98.TXT 3.3）。
+//			: 違いの一覧は、docs/cd-design.md の5章 
 //--------------------------------------------------------------------------------------------------
 #include "scsi_cdrom.h"
 #include <string.h>
@@ -126,8 +128,8 @@ void Cdrom::onCommand(const u8 *cdb, u32 /*len*/)
 	u8 op = cdb[0];
 	bool lunOk = ((cdb[1] >> 5) == 0);
 
-	// REQUEST SENSE を含め、NO OPERATION 以外のコマンドを実行するとセンスデータは消える。
-	// REQUEST SENSE は、自分で返してから消す 
+	// NO OPERATION と REQUEST SENSE 以外のコマンドを実行すると、センスデータは消える。
+	// 本物のドライブは REQUEST SENSE でも消えるが、CD エミュレータでは消えない 
 	if ((op != 0x03) && (op != 0x0d)) {
 		ClearSense();
 	}
@@ -234,7 +236,6 @@ void Cdrom::onCommand(const u8 *cdb, u32 /*len*/)
 	case 0x17:	// RELEASE
 	case 0x1b:	// START/STOP UNIT
 	case 0x1d:	// SEND DIAGNOSTIC
-	case 0x1e:	// PREVENT/ALLOW MEDIUM REMOVAL
 	case 0x2b:	// SEEK EXTENDED(10)
 	case 0x2f:	// VERIFY
 	case 0xaf:	// VERIFY(12)
@@ -243,9 +244,11 @@ void Cdrom::onCommand(const u8 *cdb, u32 /*len*/)
 		finish(SCSI_STATUS_GOOD);
 		break;
 
+	// CD エミュレータは、イジェクト機能がないドライブとして振る舞い、CHECK CONDITION を返す。
+	// CAUTION: センスデータの中身は資料にない。知らないコマンドと同じにしている 
+	case 0x1e:	// PREVENT/ALLOW MEDIUM REMOVAL
 	case 0xdc:	// EJECT
-		StopAudio();
-		finish(SCSI_STATUS_GOOD);
+		Fail(SENSE_ILLEGAL_REQUEST, SUB_INVALID_COMMAND);
 		break;
 
 	// CAUTION: PLAY AUDIO TRACK RELATIVE(49h/A9h) は PC-FX では使えない（資料 1-25）。
@@ -325,9 +328,6 @@ void Cdrom::CmdRequestSense(const u8 *cdb)
 	// 長さ 0 は先頭 4 バイト、18 バイト以上は 18 バイト 
 	u32 alloc = cdb[4] ? cdb[4] : 4;
 	Respond(d, sizeof(d), alloc);
-
-	// センスはここで消える 
-	ClearSense();
 	mUnitAttention = false;
 }
 //--------------------------------------------------------------------------------------------------
@@ -495,15 +495,15 @@ void Cdrom::CmdReadToc(const u8 *cdb)
 	u32 alloc = (cdb[7] << 8) | cdb[8];
 	u32 tracks = mMedia->trackCount();
 
-	// 先頭トラック番号はバイナリ。AAh はリードアウト 
+	// 先頭トラック番号はバイナリ。AAh はリードアウト。
+	// 最後のトラックより大きい番号は、本物のドライブではエラー。CD エミュレータはリードアウトを返す 
 	u32 first = 1;
 	u32 last = tracks;
 	if (start == 0) {
 		start = first;
 	}
-	if ((start != 0xaa) && ((start < first) || (start > last))) {
-		Fail(SENSE_ILLEGAL_REQUEST, SUB_INVALID_PARAMETER);
-		return;
+	if (start > last) {
+		start = 0xaa;
 	}
 
 	u8 d[4 + 8 * 100];
@@ -576,9 +576,9 @@ void Cdrom::CmdNecReadToc(const u8 *cdb)
 		d[1] = ToBcd(tracks);
 		break;
 
-	case 1: {	// リードアウトの開始アドレス（絶対時間）。PC-FX ボードは実際のアドレス + 1 を返す 
+	case 1: {	// リードアウトの開始アドレス（絶対時間）。本物のドライブは + 1 を返す 
 		u32 m, s, f;
-		LbaToMsf(mMedia->sectorCount() + 1, &m, &s, &f);
+		LbaToMsf(mMedia->sectorCount(), &m, &s, &f);
 		d[0] = ToBcd(m);
 		d[1] = ToBcd(s);
 		d[2] = ToBcd(f);

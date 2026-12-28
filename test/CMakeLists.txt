@@ -117,7 +117,7 @@ target_link_libraries(test_c6273 PRIVATE
 	c62emu_common
 )
 
-add_test(NAME test_c6273 COMMAND test_c6273)
+add_test(NAME test_c6273 COMMAND test_c6273 test_c6271 test_cde test_scsi_cdrom)
 
 add_executable(test_debug_server
 	debug/test_debug_server.cpp
@@ -129,5 +129,35 @@ target_link_libraries(test_debug_server PRIVATE
 
 add_test(NAME test_debug_server COMMAND test_debug_server)
 
+add_executable(test_c6271
+	c6271/test_c6271.cpp
+)
+
+target_link_libraries(test_c6271 PRIVATE
+	c62emu_c6271
+)
+
+add_test(NAME test_c6271 COMMAND test_c6271)
+
+add_executable(test_cde
+	cde/test_cde.cpp
+)
+
+target_link_libraries(test_cde PRIVATE
+	c62emu_cde
+)
+
+add_test(NAME test_cde COMMAND test_cde)
+
+add_executable(test_scsi_cdrom
+	scsi/test_scsi_cdrom.cpp
+)
+
+target_link_libraries(test_scsi_cdrom PRIVATE
+	c62emu_scsi
+)
+
+add_test(NAME test_scsi_cdrom COMMAND test_scsi_cdrom)
+
 # tools/test.sh はこのターゲットだけをビルドする（テストを足したら DEPENDS に追加）
-add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc test_nmi_or test_tmc test_kport test_pio test_debug_server test_ioc test_c6270 test_c6272 test_c6273)
+add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc test_nmi_or test_tmc test_kport test_pio test_debug_server test_ioc test_c6270 test_c6272 test_c6273 test_c6271 test_cde test_scsi_cdrom)
