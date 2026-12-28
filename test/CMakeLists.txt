@@ -159,5 +159,15 @@ target_link_libraries(test_scsi_cdrom PRIVATE
 
 add_test(NAME test_scsi_cdrom COMMAND test_scsi_cdrom)
 
+add_executable(test_c6230
+	c6230/test_c6230.cpp
+)
+
+target_link_libraries(test_c6230 PRIVATE
+	c62emu_c6230
+)
+
+add_test(NAME test_c6230 COMMAND test_c6230)
+
 # tools/test.sh はこのターゲットだけをビルドする（テストを足したら DEPENDS に追加）
-add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc test_nmi_or test_tmc test_kport test_pio test_debug_server test_ioc test_c6270 test_c6272 test_c6273 test_c6271 test_cde test_scsi_cdrom)
+add_custom_target(c62emu_tests DEPENDS test_v810 test_bus test_itc test_nmi_or test_tmc test_kport test_pio test_debug_server test_ioc test_c6270 test_c6272 test_c6273 test_c6230 test_c6271 test_cde test_scsi_cdrom)
