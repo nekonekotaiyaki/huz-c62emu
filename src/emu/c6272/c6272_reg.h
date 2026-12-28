@@ -68,7 +68,7 @@
 #define	C6272_REG_KR_TSA			(0x41)	// KR 転送データ開始アドレス 
 #define	C6272_REG_KR_TSR			(0x42)	// KR 転送データ開始ラスター 
 #define	C6272_REG_KR_LEN			(0x43)	// KR 転送ブロック数 
-#define	C6272_REG_RASTER_COUNT		(0x44)	// ラスターカウンタ 
+#define	C6272_REG_KR_RASTER			(0x44)	// ラスター監視（書き込み専用） 
 #define	C6272_REG_KS_MODE			(0x50)	// KS 再生モード 
 #define	C6272_REG_KS_CR0			(0x51)	// KS 転送制御#0
 #define	C6272_REG_KS_CR1			(0x52)	// KS 転送制御#1
@@ -138,6 +138,7 @@
 // KR CR
 #define	C6272_KR_CR_REN				(1 << 0)	// KRを有効 
 #define	C6272_KR_CR_RINT			(1 << 1)	// ラスター割り込み許可 
+#define	C6272_KR_RASTER_MASK		(0x1ff)		// ラスター監視のラスター番号（0〜261）
 
 // KS_MODE (REG.50) のビット 
 #define	C6272_KS_MODE_READ_EN1		(1 << 0)	// READ EN#1 
@@ -202,6 +203,14 @@ public:
 		return ((mReg[no] >> 16) & 0xffff);
 	}
 
+	// ラスターカウンタ。CPUからは見えない（REG.44 は、割り込みを出すラスターを書くだけ） 
+	inline void setRasterCount(u16 count) {
+		mRasterCount = count;
+	}
+	inline u16 getRasterCount() {
+		return (mRasterCount);
+	}
+
 	inline void writeAddressReg(u16 addr) {
 		mAddressReg = addr & 0x7f;
 		SET_SR_AR(addr);
@@ -261,6 +270,7 @@ private:
 	u32	mReg[0x62];
 	u32	mAddressReg;
 	u32	mStatusReg;
+	u16	mRasterCount;
 };
 
 }	// c6272

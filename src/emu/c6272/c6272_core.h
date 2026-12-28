@@ -37,6 +37,9 @@ public:
 	//   SBCODE  : SR のサブコード（D31-D24）、または REG.08（サブコードデータ）をリードするとクリア
 	//   RASTER  : REG.40 の RINT（D1）をリセットして、そのあと SR をリードするとクリア
 	//   SOUND   : HuC6230 ステータス（REG.53）をリードするとクリア
+	// RASTER は、REG.40 の RINT が1のとき、ラスターカウンタが REG.44 に書いた値になったところで立つ。
+	// REG.44 は書き込み専用で、即有効（D8-D0 がラスター番号。0〜261）。
+	// CAUTION: カウンタが同じ値の間に RINT を立てたり、REG.44 を書いたりしても、立たない（次のフレームで立つ）とした
 	// BUSY（D9）は割り込みを出さない。
 	// CAUTION: REG.53 を読んだとき、REG.53（KS_STAT）のビット自体が下りるかは資料にない。ビットも下ろすことにした。
 	// 根拠は、SDK の ADPCM ライブラリの動き。再生のたびに REG.53 を読み、ENDのビットが立っているチャンネルを停止中とみなす。
@@ -65,6 +68,7 @@ public:
 
 private:
 	void UpdateIrq();
+	void SetRaster(u16 raster);
 	void WriteRegL(u16 data);
 	void WriteRegH(u16 data);
 	u16 ReadRegL();
