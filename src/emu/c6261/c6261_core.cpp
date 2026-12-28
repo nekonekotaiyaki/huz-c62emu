@@ -250,7 +250,7 @@ void Core::Interlace(bool shift1by2, bool use7MHz)
 	mVdcBusSel->onVsync();
 	mKing->onVsync();
 
-	// NTSC信号の525ラインで回す 
+	// NTSC信号の525ラインで回す。垂直帰線期間のラインも、この中に入っている 
 	u16 oddeven = (mReg->readStatusReg() >> 14) & 0x1;
 	s32 line = 0;
 	for (s32 raster = 0; raster < 525; raster++) {
@@ -300,10 +300,6 @@ void Core::Interlace(bool shift1by2, bool use7MHz)
 
 	// 非表示状態にする 
 	mReg->SET_SR_DISP(0);
-
-	// CPUサイクルを水平同期期間分進ませる 
-	mCpu->onClock(C62EMU_CLOCK_CPU_V_BLANK);
-	mTmc->onClock(C62EMU_CLOCK_TMC_V_BLANK);
 }
 //--------------------------------------------------------------------------------------------------
 // NonInterlace
@@ -318,7 +314,7 @@ void Core::NonInterlace(bool line263, bool use7MHz)
 	mVdcBusSel->onVsync();
 	mKing->onVsync();
 
-	// 標準的なラインで回す 
+	// 標準的なラインで回す。垂直帰線期間のラインも、この中に入っている 
 	s32 numLines = line263 ? 263 : 262;
 	for (s32 raster = 0; raster < numLines; raster++) {
 
@@ -357,10 +353,6 @@ void Core::NonInterlace(bool line263, bool use7MHz)
 
 	// 非表示状態にする 
 	mReg->SET_SR_DISP(0);
-
-	// CPUサイクルを水平同期期間分進ませる 
-	mCpu->onClock(C62EMU_CLOCK_CPU_V_BLANK);
-	mTmc->onClock(C62EMU_CLOCK_TMC_V_BLANK);
 }
 
 }	// c6261

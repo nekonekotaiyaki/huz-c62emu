@@ -66,8 +66,8 @@ void KR::tick()
 
 	// 転送データのブロックは、開始ラスターから 16 ラスターごとに始まる。
 	// 開始ラスターの -HSYNC で、データの先頭アドレスが再ロードされる。
-	// raster は、これから始まるラスター（REG.44）
-	s32 raster = (s32)mReg->readRegL(C6272_REG_RASTER_COUNT);
+	// raster は、これから始まるラスター（ラスターカウンタ）
+	s32 raster = (s32)mReg->getRasterCount();
 	s32 start = (s32)(mReg->getReg(C6272_REG_KR_TSR) & 0x1ff) - C6272_KR_TSR_OFFSET;
 	s32 blocks = (s32)(mReg->getReg(C6272_REG_KR_LEN) & 0x1f);
 	if (start < 0) {

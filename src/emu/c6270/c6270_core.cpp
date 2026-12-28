@@ -560,9 +560,6 @@ void Core::OnRaster(u32 lineDots, u32 cycles)
 void Core::OnVblank()
 {
 	// MWR bit0-1=VM, bit2-3=SM, bit=4-6=SCREEN は次の垂直帰線期間のはじめに有効
-	//mReg->setReg(C6270_REG_BXR, (mReg->getReg(C6270_REG_BXR) + 1) & C6270_BXR_MASK);
-	//mReg->setReg(C6270_REG_BYR, (mReg->getReg(C6270_REG_BYR) + 1) & C6270_BYR_MASK);	
-	mReg->setReg(C6270_REG_BYR, 0x01d8);
 
 	// DMAコントロール 
 	u16 DCR = mReg->getReg(C6270_REG_DCR);

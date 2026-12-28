@@ -93,7 +93,7 @@ u16 Core::readSR(u32 part)
 	}
 
 	// ラスター割り込みのステータスは、RINT を下ろしたあとの読み出しでクリアされる。
-	// RINT が立っているあいだは、ラスターごとにまた立つので、クリアしない 
+	// RINT が立っているあいだは、読んでもクリアしない 
 	if ((mReg->getReg(C6272_REG_KR_CR) & C6272_KR_CR_RINT) == 0) {
 		mReg->CLR_SR_STAT_IRQ_RASTER();
 	}
@@ -168,8 +168,9 @@ void Core::reset()
 	// ステータスがクリアされたので、割り込み出力も下げる 
 	UpdateIrq();
 
-	// ドットカウンタをクリア 
+	// ドットカウンタとラスターカウンタをクリア 
 	mDot = 0;
+	mReg->setRasterCount(0);
 
 #if C62EMU_DEVICE_TEST
 	TestReset();
@@ -190,17 +191,8 @@ void Core::onDotClock(u32 cycles)
 		// BG面処理部（表示期間。K-BUS最優先なので調停なしで先に処理する）
 		mBg->onDotClock(C62EMU_CLOCK_DCLK_256);
 
-		// 水平カウンタを更新 
-		u16 raster = mReg->readRegL(C6272_REG_RASTER_COUNT) + 1;
-		mReg->writeRegL(C6272_REG_RASTER_COUNT, raster);
-
-		// 水平割り込み 
-		if (raster >= 262) {
-			u16 cr = mReg->readRegL(C6272_REG_KR_CR);
-			if (cr & C6272_KR_CR_RINT) {
-				mReg->SET_SR_STAT_IRQ_RASTER();
-			}
-		}
+		// ラスターカウンタを更新 
+		SetRaster((u16)(mReg->getRasterCount() + 1));
 	}
 	UpdateIrq();
 }
@@ -235,8 +227,9 @@ void Core::onVsync()
 #endif
 	mBg->onVsync();
 
-	// ラスターカウンタは VSYNC で戻る（KR の転送開始位置、REG.44 の読み出しの基準）
-	mReg->writeRegL(C6272_REG_RASTER_COUNT, 0);
+	// ラスターカウンタは VSYNC で戻る（KR の転送開始位置と、ラスター割り込みの基準）
+	SetRaster(0);
+	UpdateIrq();
 }
 //--------------------------------------------------------------------------------------------------
 // kickVideo
@@ -268,6 +261,21 @@ void Core::UpdateIrq()
 		if (mIrq) {
 			mIrq->setIrq(active);
 		}
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// SetRaster
+// Desc		: ラスターカウンタを変える。REG.44 に書いた値と同じになったら、ラスター割り込みのステータスを立てる 
+//			: （RINT で許可されているときだけ） 
+// Param	: 新しいラスターカウンタの値 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Core::SetRaster(u16 raster)
+{
+	mReg->setRasterCount(raster);
+	if ((mReg->readRegL(C6272_REG_KR_CR) & C6272_KR_CR_RINT) &&
+		(raster == (mReg->readRegL(C6272_REG_KR_RASTER) & C6272_KR_RASTER_MASK))) {
+		mReg->SET_SR_STAT_IRQ_RASTER();
 	}
 }
 //--------------------------------------------------------------------------------------------------
