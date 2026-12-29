@@ -67,11 +67,25 @@ private:
 	void CmdPauseResume(const u8 *cdb);
 	void CmdAudioSearch(const u8 *cdb);
 	void CmdAudioPlay(const u8 *cdb);
+	void CmdPlayRelative(u32 track, u32 ofs, u32 count);
+	void CmdStartStop(const u8 *cdb);
+	void CmdReadSubChannel(const u8 *cdb);
+	void CmdReadSubcodeQ(const u8 *cdb);
 	void CmdStill();
 	bool ResolveAudioAddr(u8 type, const u8 *addr, u32 *lba);
 	bool CheckAudioStart(u32 lba);
 	void StartAudio(u32 start, u32 end, bool play);
 	void StopAudio();
+
+	// 演奏位置（サブコード Q の中身） 
+	struct SUBQ {
+		u8	control;		// bit2=データ 
+		u8	track;			// バイナリ。AAh はリードアウト 
+		u8	index;
+		u32	abs;			// 論理ブロック 
+		u32	rel;			// トラックの先頭からのブロック数 
+	};
+	void GetSubQ(SUBQ *q);
 	bool FindTrack(u32 lba, ICdMedia::TRACK *t);
 	void Respond(const u8 *d, u32 len, u32 alloc);
 	void Fail(u8 key, u8 sub);
@@ -92,6 +106,9 @@ private:
 	u32		mAudioLba;		// 次に読み込むオーディオセクター 
 	u32		mAudioEnd;		// 演奏終了 LBA（この手前まで）
 	u32		mAudioStart;	// リピート用の演奏開始 LBA 
+	u32		mAudioCur;		// いま演奏しているセクター。止まっても覚えている 
+	bool	mAudioEnded;	// 終わりまで演奏して止まった 
+	bool	mAudioSearched;	// D8h のシークのあとの PAUSE 
 	bool	mAudioRepeat;
 	bool	mAudioMute;
 	u32		mAudioPos;		// セクター内の次のフレーム（C62EMU_CD_DA_FRAMES で次のセクターを読む）

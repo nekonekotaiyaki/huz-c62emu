@@ -1,6 +1,6 @@
 //--------------------------------------------------------------------------------------------------
 // File		: sb_resampled_input.cpp
-// Desc		: SOUNDBOX ADPCM用 31.47kHz→44.1kHz リサンプル入力 
+// Desc		: SOUNDBOX リサンプル入力（→44.1kHz） 
 //--------------------------------------------------------------------------------------------------
 #include "sb_resampled_input.h"
 #include "common/logger.h"
@@ -15,18 +15,12 @@ namespace {
 	// 出力（プラットフォーム）のサンプリングレート 
 	const double OUT_RATE = 44100.0;
 
-	// 入力の公称レート。水平周波数（15.734kHz）の2倍。 
-	// エミュレータの実時間の進み方（60fps固定待ちで262/263ライン）とは0.1～0.4%ほどずれるが、
-	// 下の残量による補正で吸収する 
-	const double IN_RATE_NORMAL = 15734.27 * 2.0;
-	const double RATIO_NORMAL = OUT_RATE / IN_RATE_NORMAL;
-
-	// リング残量の目標（入力フレーム）。約65ms。
+	// リング残量の目標（秒）。
 	// エミュレータは1ラインずつ小刻みに書くが、フレーム単位で待つので、
 	// 書き込みは約16msごとの塊になる。
 	// 1回のread（1024フレーム=23ms）ぶんを常に賄えるだけの余裕をもたせる。
 	// 小さくするとレイテンシは減るが途切れやすくなる 
-	const u32 TARGET_FILL = 2048;
+	const double TARGET_TIME = 0.065;
 
 	// 残量による比率補正の最大幅（±0.5%）と、追従の強さ
 	const double MAX_ADJUST = 0.005;
@@ -35,11 +29,13 @@ namespace {
 
 //--------------------------------------------------------------------------------------------------
 // SbResampledInput
-// Desc		: コンストラクタ 
-// Param	: なし 
+// Desc		: コンストラクタ。エミュレータの実時間の進み方（60fps固定待ちで262/263ライン）は、
+//			: 公称のレートと0.1～0.4%ほどずれるが、残量による補正で吸収する。
+//			: 44.1kHzの入力も、この補正のために通す 
+// Param	: 入力の公称レート（Hz） 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-SbResampledInput::SbResampledInput()
+SbResampledInput::SbResampledInput(double inRate)
 {
 	int err = 0;
 	mSrc = src_new(SRC_SINC_FASTEST, 2, &err);
@@ -49,7 +45,9 @@ SbResampledInput::SbResampledInput()
 		C62EMU_LOG_WARN("mixer", "SbMixer: failed to src_new.");
 	}
 
-	mRatio = RATIO_NORMAL;
+	mRatioNormal = OUT_RATE / inRate;
+	mRatio = mRatioNormal;
+	mTargetFill = (u32)(inRate * TARGET_TIME);
 	mLastL = 0;
 	mLastR = 0;
 }
@@ -113,7 +111,7 @@ void SbResampledInput::pull(s16 *stream, s32 numFrames)
 //--------------------------------------------------------------------------------------------------
 bool SbResampledInput::IsBufferReady(u32 avail)
 {
-	return ((mSrc != NULL) && Prime(avail, TARGET_FILL));
+	return ((mSrc != NULL) && Prime(avail, mTargetFill));
 }
 //--------------------------------------------------------------------------------------------------
 // UpdateRatio
@@ -125,14 +123,14 @@ void SbResampledInput::UpdateRatio(u32 avail)
 {
 	// 残量が目標より多ければ速めに消費し、少なければ遅くする 
 	// 比率=出力/入力。消費を速めるには比率を下げる 
-	double err = ((double)avail - (double)TARGET_FILL) / (double)TARGET_FILL;
+	double err = ((double)avail - (double)mTargetFill) / (double)mTargetFill;
 	if (err > 1.0) {
 		err = 1.0;
 	}
 	if (err < -1.0) {
 		err = -1.0;
 	}
-	double desired = RATIO_NORMAL * (1.0 - MAX_ADJUST * err);
+	double desired = mRatioNormal * (1.0 - MAX_ADJUST * err);
 	mRatio += (desired - mRatio) * SMOOTH;
 }
 //--------------------------------------------------------------------------------------------------

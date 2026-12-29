@@ -60,6 +60,19 @@ static u32 BE32(const u8 *p)
 	return (((u32)p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]);
 }
 
+// サブチャンネルのアドレス。MSF なら 0,分,秒,フレーム（バイナリ）。ofs は、0分0秒から論理ブロック 0 までの数 
+static void PutAddr(u8 *p, u32 v, bool msf, u32 ofs)
+{
+	if (msf) {
+		v += ofs;
+		v = ((v / (60 * 75)) << 16) | (((v / 75) % 60) << 8) | (v % 75);
+	}
+	p[0] = (u8)(v >> 24);
+	p[1] = (u8)(v >> 16);
+	p[2] = (u8)(v >> 8);
+	p[3] = (u8)v;
+}
+
 //--------------------------------------------------------------------------------------------------
 // Cdrom
 // Desc		: コンストラクタ 
@@ -94,6 +107,7 @@ void Cdrom::setMedia(ICdMedia *media)
 	mMedia = media;
 	mUnitAttention = true;
 	mUaCode = SUB_DISC_CHANGED;
+	mAudioCur = 0;
 	StopAudio();
 }
 //--------------------------------------------------------------------------------------------------
@@ -112,6 +126,7 @@ void Cdrom::reset()
 	mRetry = MODE_RETRY_DEFAULT;
 	mSelectPf = false;
 	mReadLba = 0;
+	mAudioCur = 0;
 	StopAudio();
 }
 //--------------------------------------------------------------------------------------------------
@@ -120,11 +135,11 @@ void Cdrom::reset()
 // Param	: CDB 
 //			: CDB の長さ 
 // Return	: なし 
-// CAUTION	: オーディオ再生系（45,47-49,4B,A5,A9,D2,D8-DB）は演奏せずに GOOD を返すだけ。
-//			  READ SUB-CHANNEL(42)、READ HEADER(44)、READ SUBCODE-Q(DD) は未実装 
 //--------------------------------------------------------------------------------------------------
 void Cdrom::onCommand(const u8 *cdb, u32 /*len*/)
 {
+	// CAUTION	: READ HEADER(44) は未実装 
+	
 	u8 op = cdb[0];
 	bool lunOk = ((cdb[1] >> 5) == 0);
 
@@ -204,6 +219,26 @@ void Cdrom::onCommand(const u8 *cdb, u32 /*len*/)
 		CmdPlayTrack(cdb);
 		break;
 
+	case 0x49:	// PLAY AUDIO TRACK RELATIVE
+		CmdPlayRelative(cdb[6], BE32(&cdb[2]), (cdb[7] << 8) | cdb[8]);
+		break;
+
+	case 0xa9:	// PLAY AUDIO TRACK RELATIVE(12)
+		CmdPlayRelative(cdb[10], BE32(&cdb[2]), BE32(&cdb[6]));
+		break;
+
+	case 0x42:	// READ SUB-CHANNEL
+		CmdReadSubChannel(cdb);
+		break;
+
+	case 0xdd:	// READ SUBCODE-Q
+		CmdReadSubcodeQ(cdb);
+		break;
+
+	case 0x1b:	// START/STOP UNIT
+		CmdStartStop(cdb);
+		break;
+
 	case 0x4b:	// PAUSE/RESUME
 		CmdPauseResume(cdb);
 		break;
@@ -234,7 +269,6 @@ void Cdrom::onCommand(const u8 *cdb, u32 /*len*/)
 	case 0x0d:	// NO OPERATION
 	case 0x16:	// RESERVE
 	case 0x17:	// RELEASE
-	case 0x1b:	// START/STOP UNIT
 	case 0x1d:	// SEND DIAGNOSTIC
 	case 0x2b:	// SEEK EXTENDED(10)
 	case 0x2f:	// VERIFY
@@ -251,8 +285,6 @@ void Cdrom::onCommand(const u8 *cdb, u32 /*len*/)
 		Fail(SENSE_ILLEGAL_REQUEST, SUB_INVALID_COMMAND);
 		break;
 
-	// CAUTION: PLAY AUDIO TRACK RELATIVE(49h/A9h) は PC-FX では使えない（資料 1-25）。
-	// 実機の応答が書かれていないので、INVALID COMMAND にしている。
 	// PLAY AUDIO(10)(45h/A5h) は資料のコマンド一覧にない 
 
 	default:
@@ -291,11 +323,12 @@ void Cdrom::onDataOut(const u8 *buf, u32 len)
 // Param	: バッファ 
 //			: 最大バイト数 
 // Return	: 書いたバイト数。0 は失敗 
-// CAUTION	: 転送サイズは MODE SELECT の EJ/XA に依らず 2048 バイトだけ。
-//			  2336/2340/2056 には ICdMedia に生セクターの読み出しが要る 
 //--------------------------------------------------------------------------------------------------
 u32 Cdrom::refillDataIn(u8 *buf, u32 cap)
 {
+	// CAUTION	: 転送サイズは MODE SELECT の EJ/XA に依らず 2048 バイトだけ。
+	//			  2336/2340/2056 には ICdMedia に生セクターの読み出しが要る 
+	
 	if (cap < C62EMU_CD_USER_SIZE) {
 		return (0);
 	}
@@ -556,11 +589,12 @@ void Cdrom::CmdReadToc(const u8 *cdb)
 // Desc		: NEC READ TOC（DEh。SCSICMD.TXT 1-37）
 // Param	: CDB 
 // Return	: なし 
-// CAUTION	: TYPE=3（リードインの生TOC）は未実装。TYPE=0 の曲番号と TYPE=1 のアドレスは BCD で返す
-//			  （資料は TYPE=0 の表現を明記していない）
 //--------------------------------------------------------------------------------------------------
 void Cdrom::CmdNecReadToc(const u8 *cdb)
 {
+	// CAUTION	: TYPE=3（リードインの生TOC）は未実装。TYPE=0 の曲番号と TYPE=1 のアドレスは BCD で返す
+	//			  （資料は TYPE=0 の表現を明記していない）
+
 	if (!Ready()) {
 		return;
 	}
@@ -789,15 +823,17 @@ void Cdrom::process()
 			if (mAudioLba >= mAudioEnd) {
 				if (!mAudioRepeat) {
 					mAudioState = AUDIO_STOP;		// PLAY END 
+					mAudioEnded = true;
 					break;
 				}
 				mAudioLba = mAudioStart;
 			}
 
-			// CAUTION: データセクターや読めないセクターは無音にしている 
+			// データのセクターは、そのまま音になる。読めないセクターは無音 
 			if (!mMedia || !mMedia->readAudio(mAudioLba, mAudioBuf)) {
 				memset(mAudioBuf, 0, sizeof(mAudioBuf));
 			}
+			mAudioCur = mAudioLba;
 			mAudioLba++;
 			mAudioPos = 0;
 		}
@@ -845,9 +881,6 @@ void Cdrom::CmdPlayMsf(const u8 *cdb)
 		finish(SCSI_STATUS_GOOD);	// 何も演奏しない 
 		return;
 	}
-	if (!CheckAudioStart(s)) {
-		return;
-	}
 	StartAudio(s, e, true);
 	finish(SCSI_STATUS_GOOD);
 }
@@ -856,10 +889,11 @@ void Cdrom::CmdPlayMsf(const u8 *cdb)
 // Desc		: PLAY AUDIO TRACK INDEX（48h。開始トラックの頭から、終了トラックの頭の手前まで）
 // Param	: CDB 
 // Return	: なし 
-// CAUTION	: インデックス番号は無視する（PC-FX、資料 1-24）
 //--------------------------------------------------------------------------------------------------
 void Cdrom::CmdPlayTrack(const u8 *cdb)
 {
+	// CAUTION	: インデックス番号は無視する（PC-FX、資料 1-24）
+	
 	if (!Ready()) {
 		return;
 	}
@@ -887,9 +921,6 @@ void Cdrom::CmdPlayTrack(const u8 *cdb)
 		finish(SCSI_STATUS_GOOD);
 		return;
 	}
-	if (!CheckAudioStart(s)) {
-		return;
-	}
 	StartAudio(s, e, true);
 	finish(SCSI_STATUS_GOOD);
 }
@@ -913,6 +944,7 @@ void Cdrom::CmdPauseResume(const u8 *cdb)
 	}
 	else {
 		mAudioState = AUDIO_PAUSE;
+		mAudioSearched = false;
 	}
 	finish(SCSI_STATUS_GOOD);
 }
@@ -937,6 +969,7 @@ void Cdrom::CmdAudioSearch(const u8 *cdb)
 	}
 	bool play = (cdb[1] & 1) != 0;
 	StartAudio(lba, mMedia->sectorCount(), play);
+	mAudioSearched = !play;
 	mAudioMute = false;
 	finish(SCSI_STATUS_GOOD);
 }
@@ -945,10 +978,11 @@ void Cdrom::CmdAudioSearch(const u8 *cdb)
 // Desc		: PLAY（D9h）。D8h(PLAY=0) でシークした位置から、終了アドレスまで演奏する 
 // Param	: CDB 
 // Return	: なし 
-// CAUTION	: PLAY MODE は 000B(MUTE)、100B(リピート)だけ区別する。BUSY 演奏(101B)は通常の演奏 
 //--------------------------------------------------------------------------------------------------
 void Cdrom::CmdAudioPlay(const u8 *cdb)
 {
+	// CAUTION	: PLAY MODE は 000B(MUTE)、100B(リピート)だけ区別する。BUSY 演奏(101B)は通常の演奏 
+	
 	if (!Ready()) {
 		return;
 	}
@@ -986,7 +1020,212 @@ void Cdrom::CmdStill()
 		return;
 	}
 	mAudioState = AUDIO_PAUSE;
+	mAudioSearched = false;
 	finish(SCSI_STATUS_GOOD);
+}
+//--------------------------------------------------------------------------------------------------
+// CmdPlayRelative
+// Desc		: PLAY AUDIO TRACK RELATIVE（49h、A9h）。トラックの先頭から数えた位置を演奏する 
+//			: CAUTION: SCSICMD.TXT では、49h は PC-FXGA では使えない。CD エミュレータの資料には、どちらも 
+//			: 演奏すると書いてあるので、CD エミュレータに合わせた 
+// Param	: 開始トラック 
+//			: トラックの先頭からのブロック数 
+//			: 演奏するブロック数 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Cdrom::CmdPlayRelative(u32 track, u32 ofs, u32 count)
+{
+	if (!Ready()) {
+		return;
+	}
+	ICdMedia::TRACK ti;
+	if ((track < 1) || !mMedia->trackInfo(track - 1, &ti)) {
+		Fail(SENSE_ILLEGAL_REQUEST, SUB_INVALID_PARAMETER);
+		return;
+	}
+	u64 s = (u64)ti.startLba + ofs;
+	u64 e = s + count;
+	if (e > mMedia->sectorCount()) {
+		Fail(SENSE_ILLEGAL_REQUEST, SUB_INVALID_ADDRESS);
+		return;
+	}
+	if (count > 0) {
+		StartAudio((u32)s, (u32)e, true);
+	}
+	finish(SCSI_STATUS_GOOD);
+}
+//--------------------------------------------------------------------------------------------------
+// CmdStartStop
+// Desc		: START/STOP UNIT（1Bh。SCSICMD.TXT 1-13）。START=0 で演奏を止める 
+//			: 本物のドライブは、止まっているときの停止をエラーにするが、CD エミュレータは GOOD を返す 
+// Param	: CDB 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Cdrom::CmdStartStop(const u8 *cdb)
+{
+	bool start = (cdb[4] & 0x01) != 0;
+	bool loej = (cdb[4] & 0x02) != 0;
+
+	// STOP&EJECT。イジェクト機能がないので、EJECT(DCh) と同じにしている 
+	if (loej && !start) {
+		Fail(SENSE_ILLEGAL_REQUEST, SUB_INVALID_COMMAND);
+		return;
+	}
+	if (!start) {
+		StopAudio();
+	}
+	finish(SCSI_STATUS_GOOD);
+}
+//--------------------------------------------------------------------------------------------------
+// CmdReadSubChannel
+// Desc		: READ SUB-CHANNEL（42h。SCSICMD.TXT 1-20、第2章） 
+//			: CAUTION: 資料の表では、4 バイト目がどのフォーマットでも 00h になっている。誤記とみて、指定された番号を返す 
+//			: CAUTION: 13h（演奏終了）は、次に演奏するか止めるまで返し続ける。1度だけ返すのかは、資料にない 
+// Param	: CDB 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Cdrom::CmdReadSubChannel(const u8 *cdb)
+{
+	if (!Ready()) {
+		return;
+	}
+	bool msf = (cdb[1] & 0x02) != 0;
+	bool subq = (cdb[2] & 0x40) != 0;
+	u8 format = cdb[3];
+	u32 alloc = (cdb[7] << 8) | cdb[8];
+	u8 d[48];
+	u32 n = 4;
+	memset(d, 0, sizeof(d));
+
+	// ヘッダ 
+	switch (mAudioState) {
+	case AUDIO_PLAY:	d[1] = 0x11; break;
+	case AUDIO_PAUSE:	d[1] = 0x12; break;
+	default:			d[1] = mAudioEnded ? 0x13 : 0x15; break;
+	}
+
+	if (subq) {
+		if (format > 3) {
+			Fail(SENSE_ILLEGAL_REQUEST, SUB_INVALID_PARAMETER);
+			return;
+		}
+		d[4] = format;
+
+		// 現在位置 
+		if (format <= 1) {
+			SUBQ q;
+			GetSubQ(&q);
+			d[5] = (1 << 4) | q.control;		// ADR=1、CONTROL 
+			d[6] = q.track;
+			d[7] = q.index;
+			PutAddr(&d[8], q.abs, msf, CD_PREGAP);
+			PutAddr(&d[12], q.rel, msf, 0);
+			n = 16;
+		}
+
+		// メディアカタログ番号。.cde は持っていないので、無効のまま 
+		if (format == 0) {
+			n = 48;
+		}
+		if (format == 2) {
+			n = 24;
+		}
+
+		// ISRC。PC-FXGA は、決まった文字を返す。
+		// CAUTION: TCval（有効ビット）を立てるかは、資料にない 
+		if ((format == 0) || (format == 3)) {
+			u32 p = (format == 0) ? 32 : 8;
+			d[p] = 0x80;
+			memcpy(&d[p + 1], "FX-98IF", 7);
+		}
+		if (format == 3) {
+			ICdMedia::TRACK ti;
+			if ((cdb[6] < 1) || !mMedia->trackInfo(cdb[6] - 1, &ti)) {
+				Fail(SENSE_ILLEGAL_REQUEST, SUB_INVALID_PARAMETER);
+				return;
+			}
+			d[5] = (3 << 4) | (ti.isData ? 0x04 : 0x00);		// ADR=3（ISRC） 
+			d[6] = cdb[6];
+			n = 24;
+		}
+	}
+	d[2] = (u8)((n - 4) >> 8);
+	d[3] = (u8)(n - 4);
+	Respond(d, n, alloc);
+}
+//--------------------------------------------------------------------------------------------------
+// CmdReadSubcodeQ
+// Desc		: READ SUBCODE-Q（DDh。SCSICMD.TXT 1-36）。演奏の状態と位置を 10 バイトで返す 
+//			: CAUTION: 数値の表現は、資料に書かれていない。ほかの専用命令（D8h、D9h、DEh）と同じ BCD にしている 
+//			: CAUTION: CONTROL は上位 4 ビットとだけある。下位は、サブコードの並びのとおり ADR=1 にしている 
+// Param	: CDB 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Cdrom::CmdReadSubcodeQ(const u8 *cdb)
+{
+	if (!Ready()) {
+		return;
+	}
+	SUBQ q;
+	GetSubQ(&q);
+
+	u8 d[10];
+	switch (mAudioState) {
+	case AUDIO_PLAY:	d[0] = 0x00; break;
+	case AUDIO_PAUSE:	d[0] = mAudioSearched ? 0x02 : 0x01; break;
+	default:			d[0] = 0x03; break;
+	}
+	d[1] = (u8)((q.control << 4) | 1);
+	d[2] = (q.track == 0xaa) ? 0xaa : ToBcd(q.track);
+	d[3] = ToBcd(q.index);
+
+	u32 m, s, f;
+	d[4] = ToBcd(q.rel / (60 * 75));
+	d[5] = ToBcd((q.rel / 75) % 60);
+	d[6] = ToBcd(q.rel % 75);
+	LbaToMsf(q.abs, &m, &s, &f);
+	d[7] = ToBcd(m);
+	d[8] = ToBcd(s);
+	d[9] = ToBcd(f);
+	Respond(d, sizeof(d), cdb[1] & 0x1f);
+}
+//--------------------------------------------------------------------------------------------------
+// GetSubQ
+// Desc		: いまの演奏位置を、トラックの番号と、先頭からの位置にする 
+//			: CAUTION: インデックスは 0 か 1 だけ。2 以上は、ディスクの情報にないので 1 になる 
+//			: CAUTION: 読み取りの命令で動いた頭の位置は、入れていない 
+// Param	: 出力先 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Cdrom::GetSubQ(SUBQ *q)
+{
+	u32 n = mMedia->trackCount();
+	u32 lba = mAudioCur;
+	q->abs = lba;
+
+	for (u32 i = 0; i < n; i++) {
+		ICdMedia::TRACK t;
+		if (!mMedia->trackInfo(i, &t)) {
+			break;
+		}
+		if (lba >= t.startLba + t.length) {
+			continue;
+		}
+		q->control = t.isData ? 0x04 : 0x00;
+		q->track = (u8)(i + 1);
+
+		// ギャップにいるときは、次のトラックのインデックス 0。先頭までの残りを返す 
+		bool gap = (lba < t.startLba);
+		q->index = gap ? 0 : 1;
+		q->rel = gap ? (t.startLba - lba) : (lba - t.startLba);
+		return;
+	}
+
+	// リードアウト 
+	q->control = 0;
+	q->track = 0xaa;
+	q->index = 1;
+	q->rel = (lba > mMedia->sectorCount()) ? (lba - mMedia->sectorCount()) : 0;
 }
 //--------------------------------------------------------------------------------------------------
 // ResolveAudioAddr
@@ -1016,7 +1255,9 @@ bool Cdrom::ResolveAudioAddr(u8 type, const u8 *addr, u32 *lba)
 }
 //--------------------------------------------------------------------------------------------------
 // CheckAudioStart
-// Desc		: 演奏開始位置がオーディオか調べる。データならエラーにする 
+// Desc		: 演奏開始位置がオーディオか調べる。データならエラーにする。D8h だけが使う。
+//			: 47h、48h、49h、A9h は、CD エミュレータではデータもそのまま音になる。
+//			: CAUTION: D8h がどうなるかは、CD エミュレータの資料にないので、本物のドライブと同じにしている 
 // Param	: 演奏開始 LBA 
 // Return	: true=オーディオ 
 //--------------------------------------------------------------------------------------------------
@@ -1040,6 +1281,9 @@ bool Cdrom::CheckAudioStart(u32 lba)
 void Cdrom::StartAudio(u32 start, u32 end, bool play)
 {
 	mAudioStart = start;
+	mAudioCur = start;
+	mAudioEnded = false;
+	mAudioSearched = false;
 	mAudioLba = start;
 	mAudioEnd = end;
 	mAudioPos = C62EMU_CD_DA_FRAMES;	// 最初のセクターを読ませる 
@@ -1057,6 +1301,8 @@ void Cdrom::StartAudio(u32 start, u32 end, bool play)
 void Cdrom::StopAudio()
 {
 	mAudioState = AUDIO_STOP;
+	mAudioEnded = false;
+	mAudioSearched = false;
 	mAudioPos = C62EMU_CD_DA_FRAMES;
 	mAudioAcc = 0;
 	mAudioRepeat = false;

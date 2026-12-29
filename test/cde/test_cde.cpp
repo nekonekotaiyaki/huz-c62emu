@@ -155,7 +155,13 @@ static void testRead()
 	CHECK_EQ((u16)a[1175], 0);
 	CHECK(m.readAudio(380, a));		// 仮想区間は無音 
 	CHECK_EQ((u16)a[0], 0);
-	CHECK(!m.readAudio(227, a));
+
+	// データのセクターは、データがそのまま音になる。足りない分は無音 
+	CHECK(m.readAudio(227, a));
+	CHECK_EQ((u16)a[0], d1[0] | (d1[1] << 8));
+	CHECK_EQ((u16)a[1023], d1[2046] | (d1[2047] << 8));
+	CHECK_EQ((u16)a[1024], 0);
+	CHECK(!m.readAudio(532, a));
 }
 static void testBroken()
 {

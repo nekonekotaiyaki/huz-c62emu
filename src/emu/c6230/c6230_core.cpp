@@ -21,7 +21,7 @@ Core::Core(ISoundBox *mixer)
 	mReg = new Register();
 	mPsg = new Psg(mReg);
 	mAdp = new Adpcm(mReg);
-	mLineIn = new LineIn();
+	mLineIn = new LineIn(mReg);
 
 	// 破棄しちゃだめ 
 	mMixer = mixer;
@@ -84,7 +84,10 @@ void Core::process()
 	SendToMixer(mAdp, C62EMU_SB_INPUT_ADPCM);
 	SendToMixer(mPsg, C62EMU_SB_INPUT_PSG);
 
-	// CD-DA。44.1kHz なので PSG と同じくそのまま渡す 
+	// CD-DA。44.1kHz 
+	if (mLineIn->frameCount() == 0) {
+		mLineIn->settleVolume();
+	}
 	SendToMixer(mLineIn, C62EMU_SB_INPUT_LINE);
 }
 //--------------------------------------------------------------------------------------------------

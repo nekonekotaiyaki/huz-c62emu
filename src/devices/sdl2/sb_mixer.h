@@ -8,7 +8,6 @@
 #include "common/types.h"
 #include "interface/isoundbox.h"
 #include "sb_resampled_input.h"
-#include "sb_direct_input.h"
 
 namespace c62emu {
 
@@ -37,12 +36,14 @@ public:
 
 private:
 	SbResampledInput	*mAdp;
-	SbDirectInput		*mPsg;
+	SbResampledInput	*mPsg;
+	SbResampledInput	*mLine;
 
 	// 入力口毎の書き込み 
 	s32	mWeight[3];
 	s16	mAdpBuff[SB_MAX_PULL * 2];
 	s16	mPsgBuff[SB_MAX_PULL * 2];
+	s16	mLineBuff[SB_MAX_PULL * 2];
 };
 
 // アクセス関数 

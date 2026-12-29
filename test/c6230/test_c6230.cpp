@@ -1,9 +1,10 @@
 //--------------------------------------------------------------------------------------------------
 // File		: test_c6230.cpp
-// Desc		: HuC6230 ADPCM チャンネルの単体テスト。データは、テストの中で作る
+// Desc		: HuC6230 ADPCM チャンネルと、PCM入力（CD-DA）の単体テスト。データは、テストの中で作る
 //--------------------------------------------------------------------------------------------------
 #include <stdio.h>
 #include "emu/c6230/c6230_adp_chan.h"
+#include "emu/c6230/c6230_linein.h"
 
 using namespace c62emu;
 using namespace c62emu::c6230;
@@ -55,6 +56,67 @@ static void testSwing()
 	CHECK(d == -0x8000);
 }
 //--------------------------------------------------------------------------------------------------
+// Play
+// Desc		: 同じ値のフレームを送り、最後の出力を返す 
+// Param	: PCM入力 
+//			: フレーム数 
+// Return	: 最後の出力（L） 
+//--------------------------------------------------------------------------------------------------
+static s32 Play(LineIn *in, u32 frames)
+{
+	const s16 pcm[2] = {10230, -10230};
+	s32 last = 0;
+	for (u32 i = 0; i < frames; i++) {
+		in->writeCdAudio(pcm, 1);
+		last = in->frames()[0];
+		in->clearFrames();
+	}
+	return (last);
+}
+//--------------------------------------------------------------------------------------------------
+// testPcmVolume
+// Desc		: PCM入力ボリューム（R15、R16）。音量と、変わるのにかかる時間はマニュアルの表のとおり 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+static void testPcmVolume()
+{
+	puts("pcm volume");
+	Register reg;
+	for (u8 i = 0; i < 0x17; i++) {
+		reg.setReg(i, 0);
+	}
+	LineIn in(&reg);
+	in.reset();
+
+	// 最初は無音 
+	CHECK(Play(&in, 1000) == 0);
+
+	// 音が来ていない間に変えれば、すぐ効く。上げるときは 16n+15、下げるときは 16n 
+	reg.setReg(C6230_REG_PCM_VOLL, 0x3d);
+	in.settleVolume();
+	CHECK(Play(&in, 1) == 9910);
+	reg.setReg(C6230_REG_PCM_VOLL, 0x20);
+	in.settleVolume();
+	CHECK(Play(&in, 1) == 5120);
+	reg.setReg(C6230_REG_PCM_VOLL, 0x3f);
+	in.settleVolume();
+	CHECK(Play(&in, 1) == 10230);
+
+	// 3FH → 00H は 7.53ms = 332 フレーム 
+	reg.setReg(C6230_REG_PCM_VOLL, 0);
+	CHECK(Play(&in, 325) > 0);
+	CHECK(Play(&in, 10) == 0);
+
+	// R は別のレジスタ。使わない上の2ビットは無視する 
+	reg.setReg(C6230_REG_PCM_VOLR, 0xff);
+	in.settleVolume();
+	const s16 pcm[2] = {1000, 2000};
+	in.writeCdAudio(pcm, 1);
+	CHECK(in.frames()[0] == 0);
+	CHECK(in.frames()[1] == 2000);
+}
+//--------------------------------------------------------------------------------------------------
 // main
 // Desc		: エントリーポイント 
 // Param	: なし 
@@ -63,6 +125,7 @@ static void testSwing()
 int main()
 {
 	testSwing();
+	testPcmVolume();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail);
 }

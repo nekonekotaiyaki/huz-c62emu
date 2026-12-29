@@ -12,6 +12,11 @@ namespace c62emu {
 
 namespace {
 
+	// 入力の公称レート（Hz）。ADPCMは水平周波数（15.734kHz）の2倍 
+	const double ADPCM_RATE = 15734.27 * 2.0;
+	const double PSG_RATE = 44100.0;
+	const double LINE_RATE = 44100.0;
+
 	inline s16 Clamp16(s32 v) {
 		return ((s16)((v < -32767) ? -32767 : ((v > 32767) ? 32767 : v)));
 	}
@@ -25,8 +30,9 @@ namespace {
 //--------------------------------------------------------------------------------------------------
 SbMixer::SbMixer()
 {
-	mAdp = new SbResampledInput();
-	mPsg = new SbDirectInput();
+	mAdp = new SbResampledInput(ADPCM_RATE);
+	mPsg = new SbResampledInput(PSG_RATE);
+	mLine = new SbResampledInput(LINE_RATE);
 
 	// 重みはemu側 
 	mWeight[C62EMU_SB_INPUT_ADPCM] = 0;
@@ -43,6 +49,7 @@ SbMixer::~SbMixer()
 {
 	delete mAdp;
 	delete mPsg;
+	delete mLine;
 }
 //--------------------------------------------------------------------------------------------------
 // setWeight
@@ -70,6 +77,7 @@ void SbMixer::write(u32 input, const s16 *stream, s32 numSamples)
 	switch (input) {
 	case C62EMU_SB_INPUT_ADPCM: mAdp->write(stream, numSamples); break;
 	case C62EMU_SB_INPUT_PSG:	mPsg->write(stream, numSamples); break;
+	case C62EMU_SB_INPUT_LINE:	mLine->write(stream, numSamples); break;
 	}
 }
 //--------------------------------------------------------------------------------------------------
@@ -89,11 +97,13 @@ void SbMixer::read(s16 *stream, s32 numSamples)
 		}
 		mAdp->pull(mAdpBuff, n);
 		mPsg->pull(mPsgBuff, n);
+		mLine->pull(mLineBuff, n);
 
 		s16 *dest = stream + done * 2;
 		for (s32 i = 0; i < n * 2; i++) {
 			s32 v = (mAdpBuff[i] * mWeight[C62EMU_SB_INPUT_ADPCM])
-				  + (mPsgBuff[i] * mWeight[C62EMU_SB_INPUT_PSG]);
+				  + (mPsgBuff[i] * mWeight[C62EMU_SB_INPUT_PSG])
+				  + (mLineBuff[i] * mWeight[C62EMU_SB_INPUT_LINE]);
 			dest[i] = (s16)((v < -32768) ? -32768 : ((v > 32767) ? 32767 : v));
 		}
 		done += n;

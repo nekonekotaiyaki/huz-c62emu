@@ -166,11 +166,12 @@ bool CdeMedia::trackInfo(u32 track, TRACK *info)
 // Param	: LBA
 //			: 出力先（2048バイト）
 // Return	: true=成功、false=データではない、読めない
-// CAUTION	: 当時の CD エミュレータが対応していたのは MODE1 だけ。MODE2 FORM1 は、
-//			: ユーザーデータの大きさが同じなので読ませる。MODE0、MODE2、FORM2 は読めない 
 //--------------------------------------------------------------------------------------------------
 bool CdeMedia::readSector(u32 lba, u8 *buf)
 {
+	// CAUTION	: 当時の CD エミュレータが対応していたのは MODE1 だけ。MODE2 FORM1 は、
+	//			: ユーザーデータの大きさが同じなので読ませる。MODE0、MODE2、FORM2 は読めない 
+	
 	AREA *area = FindArea(lba);
 	if (!area || ((area->type != CDE_TYPE_MODE1) && (area->type != CDE_TYPE_MODE2_FORM1))) {
 		return (false);
@@ -182,16 +183,27 @@ bool CdeMedia::readSector(u32 lba, u8 *buf)
 // Desc		: オーディオのセクターを読む
 // Param	: LBA
 //			: 出力先（s16 ステレオで C62EMU_CD_DA_FRAMES フレーム）
-// Return	: true=成功、false=オーディオではない、読めない
+// Return	: true=成功、false=読めない
 //--------------------------------------------------------------------------------------------------
 bool CdeMedia::readAudio(u32 lba, s16 *buf)
 {
+	// CAUTION	: 当時の CD エミュレータは、データのトラックを演奏すると、データをそのまま音にした（NXCD98.TXT 3.3）。
+	//			: 2048 バイトのデータを、2352 バイトのセクターにどう詰めたかは、資料にない 
+	
 	AREA *area = FindArea(lba);
-	if (!area || (area->type != CDE_TYPE_AUDIO)) {
+	if (!area) {
 		return (false);
 	}
+
+	// データのセクターは、ユーザーデータをそのまま音にする。足りない分は無音 
 	u8 raw[CDE_AUDIO_SIZE];
-	if (!ReadArea(area, lba, CDE_AUDIO_SIZE, raw)) {
+	memset(raw, 0, sizeof(raw));
+	if (area->type != CDE_TYPE_AUDIO) {
+		if (!readSector(lba, raw)) {
+			return (false);
+		}
+	}
+	else if (!ReadArea(area, lba, CDE_AUDIO_SIZE, raw)) {
 		return (false);
 	}
 	for (u32 i = 0; i < C62EMU_CD_DA_FRAMES * 2; i++) {
