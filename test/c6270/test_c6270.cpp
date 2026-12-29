@@ -20,7 +20,8 @@ class DummyRast : public ISupRasterizer {
 public:
 	s32 dispatch() override { return (0); }
 	void latchSpriteLine(s32 raster, const u16 *lineBuff) override { }
-	void latchBgLine(s32 raster, const u32 *lineBuff) override { }
+	void latchBgLine(s32 raster, const u32 *lineBuff) override { left = (s32)lineBuff[55]; }
+	s32 left = 0;	// 表示を始める位置 
 };
 
 // 要求線の状態を覚える
@@ -151,6 +152,31 @@ static void testVblankLongDisplay()
 	}
 }
 
+// 表示を始める位置。HSW、HDSと、ドットクロックで決まる 
+static void testDisplayLeft()
+{
+	puts("display left");
+	static const struct {
+		u32 clock;
+		u16 hsr;
+		s32 left;
+	} T[] = {
+		{ 341, 0x0202, 0 }, { 341, 0x0302, 8 }, { 341, 0x0201, -8 },
+		{ 455, 0x0303, -6 }, { 455, 0x0503, 10 },
+	};
+	for (const auto &t : T) {
+		DummyRast r;
+		Core c(&r);
+		setup(&c);
+		wr(&c, C6270_REG_HSR, t.hsr);
+		for (int line = 0; line < 526; line++) {
+			c.onDotClock(t.clock);
+			c.onHsync();
+		}
+		CHECK_EQ(r.left, t.left);
+	}
+}
+
 static void testEnableAfterFlag()
 {
 	puts("enable after flag");
@@ -269,6 +295,7 @@ int main()
 	testReset();
 	testVblank();
 	testVblankLongDisplay();
+	testDisplayLeft();
 	testEnableAfterFlag();
 	testRaster();
 	testDma();
