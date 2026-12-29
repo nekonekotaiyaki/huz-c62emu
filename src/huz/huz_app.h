@@ -19,6 +19,7 @@
 #include "devices/d3d12/rain_rasterizer.h"
 #include "devices/d3d12/aur_rasterizer.h"
 #include "devices/sdl2/sb_mixer.h"
+#include "devices/cde/cde_media.h"
 #include "emu/machine.h"
 #include "emu/kport/kport_reg.h"
 #include "debug/debug_server.h"
@@ -38,6 +39,7 @@ private:
 	s32 InitInput();
 	void LoadKportSetting();
 	void LoadRom();
+	void LoadCdrom();
 	void InitDebugServer();
 
 	Machine	*mMachine;
@@ -54,6 +56,7 @@ private:
 	KingRasterizer	*mKingRasterizer;
 	RainRasterizer	*mRainRasterizer;
 	SbMixer			*mAudioMixer;
+	CdeMedia		*mCdMedia;		// 設定で .cde が指定されているときだけ作る 
 	KPORTSETTING	mKport[KPORT_PORT_COUNT];
 	DebugServer		*mDebugServer;	// 設定で有効なときだけ作る 
 	bool	mInitialized;

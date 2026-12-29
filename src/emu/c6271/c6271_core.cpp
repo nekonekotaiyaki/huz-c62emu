@@ -202,7 +202,7 @@ void Core::onTransfer(IKbus *kbus)
 		break;
 	case ST_QT: {
 		// 先頭ブロックだけ、逆量子化テーブル 128 バイト 
-		u8 b[2] = {(u8)(word >> 8), (u8)(word & 0xff)};
+		u8 b[2] = {(u8)(word & 0xff), (u8)(word >> 8)};
 		mReg->setInvQt(b, mWordIndex * 2, 2);
 		if (++mWordIndex >= 64) {
 			mState = ST_BODY;
@@ -334,17 +334,19 @@ void Core::LatchRegisters()
 //--------------------------------------------------------------------------------------------------
 void Core::OnHeader(u16 word)
 {
-	// CAUTION: ヘッダー以外のワードは全部読み捨てる（検索中はデータとして扱わない）
-	if ((word >> 8) != 0xff) {
+	// CAUTION: ヘッダー以外のワードは全部読み捨てる（検索中はデータとして扱わない）。
+	// 「FF、種類」の順に来る（下位バイトが先。c6271_core.h の説明を参照）。
+	// 種類は、F0-F3 が RLE、FF（QTあり）と F8（QTなし）が DCT 
+	u8 type = word >> 8;
+	bool rle = ((type >= 0xf0) && (type <= 0xf3));
+	if (((word & 0xff) != 0xff) || (!rle && (type != 0xf8) && (type != 0xff))) {
 		return;
 	}
 
 	RRAM *wr = &mRRam[mWrite];
-	u8 type = word & 0xff;
-	mHeader = word;
+	mHeader = 0xff00 | type;
 
-	// CAUTION: F0-F3 は RLE、それ以外（FF=QTあり、F8=QTなし）は DCT とする 
-	if ((type >= 0xf0) && (type <= 0xf3)) {
+	if (rle) {
 		wr->kind = IRainRasterizer::KIND_RLE;
 		wr->pltBits = 4 + (type & 0x3);
 	}
@@ -376,10 +378,10 @@ void Core::OnHeader(u16 word)
 //--------------------------------------------------------------------------------------------------
 void Core::OnBodyWord(u16 word)
 {
+	// 下位バイトが先（c6271_core.h の説明を参照）
 	if (mRRam[mWrite].kind == IRainRasterizer::KIND_DCT) {
-		// CAUTION: DCT は上位バイトから。RLE は下位バイトから（huz-c62tool のデータに合わせた）
-		PushStreamByte(word >> 8);
 		PushStreamByte(word & 0xff);
+		PushStreamByte(word >> 8);
 	}
 	else {
 		OnRleByte(word & 0xff);
@@ -409,7 +411,7 @@ void Core::OnRleByte(u8 b)
 		u32 shift = 4 - (wr->pltBits - 4);
 		u32 count = b & ((1u << shift) - 1);
 		if (count == 0) {
-			mRleState = 1;		// 連続数が次のバイト（アンパックモード）
+			mRleState = 1;		// 次のバイトが、連続数 - 1（アンパックモード）
 		}
 		else {
 			wr->rlePixels += count;
@@ -421,7 +423,7 @@ void Core::OnRleByte(u8 b)
 			mRleState = 2;		// 256 画素。後ろに 00 がある 
 		}
 		else {
-			wr->rlePixels += b;
+			wr->rlePixels += b + 1;
 			mRleState = 0;
 		}
 		break;

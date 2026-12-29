@@ -34,6 +34,7 @@ Machine::Machine(
 	const KPORTSETTING *kport)
 {
 	mDeviceCount = 0;
+	mCdrom = nullptr;
 	
 	// 破棄しない 
 	mInput = input;
@@ -156,6 +157,7 @@ Machine::~Machine()
 	delete mRAINBOW;
 	delete mAURORA;
 	delete mNT;
+	delete mCdrom;
 
 	// 要求線とバスは、つながっているデバイスより後 
 	delete mNmiOr;
@@ -216,6 +218,21 @@ void Machine::run()
 void Machine::setRom(const u8 *data, u32 size)
 {
 	mBus->setRom(data, size);
+}
+//--------------------------------------------------------------------------------------------------
+// attachCdrom
+// Desc		: CD-ROM ドライブを、ディスクを入れた状態で KING の SCSI につなぐ。1度だけ、リセットの前に呼ぶ 
+// Param	: ディスク（破棄しない） 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Machine::attachCdrom(ICdMedia *media)
+{
+	if (mCdrom) {
+		return;
+	}
+	mCdrom = new scsi::Cdrom(SCSI_CDROM_ID, media);
+	mKING->attachScsi(mCdrom);
+	AddDevice(mCdrom);
 }
 //--------------------------------------------------------------------------------------------------
 // private

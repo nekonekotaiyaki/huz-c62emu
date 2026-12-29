@@ -21,6 +21,9 @@
 #define	FIXED_TO_F(val)		((float)(val) / (float)FIXED_ONE)
 #define	FIXED_TO_I(val)		((s32)((val) >> FIXED_SHIFT))
 
+// 無音のときのPCM値（12bit、0-4095）
+#define	ADP_PCM_CENTER		(0x800)
+
 namespace c62emu {
 namespace c6230 {
 
@@ -68,10 +71,12 @@ AdpChannel::~AdpChannel()
 void AdpChannel::reset()
 {
 	// リセット解除後の演算は、この値より始まります。
-	// PCM値 [P(N)] 200H
+	// PCM値 [P(N)] 800H（12BITとしたときの値。範囲は000H-FFFH）
 	// スケール値 [S(N)] 16
 	// スケールレベル [S'(N)] 0
-	mPcmVal = FIXED_FROM_I(0x200);
+	// マニュアルのソフトリセットの説明には200Hとあるが、「PCM値算出上の制限」の初期値は800H。
+	// 200Hは、10BITで数えた真ん中（800H>>2）と考えられる 
+	mPcmVal = FIXED_FROM_I(ADP_PCM_CENTER);
 	mScaleVal = FIXED_FROM_I(16);
 	mScaleLv = 0;
 
@@ -228,10 +233,10 @@ s16 AdpChannel::DecodeInternal(u8 adp_val)
 	mScaleLv = CLAMP(mScaleLv, 0, 48);
 	mScaleVal = FIXED_FROM_I(ScaleTable[mScaleLv]);
 
-	s32 val_12bit = FIXED_TO_I(mPcmVal);		// 0-4095
-	s32 output = (val_12bit - 0x200) << 3;		// 無音(512)を0に、8倍スケール 
-	output = CUTOFF(output, -64, 64);			// 微小振動ノイズを除去
-	output = CLAMP(output, -32768, 32767);		// 16bitクリップ 
+	s32 val_12bit = FIXED_TO_I(mPcmVal);			// 0-4095
+	s32 output = (val_12bit - ADP_PCM_CENTER) * 16;	// 無音を0に、12bitから16bitへ 
+	output = CUTOFF(output, -64, 64);				// 微小振動ノイズを除去
+	output = CLAMP(output, -32768, 32767);			// 16bitクリップ 
 	return ((s16)output);	
 }
 

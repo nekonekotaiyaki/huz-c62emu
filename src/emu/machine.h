@@ -27,6 +27,7 @@
 #include "c6272/c6272_core.h"
 #include "c6273/c6273_core.h"
 #include "c6230/c6230_core.h"
+#include "scsi/scsi_cdrom.h"
 #include "nmi_or.h"
 
 // reset() で呼ぶデバイスの最大数
@@ -52,6 +53,7 @@ public:
 	void reset();
 	void run();
 	void setRom(const u8 *data, u32 size);
+	void attachCdrom(ICdMedia *media);
 	IPioHost *pioHost();
 
 private:
@@ -73,6 +75,9 @@ private:
 	pio::Core	*mPIO;
 	ioc::Core	*mIOC;
 	NmiOr		*mNmiOr;
+
+	// CD-ROM ドライブ。attachCdrom() を呼ぶまでは、つながっていない 
+	scsi::Cdrom	*mCdrom;
 
 	// reset() で順に呼ぶデバイス 
 	IDevice		*mDevice[MACHINE_DEVICE_MAX];

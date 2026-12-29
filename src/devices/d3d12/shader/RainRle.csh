@@ -4,8 +4,8 @@
 // c6271 が集めたトークン列から、16 ラスターブロック（256x16）のパレットコードを作る。
 // トークン（huz-c62tool の raindec と同じ。パレットビット数 plt = 4-7）
 //   shift = 4 - (plt - 4)、コード = (b & ((1<<plt)-1) << shift) >> shift 
-//   連続数 = b & ((1<<shift)-1)。0 のときはアンパックモードで、次のバイトが連続数。
-//   その値が FFH のときは 256 で、後ろに 00H が付く 
+//   連続数 = b & ((1<<shift)-1)。0 のときはアンパックモードで、次のバイトが、連続数 - 1。
+//   その値が FFH（256）のときは、後ろに 00H が付く 
 //
 // 手順
 //   1. 先頭スレッドが、トークン境界を順に追って、ランの終了位置の累積とコードを作る
@@ -66,15 +66,11 @@ void main(uint3 GTid : SV_GroupThreadID, uint3 GId : SV_GroupID)
 				if (pos >= size) {
 					break;
 				}
-				count = byteAt(b, pos);
+				count = byteAt(b, pos) + 1;
 				pos++;
-				if (count == 0xff) {
+				if (count == 256) {
 					pos++;
-					count = 256;
 				}
-			}
-			if (count == 0) {
-				continue;
 			}
 			pix = min(pix + count, (uint)RAIN_SLOT_PIXELS);
 			Runs[runs] = (pix << 8) | code;

@@ -15,7 +15,7 @@ namespace {
 
 	// 出力を始める目標残量と、遅れの上限（フレーム）。
 	// 上限を超えたら古い分を捨てる 
-	const u32 TARGET_FILL = 1024;
+	const u32 TARGET_FILL = 2048;
 	const u32 MAX_LAG = 4096;
 }
 
