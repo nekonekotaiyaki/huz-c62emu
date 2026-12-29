@@ -4,7 +4,9 @@
 //			: パッドとマウスの定義は、呼び出し側（huz）が設定から読んで、setPad()、setMouse() で渡す。
 //			: SDLInput は、設定ファイルの形を知らない。
 //			: 定義の数字は、SDL に依存しない値（SDL の名前の文字列は使わない）
-//			:   controller : ボタンの番号 0〜31、ハットの方向 32〜35（上、右、下、左）。接続順に割り当てる 
+//			:   controller : ボタンの番号 0〜31、ハットの方向 32〜35（上、右、下、左）、
+//			:                軸 64〜95（64 + 軸の番号 × 2。＋側は、さらに +1）。接続順に割り当てる
+//			:                多くのコントローラでは、左=64、右=65、上=66、下=67 
 //			:   keyboard   : USB HID の Usage ID（Keyboard/Keypad ページ。Z=29、↑=82 など）
 //			:   mouse      : ボタンの番号 0=左、1=中、2=右、3=X1、4=X2
 // CAUTION	: ・マウスのボタンの番号（0〜4）は、この実装での取り決め 
@@ -23,6 +25,9 @@ struct _SDL_Joystick;
 #define	SDLINPUT_CTRL_HAT_RIGHT		(33)	// コントローラのハット 右 
 #define	SDLINPUT_CTRL_HAT_DOWN		(34)	// コントローラのハット 下 
 #define	SDLINPUT_CTRL_HAT_LEFT		(35)	// コントローラのハット 左 
+#define	SDLINPUT_CTRL_AXIS			(64)	// コントローラの軸の先頭。64 + 軸の番号 * 2（−側）、+1（＋側）
+#define	SDLINPUT_CTRL_AXIS_MAX		(16)	// コントローラの軸の数 
+#define	SDLINPUT_AXIS_THRESHOLD		(16384)	// 軸を倒したとみなす値（最大の半分）
 #define	SDLINPUT_MOUSE_BUTTON_MAX	(5)		// マウスのボタンの番号の数（0〜4）
 #define	SDLINPUT_SENS_DEFAULT		(100)	// マウスの感度の標準値（百分率）
 
