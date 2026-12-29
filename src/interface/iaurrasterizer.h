@@ -96,7 +96,8 @@ public:
 	// テクスチャバッファのバンクが書き換わった（PE、CPUのどちらからでも呼ぶ）
 	virtual void onTextureWrite(u32 bank) = 0;
 
-	virtual void latchRaster(s32 line) = 0;
+	// ラスターごとのラッチ。shiftXは、水平のずらし（EHB - VCEの表示開始ドット）
+	virtual void latchRaster(s32 line, s32 shiftX) = 0;
 
 	// バッファ操作。PEのmask / target registerは、積む時点の値を使う。
 	// 座標は論理座標（320x200モードも256x256への変換は不要）。

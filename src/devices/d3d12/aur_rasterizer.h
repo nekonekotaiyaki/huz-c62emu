@@ -18,6 +18,7 @@
 #include <vector>
 
 // 解像度 
+#define	AUR_VCE_HORIZONTAL_RESO	(342)	// 7MHzのとき（341.33ドット）。5MHzでは、左の256だけを使う 
 #define	AUR_VCE_VERTICAL_RESO	(240)
 
 namespace c62emu {
@@ -55,7 +56,7 @@ public:
 	virtual void attachPE(IPEBus *pe) override;
 	virtual void attachTexture(ITextureSource *t) override;
 	virtual void onTextureWrite(u32 bank) override;
-	virtual void latchRaster(s32 line) override;
+	virtual void latchRaster(s32 line, s32 shiftX) override;
 	virtual void readPixel(u16 x, u16 y) override;
 	virtual void pushReadValue(u16 value) override;
 	virtual bool hasReadBack() override;
@@ -124,6 +125,7 @@ private:
 		u32	clearColor;		// PE clear color value register
 		u32	clearMask;		// PE clear mask register
 		u32	overlayLut[3];	// Overlay LUT[1..3]
+		s32	shiftX;
 	};
 
 	// swap()でラッチしたレジスタ。ビデオ出力に使う 
@@ -158,6 +160,7 @@ private:
 		u32	clearColor;		// PE clear color value register。Hidden clearの未描画の画素に使う 
 		u32	clearMask;		// PE clear mask register 
 		u32	overlayLut[3];	// Overlay LUT[1..3]。オーバーレイ面の2bitを12bitへ拡張する 
+		s32	shiftX;			// 水平のずらし（EHB - VCE表示開始ドット）
 	};
 
 	s32 InitBuffers(ID3D12Device *dev);
@@ -181,7 +184,7 @@ private:
 	s32 TransferLines(const RASTER *r, u32 first, u32 end);
 	void IssueReadBatch();
 	void FetchBatch(READ_BATCH *b);
-	void LatchSlot(RASTER *r, u32 pos);
+	void LatchSlot(RASTER *r, u32 pos, s32 shiftX);
 	u32 TextureSlot(u32 bank);
 
 	GraphicsContext	*mGfxContext;

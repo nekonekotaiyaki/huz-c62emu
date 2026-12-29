@@ -96,20 +96,19 @@ s32 NtVdcSelector::shutdown()
 // dispatch
 // Desc		: ディスパッチ 
 // Param	: c6273が選択されているかどうか  
-//			: 7MHzのドットクロックかどうか 
 // Return	:  0=成功 
 //			: -1=失敗 
 //--------------------------------------------------------------------------------------------------
-s32 NtVdcSelector::dispatch(bool auroraSelected, bool use7MHz)
+s32 NtVdcSelector::dispatch(bool auroraSelected)
 {
 	if (!mCompute) {
 		C62EMU_LOG_WARN("devices", "NtVdcSelector::dispatch(): not initialized");
 		return (-1);
 	}
 
-	// どちらを下位にするかと、1ラインのドット数をシェーダーに伝える 
-	const u32 control[] = { auroraSelected ? 1u : 0u, use7MHz ? 1u : 0u };
-	s32 result = mControl->write(mGfxContext->transfer(), control, sizeof(control));
+	// どちらを下位にするかをシェーダーに伝える 
+	u32 control = auroraSelected ? 1 : 0;
+	s32 result = mControl->write(mGfxContext->transfer(), &control, sizeof(u32));
 	if (result < 0) {
 		C62EMU_LOG_WARN("devices", "NtVdcSelector::dispatch(): failed to update control buffer.");
 		return (-1);
@@ -132,7 +131,7 @@ s32 NtVdcSelector::InitBuffers(ID3D12Device *dev)
 
 	// コントロール 
 	mControl = new ConstantBuffer(mGfxContext->descriptorContext());
-	if (mControl->init(dev, sizeof(u32) * 2) < 0) {
+	if (mControl->init(dev, sizeof(u32)) < 0) {
 		return (-1);
 	}
 

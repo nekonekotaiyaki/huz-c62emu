@@ -3,6 +3,7 @@
 // Desc		: AURORA コア 
 //--------------------------------------------------------------------------------------------------
 #include "c6273_core.h"
+#include "emu/clock_timing.h"
 #include <stdio.h>
 #include <math.h>
 
@@ -13,6 +14,11 @@
 // ブランク開始までの追加クロック（マニュアルのi）。
 // 256x240モードは6、320x200モード(WDM=1)は7 
 #define	TIM_H_I(wide)	((wide) ? 7 : 6)
+
+// VCEの表示が始まるドット。HSYNCから数える（HuC6261のマニュアルの、EHBの推奨値から）。
+// 7MHzの推奨値は82〜103。82で320ドットが左端に、103で右端に付く（VCEの表示は341.33ドット）
+#define	VCE_LEFT_5MHZ	(61)
+#define	VCE_LEFT_7MHZ	(82)
 
 // FSC=0のときのVBlank数 
 #define	FSC_ZERO_COUNT	(64)
@@ -52,6 +58,7 @@ Core::Core(IAurRasterizer *r)
 	mDot = 0;
 	mRaster = 0;
 	mRasterHit = false;
+	mUse7MHz = false;
 	mHtim = 0;
 	mVtim = 0;
 	mVblRemain = 0;
@@ -159,6 +166,7 @@ void Core::onDotClock(u32 cycles)
 {
 	// cyclesはVCEの1ラスター分のドット数。HSYNCの立ち下がりから数える。
 	// ブランク開始(SHB+i)を跨いだら水平ブランク割り込み発生 
+	mUse7MHz = (cycles == C62EMU_CLOCK_DCLK_320);
 	u32 blankStart = BlankStart();
 	u32 prev = mDot;
 	mDot += cycles;
@@ -202,7 +210,7 @@ void Core::onHsync()
 	CompareRasterHit(true);
 
 	// 次のラスターで読むfrontなどをラッチする 
-	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE);
+	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE, ShiftX());
 	UpdateIrq();
 
 #if C62EMU_DEVICE_TEST
@@ -232,7 +240,7 @@ void Core::onVsync()
 	UpdateVblank();
 
 	// ラスター0で読むfrontなどをラッチする 
-	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE);
+	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE, ShiftX());
 
 	// 前のフレームで積んだRead pixelの結果が読み戻してあれば、読み出しを促す 
 	if (mRasterizer->hasReadBack()) {
@@ -246,7 +254,7 @@ void Core::onVsync()
 }
 //--------------------------------------------------------------------------------------------------
 // kickVideo
-// Desc		: ビデオデータ転送。1画面分の256x240を作る 
+// Desc		: ビデオデータ転送。1画面分を作る 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
@@ -597,6 +605,19 @@ void Core::CompareRasterHit(bool interrupt)
 		mReg->SET_IRQ(C6273_INT_RHIT);
 	}
 	mRasterHit = hit;
+}
+//--------------------------------------------------------------------------------------------------
+// ShiftX
+// Desc		: 画面の水平のずらしを求める 
+// Param	: なし 
+// Return	: EHB - VCEの表示開始ドット。正で右へ 
+//--------------------------------------------------------------------------------------------------
+s32 Core::ShiftX()
+{
+	// CAUTION: HuC6261のマニュアルには、EHBの推奨値（5MHzで61、7MHzで82〜103）だけがある。
+	//        : 左端に付く値を基準にして、そこからの差だけ、画面がずれるとしている 
+
+	return ((s32)TIM_EBLANK(mHtim) - (mUse7MHz ? VCE_LEFT_7MHZ : VCE_LEFT_5MHZ));
 }
 //--------------------------------------------------------------------------------------------------
 // UpdateVblank

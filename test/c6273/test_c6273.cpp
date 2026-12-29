@@ -30,7 +30,8 @@ public:
 	void attachPE(IPEBus *pe) override { }
 	void attachTexture(ITextureSource *t) override { }
 	void onTextureWrite(u32 bank) override { }
-	void latchRaster(s32 line) override { }
+	void latchRaster(s32 line, s32 shiftX) override { lastShiftX = shiftX; }
+	s32 lastShiftX = 0;
 	void readPixel(u16 x, u16 y) override { }
 	void pushReadValue(u16 value) override { }
 	bool hasReadBack() override { return (false); }
@@ -146,6 +147,33 @@ static void testRasterHit()
 	CHECK((c.readReg(C6273_REG_ISTAT) & C6273_INT_RHIT) != 0);
 	c.writeReg(C6273_REG_ICLR, C6273_INT_RHIT);
 	CHECK(!l.asserted);
+}
+
+// 水平のずらし。EHBと、VCEの表示が始まるドットの差。HTIMは次のHSYNCから有効 
+static void testShiftX()
+{
+	puts("horizontal shift");
+	static const struct {
+		u32 clock;
+		u16 ehb;
+		s32 shift;
+	} T[] = {
+		{ 341, 61, 0 }, { 341, 71, 10 }, { 341, 41, -20 },
+		{ 455, 82, 0 }, { 455, 103, 21 },
+	};
+	for (const auto &t : T) {
+		DummyRast r;
+		Core c(&r);
+		c.reset();
+		c.onDotClock(t.clock);
+		c.onHsync();
+		s32 before = r.lastShiftX;
+		c.writeReg(C6273_REG_HTIM, (u16)(((t.ehb + 256) << 7) | t.ehb));
+		CHECK_EQ(r.lastShiftX, before);
+		c.onDotClock(t.clock);
+		c.onHsync();
+		CHECK_EQ(r.lastShiftX, t.shift);
+	}
 }
 
 static void testAttach()
@@ -395,6 +423,7 @@ int main()
 	testMask();
 	testClear();
 	testRasterHit();
+	testShiftX();
 	testAttach();
 	testWriteWhileSprite();
 	testLight();
