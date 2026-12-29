@@ -27,8 +27,6 @@ add_library(c62emu_device STATIC
 	sdl2/sb_input.cpp
 	sdl2/sb_resampled_input.h
 	sdl2/sb_resampled_input.cpp
-	sdl2/sb_direct_input.h
-	sdl2/sb_direct_input.cpp
 )
 
 # パスを通す 

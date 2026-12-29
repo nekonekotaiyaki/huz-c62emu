@@ -1,6 +1,6 @@
 //--------------------------------------------------------------------------------------------------
 // File		: sb_resampled_input.h
-// Desc		: SOUNDBOX ADPCM用 31.47kHz→44.1kHz リサンプル入力 
+// Desc		: SOUNDBOX リサンプル入力（→44.1kHz） 
 //--------------------------------------------------------------------------------------------------
 #ifndef	__C62EMU_SB_RESAMPLED_INPUT_H__
 #define	__C62EMU_SB_RESAMPLED_INPUT_H__
@@ -15,7 +15,7 @@ namespace c62emu {
 
 class SbResampledInput : public SbInput {
 public:
-	SbResampledInput();
+	SbResampledInput(double inRate);
 	virtual ~SbResampledInput();
 
 	// 出力側へ44.1kHzで取り出す 
@@ -33,8 +33,9 @@ private:
 
 	// リサンプラ 
 	SRC_STATE_tag	*mSrc;
-	double	mRatio;		// 現在の出力/入力比 
-	bool	mPrimed;	// 目標残量まで溜まったか 
+	double	mRatioNormal;	// 公称の出力/入力比 
+	double	mRatio;			// 現在の出力/入力比 
+	u32		mTargetFill;	// リング残量の目標（入力フレーム） 
 	s16		mLastL;
 	s16		mLastR;
 	float	mIn[SB_MAX_PULL * 2];

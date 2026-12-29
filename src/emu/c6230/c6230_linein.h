@@ -9,6 +9,7 @@
 #include "interface/idevice.h"
 #include "interface/icdaudio.h"
 #include "c6230_isource.h"
+#include "c6230_reg.h"
 
 #define	C6230_LINEIN_MAX_FRAMES		(1024)
 
@@ -17,7 +18,7 @@ namespace c6230 {
 
 class LineIn : public IDevice, public ISource, public ICdAudioOut {
 public:
-	LineIn();
+	LineIn(Register *r);
 	virtual ~LineIn();
 
 	// IDevice
@@ -38,7 +39,23 @@ public:
 		mFrameCount = 0;
 	}
 
+	// 音が来ていないときに、ボリュームの変化を終わらせる 
+	void settleVolume();
+
 private:
+	void LatchVolume();
+	void SlideVolume(s32 ch);
+
+	// PCM 入力ボリューム（R15、R16）。L=0、R=1 
+	struct VOLUME {
+		u8	reg;		// 最後に見たレジスタ値 
+		s32	level;		// いまの音量（0-1023） 
+		s32	target;		// 向かっている音量 
+		s32	time;		// 次のステップのために溜めた時間（1/100us） 
+	};
+
+	Register	*mReg;		// 破棄しない 
+	VOLUME	mVolume[2];
 	s32	mFrames[C6230_LINEIN_MAX_FRAMES * 2];
 	u32	mFrameCount;
 };

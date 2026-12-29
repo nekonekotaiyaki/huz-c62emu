@@ -15,7 +15,7 @@ static int gFail = 0, gCount = 0;
 #define CHECK_EQ(a, b) do { gCount++; u32 _a = (u32)(a), _b = (u32)(b); \
 	if (_a != _b) { gFail++; printf("  NG %s:%d  %s = %08X, expected %08X\n", __FILE__, __LINE__, #a, _a, _b); } } while (0)
 
-// トラック1=オーディオ 100、トラック2=データ 200〜299。セクターの先頭に LBA を入れて返す 
+// トラック1=オーディオ 0〜99、ギャップ、トラック2=データ 200〜299。セクターの先頭に LBA を入れて返す 
 class Disc : public ICdMedia {
 public:
 	bool isLoaded() override { return (true); }
@@ -36,7 +36,24 @@ public:
 		buf[1] = (u8)(lba >> 8);
 		return (true);
 	}
-	bool readAudio(u32, s16 *) override { return (false); }
+	bool readAudio(u32 lba, s16 *buf) override {
+		for (s32 i = 0; i < C62EMU_CD_DA_FRAMES * 2; i++) {
+			buf[i] = (s16)(lba + 1);
+		}
+		return (true);
+	}
+};
+
+// ドライブから出てきた音 
+class Out : public ICdAudioOut {
+public:
+	Out() : frames(0), last(0) { }
+	void writeCdAudio(const s16 *stereo, u32 n) override {
+		frames += n;
+		last = stereo[n * 2 - 1];
+	}
+	u32	frames;
+	s32	last;
 };
 
 // コマンドを1つ送って、ステータスを返す。受け取ったデータは in に入る 
@@ -73,8 +90,160 @@ static u8 Command(scsi::Cdrom *cd, std::vector<u8> cdb, std::vector<u8> *in)
 	return (status);
 }
 
+//--------------------------------------------------------------------------------------------------
+// Wait
+// Desc		: 指定したセクター数だけ、演奏を進める 
+// Param	: ドライブ 
+//			: セクター数 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+static void Wait(scsi::Cdrom *cd, u32 sectors)
+{
+	// 1H あたり 2.80276 フレーム 
+	u32 lines = (u32)((u64)sectors * C62EMU_CD_DA_FRAMES * 100000 / SCSI_CDROM_DA_FRAMES_PER_H_E5);
+	for (u32 i = 0; i < lines; i++) {
+		cd->process();
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// testAudio
+// Desc		: CD-DA の演奏と、演奏位置を調べる命令 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+static void testAudio()
+{
+	Disc disc;
+	Out out;
+	scsi::Cdrom cd(SCSI_CDROM_ID, &disc);
+	cd.setAudioOut(&out);
+	std::vector<u8> in;
+	Command(&cd, {0, 0, 0, 0, 0, 0}, &in);		// ユニットアテンション 
+
+	const std::vector<u8> SUBQ = {0xdd, 10, 0, 0, 0, 0, 0, 0, 0, 0};
+	const std::vector<u8> SUBCH = {0x42, 0, 0x40, 1, 0, 0, 0, 0, 16, 0};
+	const std::vector<u8> SUBCH_MSF = {0x42, 2, 0x40, 1, 0, 0, 0, 0, 16, 0};
+
+	puts("audio: stopped");
+	CHECK_EQ(Command(&cd, SUBQ, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in.size(), 10);
+	CHECK_EQ(in[0], 3);
+	CHECK_EQ(Command(&cd, {0x42, 0, 0, 0, 0, 0, 0, 0, 16, 0}, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in.size(), 4);			// ヘッダだけ 
+	CHECK_EQ(in[1], 0x15);
+	CHECK_EQ(in[3], 0);
+
+	puts("audio: play msf");		// 0分2秒10 〜 0分3秒20 = LBA 10〜94 
+	CHECK_EQ(Command(&cd, {0x47, 0, 0, 0, 2, 10, 0, 3, 20, 0}, &in), SCSI_STATUS_GOOD);
+	Wait(&cd, 20);
+	CHECK(out.last >= 29 && out.last <= 32);
+	CHECK_EQ(Command(&cd, SUBQ, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[0], 0);
+	CHECK_EQ(in[1], 0x01);
+	CHECK_EQ(in[2], 0x01);
+	CHECK_EQ(in[3], 0x01);
+	CHECK_EQ(in[5], 0x00);
+	CHECK(in[6] >= 0x29 && in[6] <= 0x32);		// BCD 
+	CHECK_EQ(in[8], 0x02);
+	CHECK_EQ(in[9], in[6]);
+	CHECK_EQ(Command(&cd, SUBCH, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in.size(), 16);
+	CHECK_EQ(in[1], 0x11);
+	CHECK_EQ(in[3], 12);
+	CHECK_EQ(in[4], 1);
+	CHECK_EQ(in[5], 0x10);
+	CHECK_EQ(in[6], 1);
+	CHECK(in[11] >= 29 && in[11] <= 32);
+	CHECK_EQ(in[15], in[11]);
+	CHECK_EQ(Command(&cd, SUBCH_MSF, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[10], 2);			// 0分2秒30 
+	CHECK(in[11] >= 29 && in[11] <= 32);
+	CHECK_EQ(in[14], 0);			// 0分0秒30 
+
+	puts("audio: pause");
+	CHECK_EQ(Command(&cd, {0x4b, 0, 0, 0, 0, 0, 0, 0, 0, 0}, &in), SCSI_STATUS_GOOD);
+	u32 frames = out.frames;
+	Wait(&cd, 5);
+	CHECK_EQ(out.frames, frames);
+	CHECK_EQ(Command(&cd, SUBQ, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[0], 1);
+	CHECK_EQ(Command(&cd, SUBCH, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[1], 0x12);
+	CHECK_EQ(Command(&cd, {0x4b, 0, 0, 0, 0, 0, 0, 0, 1, 0}, &in), SCSI_STATUS_GOOD);
+
+	puts("audio: end");
+	Wait(&cd, 100);
+	CHECK_EQ(out.last, 95);			// 最後は LBA 94 
+	CHECK_EQ(Command(&cd, SUBCH, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[1], 0x13);
+	CHECK_EQ(in[11], 94);
+	CHECK_EQ(Command(&cd, SUBQ, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[0], 3);
+
+	puts("audio: stop unit");
+	CHECK_EQ(Command(&cd, {0x48, 0, 0, 0, 1, 1, 0, 2, 1, 0}, &in), SCSI_STATUS_GOOD);
+	Wait(&cd, 3);
+	CHECK_EQ(Command(&cd, {0x1b, 0, 0, 0, 0, 0}, &in), SCSI_STATUS_GOOD);
+	frames = out.frames;
+	Wait(&cd, 3);
+	CHECK_EQ(out.frames, frames);
+	CHECK_EQ(Command(&cd, SUBCH, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[1], 0x15);
+	CHECK_EQ(Command(&cd, {0x1b, 0, 0, 0, 2, 0}, &in), SCSI_STATUS_CHECK_CONDITION);
+
+	puts("audio: search");			// D8h の PAUSE は 02h 
+	CHECK_EQ(Command(&cd, {0xd8, 0, 1, 0, 0, 0, 0, 0, 0, 0x80}, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(Command(&cd, SUBQ, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[0], 2);
+	CHECK_EQ(Command(&cd, {0xd9, 1, 2, 0, 0, 0, 0, 0, 0, 0x80}, &in), SCSI_STATUS_GOOD);
+	Wait(&cd, 160);					// トラック2のギャップ 
+	CHECK_EQ(Command(&cd, SUBQ, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[0], 0);
+	CHECK_EQ(in[1], 0x41);
+	CHECK_EQ(in[2], 2);
+	CHECK_EQ(in[3], 0);
+	CHECK(in[6] >= 0x38 && in[6] <= 0x42);		// 残り 
+
+	puts("audio: data track");		// データも、そのまま音になる。D8h はエラー 
+	CHECK_EQ(Command(&cd, {0x48, 0, 0, 0, 2, 1, 0, 2, 1, 0}, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(Command(&cd, {0x47, 0, 0, 0, 4, 60, 0, 5, 0, 0}, &in), SCSI_STATUS_GOOD);
+	Wait(&cd, 3);
+	CHECK(out.last >= 211 && out.last <= 214);
+	CHECK_EQ(Command(&cd, {0xd8, 0, 2, 0, 0, 0, 0, 0, 0, 0x80}, &in), SCSI_STATUS_CHECK_CONDITION);
+
+	puts("audio: relative");
+	CHECK_EQ(Command(&cd, {0x49, 0, 0, 0, 0, 20, 1, 0, 5, 0}, &in), SCSI_STATUS_GOOD);
+	Wait(&cd, 20);
+	CHECK_EQ(out.last, 25);
+	CHECK_EQ(Command(&cd, {0xa9, 0, 0, 0, 0, 10, 0, 0, 0, 5, 2, 0}, &in), SCSI_STATUS_GOOD);
+	Wait(&cd, 20);
+	CHECK_EQ(out.last, 215);
+	CHECK_EQ(Command(&cd, {0x49, 0, 0, 0, 0, 99, 2, 0, 5, 0}, &in), SCSI_STATUS_CHECK_CONDITION);
+	CHECK_EQ(Command(&cd, {0x49, 0, 0, 0, 0, 0, 3, 0, 5, 0}, &in), SCSI_STATUS_CHECK_CONDITION);
+
+	puts("audio: read stops play");
+	CHECK_EQ(Command(&cd, {0x48, 0, 0, 0, 1, 1, 0, 2, 1, 0}, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(Command(&cd, {0x28, 0, 0, 0, 0, 210, 0, 0, 1, 0}, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(Command(&cd, SUBQ, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[0], 3);
+
+	puts("sub-channel formats");
+	CHECK_EQ(Command(&cd, {0x42, 0, 0x40, 0, 0, 0, 0, 0, 48, 0}, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in.size(), 48);
+	CHECK(memcmp(&in[33], "FX-98IF", 8) == 0);
+	CHECK_EQ(Command(&cd, {0x42, 0, 0x40, 2, 0, 0, 0, 0, 48, 0}, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in.size(), 24);
+	CHECK_EQ(in[8], 0);
+	CHECK_EQ(Command(&cd, {0x42, 0, 0x40, 3, 0, 0, 2, 0, 48, 0}, &in), SCSI_STATUS_GOOD);
+	CHECK_EQ(in[6], 2);
+	CHECK(memcmp(&in[9], "FX-98IF", 8) == 0);
+	CHECK_EQ(Command(&cd, {0x42, 0, 0x40, 4, 0, 0, 0, 0, 48, 0}, &in), SCSI_STATUS_CHECK_CONDITION);
+}
+
 int main()
 {
+	testAudio();
+
 	Disc disc;
 	scsi::Cdrom cd(SCSI_CDROM_ID, &disc);
 	std::vector<u8> in;

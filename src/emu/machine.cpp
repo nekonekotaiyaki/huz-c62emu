@@ -231,6 +231,7 @@ void Machine::attachCdrom(ICdMedia *media)
 		return;
 	}
 	mCdrom = new scsi::Cdrom(SCSI_CDROM_ID, media);
+	mCdrom->setAudioOut(mSB->lineIn());
 	mKING->attachScsi(mCdrom);
 	AddDevice(mCdrom);
 }
