@@ -70,6 +70,12 @@ void unpackPalette(uint color, out uint y, out uint u, out uint v)
 	v = (color & 0x0f) << 4;
 }
 
+// カラーパレットアドレスを求める。オフセットレジスタの値は、2倍して足す。511を超えた分は、0番地に続く 
+uint paletteAddress(uint index, uint offset)
+{
+	return (index + (offset << 1)) & 0x1ff;
+}
+
 //--------------------------------------------------------------------------------------------------
 // VDC
 VCE_INPUT decodeVdc(uint pos, uint pltt_addr, REG r, out bool isSp, out uint spBank)
@@ -85,10 +91,10 @@ VCE_INPUT decodeVdc(uint pos, uint pltt_addr, REG r, out bool isSp, out uint spB
 	uint vdb = b & 0x80;
 
 	// パレットインデックス 
-	// デフォルトは下位vdc。抜け色なら上位 
+	// デフォルトは上位vdc（70A）。抜け色なら下位（70B）
 	uint index = a;
 	uint winSrc = a;
-	if (index == 0) {
+	if ((index & 0xff) == 0) {
 		index = b;
 		winSrc = b;
 	}
@@ -137,16 +143,16 @@ VCE_INPUT decodeVdc(uint pos, uint pltt_addr, REG r, out bool isSp, out uint spB
 		index &= 0xff;	// VD8を含めない 
 
 		// sp256フラグをチェックして拡張する  
-		if ((CR & 0x40) && vdb) {
-			index = (a << 8) | b;
+		if ((CR & 0x80) && vdb) {
+			index = ((a & 0xf) << 4) | (b & 0xf);
 		}
 	}
 	else {
 		offset = CPO1 & 0xff;
 
 		// bg256フラグをチェックして拡張する 
-		if ((CR & 0x20) && vdb) {
-			index = (a << 8) | b;
+		if ((CR & 0x40) && vdb) {
+			index = ((a & 0xf) << 4) | (b & 0xf);
 		}
 	}
 
@@ -154,8 +160,7 @@ VCE_INPUT decodeVdc(uint pos, uint pltt_addr, REG r, out bool isSp, out uint spB
 	bool transparent = (index == 0);
 	
 	// パレットをオフセットする 
-	// アドレス計算では16bit深度ぶん必要だが、配列アクセスなので足し込む 
-	index += offset;
+	index = paletteAddress(index, offset);
 
 	// YUV888をに変換 
 	uint y, u, v;
@@ -211,8 +216,7 @@ VCE_INPUT decodeKing(uint pos, uint pltt_addr, REG r, out uint bmgIndex)
 	}
 
 	// パレットをオフセットする 
-	// アドレス計算では16bit深度ぶん必要だが、配列アクセスなので足し込む 
-	index += offset;
+	index = paletteAddress(index, offset);
 
 	// YUV888をに変換 
 	uint y, u, v;
@@ -276,8 +280,7 @@ VCE_INPUT decodeRainbow(uint pos, uint pltt_addr, REG r)
 	bool transparent = (index == 0);
 
 	// パレットをオフセットする 
-	// アドレス計算では16bit深度ぶん必要だが、配列アクセスなので足し込む 
-	index += offset;
+	index = paletteAddress(index, offset);
 
 	// YUV888をに変換 
 	uint y, u, v;
@@ -316,6 +319,28 @@ bool dispEnabled(uint kind, bool isSp, uint bmgIndex, uint CR)
 }
 
 //--------------------------------------------------------------------------------------------------
+// U、Vのブレンド。80Hを0とみなした、符号付きの数として計算する。結果は00H〜FFHに収める 
+#define	CHROMA_BIAS		(0x1000)	// 途中の値をマイナスにしないために足す数。8の倍数 
+uint blendChroma(uint m, uint a, uint n, uint b)
+{
+	// Windowsのシェーダーコンパイラーを通すと、マイナスの数を8で割るところが、
+	// 符号なしの割り算になることがあった（Vが0になるはずの点が、255になる）。
+	// そのため、いつもプラスになるように、数を足してから計算する 
+
+	uint sum = m * a + n * b + CHROMA_BIAS - (m + n) * 0x80;
+
+	// マイナスの結果は、0に近い側へ丸める 
+	if (sum < CHROMA_BIAS) {
+		sum += 7;
+	}
+
+	// 足した数を引いて、80Hを中心に戻す 
+	uint value = sum / 8;
+	uint zero = (CHROMA_BIAS / 8) - 0x80;
+	return (value < zero) ? 0 : min(value - zero, 0xff);
+}
+
+//--------------------------------------------------------------------------------------------------
 // セロファン 
 uint blend(uint dataA, uint dataB, uint coefSet, REG r)
 {
@@ -334,15 +359,10 @@ uint blend(uint dataA, uint dataB, uint coefSet, REG r)
 	uint yB = (dataB >> 16) & 0xff, uB = (dataB >> 8) & 0xff, vB = dataB & 0xff;
 
 	// ブレンド 
-	int y = int(my * yA + ny * yB) / 8;
-	int u = (int(mu) * (int(uA) - 0x80) + int(nu) * (int(uB) - 0x80)) / 8 + 0x80;	
-	int v = (int(mv) * (int(vA) - 0x80) + int(nv) * (int(vB) - 0x80)) / 8 + 0x80;	
-
-	// 0-255
-	y = clamp(y, 0, 0xff);
-	u = clamp(u, 0, 0xff);
-	v = clamp(v, 0, 0xff);
-	return yuvOf(uint(y), uint(u), uint(v));
+	uint y = min((my * yA + ny * yB) / 8, 0xff);
+	uint u = blendChroma(mu, uA, nu, uB);
+	uint v = blendChroma(mv, vA, nv, vB);
+	return yuvOf(y, u, v);
 }
 
 // セロファン設定から係数を取得する 
