@@ -16,7 +16,7 @@
 #include "aur_rasterizer.h"
 
 // 解像度。VCEのPixelVdcと同じにする 
-#define	NTVDCSEL_HORIZONTAL_RESO	(256)
+#define	NTVDCSEL_HORIZONTAL_RESO	(342)	// 7MHzのとき（341.33ドット）。5MHzでは、左の256だけを使う 
 #define	NTVDCSEL_VERTICAL_RESO		(240)
 
 namespace c62emu {
@@ -30,7 +30,7 @@ public:
 	s32 shutdown();
 
 	// IVdcSelector
-	virtual s32 dispatch(bool auroraSelected) override;
+	virtual s32 dispatch(bool auroraSelected, bool use7MHz) override;
 
 	// アタッチ 
 	inline void attachSupA(SupRasterizer *r) {
@@ -90,7 +90,7 @@ private:
 	// 自分で作るもの 
 	ComputeBuffer	*mPixelVdc;	// 書き込み先。VCEが読む 
 	ComputeBuffer	*mEmpty;	// 入力がnullptrのときの代わり（全て0） 
-	ConstantBuffer	*mControl;	// [0]=C6273が選べれているか 
+	ConstantBuffer	*mControl;	// [0]=C6273が選べれているか、[1]=7MHzのドットクロックか 
 };
 
 // アクセス関数 

@@ -13,7 +13,7 @@
 #include <vector>
 
 // 解像度。VCEのPixelVdcと同じにする 
-#define	SUP_HORIZONTAL_RESO		(256)
+#define	SUP_HORIZONTAL_RESO		(342)	// 7MHzのとき（341.33ドット）。5MHzでは、左の256だけを使う 
 #define	SUP_VERTICAL_RESO		(240)
 
 // ラインバッファサイズ 

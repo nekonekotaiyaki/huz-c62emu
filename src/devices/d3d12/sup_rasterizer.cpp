@@ -52,7 +52,7 @@ s32 SupRasterizer::init(ID3D12Device *dev)
 		return (-1);
 	}
 
-	// 1ラスタ=1グループ（256スレッド）
+	// 1ラスタ=1グループ（342スレッド）
 	VideoTransfer::INIT_PARAM initParam = {1, SUP_VERTICAL_RESO, 1};
 	Rasterizer *rasterizer = new Rasterizer(mGfxContext, this);
 	result = rasterizer->init(dev, gSupRasterizerCsh, gSupRasterizerCshSize, &initParam);

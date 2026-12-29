@@ -3,6 +3,7 @@
 // Desc		: New鉄 VDバスセレクター  
 //--------------------------------------------------------------------------------------------------
 #include "c6261_vdcbussel.h"
+#include "emu/clock_timing.h"
 #include <stdio.h>
 
 namespace c62emu {
@@ -29,6 +30,8 @@ VdcBusSelector::VdcBusSelector(
 	// 破棄しちゃだめ 
 	mAurSel = aurSel;
 	mSelector = selector;
+	
+	mUse7MHz = false;
 
 	// バス 
 	mSupBus = new SupBus(supa, supb);
@@ -64,6 +67,7 @@ void VdcBusSelector::reset()
 //--------------------------------------------------------------------------------------------------
 void VdcBusSelector::onDotClock(u32 cycles)
 {
+	mUse7MHz = (cycles == C62EMU_CLOCK_DCLK_320);
 	mSupBus->onDotClock(cycles);
 	mAurBus->onDotClock(cycles);
 }
@@ -108,7 +112,7 @@ void VdcBusSelector::kickVideo()
 	low->kickVideo();
  
 	// 各デバイス面から出力面を作って転送  
-	mSelector->dispatch(auroraSelected);
+	mSelector->dispatch(auroraSelected, mUse7MHz);
 }
 
 }	// c6261

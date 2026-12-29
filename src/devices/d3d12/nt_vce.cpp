@@ -9,7 +9,7 @@
 #include "common/logger.h"
 #include "devices/d3d12/shader/devices_shader_generated.h"
 
-#define	OUT_TEX_W	(NTVCE_HORIZONTAL_RESO * 2)
+#define	OUT_TEX_W	(NTVCE_HORIZONTAL_RESO)
 #define	OUT_TEX_H	(NTVCE_VERTICAL_RESO * 2)
 
 namespace c62emu {
@@ -27,7 +27,6 @@ NtVce::NtVce(GraphicsContext *gfxContext)
 
 	// コンピュート用追加バッファ 
 	mPlttRAM = nullptr;
-	mVirtualScreen = nullptr;
 	mRegsPerRaster = nullptr;
 }
 //--------------------------------------------------------------------------------------------------
@@ -54,7 +53,7 @@ s32 NtVce::init(ID3D12Device *dev)
 		return (-1);
 	}
 
-	u32 groupX = 1;
+	u32 groupX = NTVCE_HORIZONTAL_RESO / 256;	// 1グループは256スレッド 
 	u32 groupY = NTVCE_VERTICAL_RESO;
 	u32 groupZ = 1;
 	ComputeVideoOut::INIT_PARAM initParam = {
@@ -68,7 +67,6 @@ s32 NtVce::init(ID3D12Device *dev)
 	Vce *vce = new Vce(
 		mGfxContext,
 		mPlttRAM,
-		mVirtualScreen,
 		mRegsPerRaster);
 	result = vce->init(dev, gNtVceCsh, gNtVceCshSize, &initParam);
 	//result = vce->init(dev, gNtVceDebugCsh, gNtVceCshDebugSize, &initParam);
@@ -92,10 +90,6 @@ s32 NtVce::shutdown()
 	if (mPlttRAM) {
 		delete mPlttRAM;
 		mPlttRAM = nullptr;
-	}
-	if (mVirtualScreen) {
-		delete mVirtualScreen;
-		mVirtualScreen = nullptr;
 	}
 	if (mRegsPerRaster) {
 		delete mRegsPerRaster;
@@ -187,9 +181,10 @@ void NtVce::latchRaster(s32 raster, u16 *vceRegs, u16 *plttRAM)
 
 		u16 value = vceRegs[i];
 
-		// CRの8-13ビットが対象 
+		// CRでラスターごとに変わるのは、8-14ビットだけ。
+		// ほかは次の垂直期間から有効なので、latchScreenで入れた値を残す（ビット15は、奇数偶数フィールド） 
 		if (i == 0x00) {
-			value = (value & ~0x7c00) | (value & 0x7c00);
+			value = (u16)((*regAddr & 0x80cf) | (value & 0x7f00));
 		}
 
 		// スナップショット 
@@ -272,14 +267,6 @@ s32 NtVce::InitAdditionalBuffers(ID3D12Device *dev)
 			512 * sizeof(u32),
 			D3D12_RESOURCE_STATE_UNORDERED_ACCESS
 		},
-		// virtualScreen
-		{
-			DXGI_FORMAT_R32_UINT,
-			ComputeBuffer::VIEW_TYPE_TYPED_UAV,
-			OUT_TEX_W * OUT_TEX_H,
-			sizeof(u32),
-			D3D12_RESOURCE_STATE_UNORDERED_ACCESS
-		},
 		// regsPerRaster
 		{
 			DXGI_FORMAT_UNKNOWN,
@@ -313,8 +300,7 @@ s32 NtVce::InitAdditionalBuffers(ID3D12Device *dev)
 		return (-1);
 	}
 	mPlttRAM = buffers[0];
-	mVirtualScreen = buffers[1];
-	mRegsPerRaster = buffers[2];
+	mRegsPerRaster = buffers[1];
 	return (0);
 }
 
@@ -327,14 +313,12 @@ s32 NtVce::InitAdditionalBuffers(ID3D12Device *dev)
 // Desc		: コンストラクタ 
 // Param	: グラフィックスコンテキスト 
 //			: パレットRAMバッファ 
-//			: 仮想スクリーンバッファ 
 //			: レジスタバッファ 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 NtVce::Vce::Vce(
 	GraphicsContext *gfxContext,
 	ComputeBuffer *plttRAM,
-	ComputeBuffer *virtualScreen,
 	ComputeBuffer *regsPerRaster)
 	: ComputeVideoOut(gfxContext)
 {
@@ -344,7 +328,6 @@ NtVce::Vce::Vce(
 	mPixelKing = nullptr;
 	mPixelRainbow = nullptr;
 	mPlttRAM = plttRAM;
-	mVirtualScreen = virtualScreen;
 	mRegsPerRaster = regsPerRaster;
 }
 //--------------------------------------------------------------------------------------------------
@@ -371,7 +354,6 @@ void NtVce::Vce::BuildAdditionalTables(RootSignature *rootSig)
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 1, 0);	// u2
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 3, 1, 0);	// u3
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 4, 1, 0);	// u4
-	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 5, 1, 0);	// u5
 	rootSig->addTable(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0, 1, 0);	// t0
 }
 //--------------------------------------------------------------------------------------------------
@@ -393,8 +375,7 @@ void NtVce::Vce::BindAdditionalResources(ID3D12GraphicsCommandList *list)
 	list->SetComputeRootDescriptorTable(3, mPixelKing->handleGpu());
 	list->SetComputeRootDescriptorTable(4, mPixelRainbow->handleGpu());
 	list->SetComputeRootDescriptorTable(5, mPlttRAM->handleGpu());
-	list->SetComputeRootDescriptorTable(6, mVirtualScreen->handleGpu());
-	list->SetComputeRootDescriptorTable(7, mRegsPerRaster->handleGpu());
+	list->SetComputeRootDescriptorTable(6, mRegsPerRaster->handleGpu());
 }
 
 

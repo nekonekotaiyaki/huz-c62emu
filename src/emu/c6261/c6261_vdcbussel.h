@@ -40,6 +40,7 @@ private:
 	AurBus	*mAurBus;
 	IAuroraSelect	*mAurSel;
 	IVdcSelector	*mSelector;
+	bool			mUse7MHz;	// 今のドットクロックが7MHzか 
 };
 
 }	// c6261
