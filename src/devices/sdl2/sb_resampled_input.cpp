@@ -26,7 +26,7 @@ namespace {
 	// 書き込みは約16msごとの塊になる。
 	// 1回のread（1024フレーム=23ms）ぶんを常に賄えるだけの余裕をもたせる。
 	// 小さくするとレイテンシは減るが途切れやすくなる 
-	const u32 TARGET_FILL = 1024;
+	const u32 TARGET_FILL = 2048;
 
 	// 残量による比率補正の最大幅（±0.5%）と、追従の強さ
 	const double MAX_ADJUST = 0.005;

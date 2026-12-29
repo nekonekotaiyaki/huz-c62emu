@@ -400,7 +400,15 @@ void huzApp::run()
 	// マシンをリセット 
 	mMachine->reset();
 
+	// 遅れは次のフレームに持ち越す。捨てると、そのぶん音が足りなくなって途切れる 
 	const double frameTime = 1.0 / 60.0;
+	const double maxLate = 0.1;		// これより遅れたら、追いつくのをあきらめる（秒） 
+	const s32 maxSkip = 5;			// 描画を続けてとばす回数の上限 
+	double late = 0.0;				// 予定からの遅れ（秒）。負なら進んでいる 
+	double drawDelta = 0.0;			// 前の描画からの時間（秒） 
+	s32 skip = 0;
+	mTimer->tick();
+
 	while (mPlatform->isRunning()) {
 		mPlatform->pumpEvents();
 		if (mDebugServer && mDebugServer->update()) {
@@ -413,14 +421,34 @@ void huzApp::run()
 		}
 
 		double elapsedTime = mTimer->tick();
-		if (elapsedTime < frameTime) {
+		late += elapsedTime - frameTime;
+		drawDelta += elapsedTime;
+
+		if (late < 0.0) {
+
+			// 進んでいるので待つ。1ミリ秒未満の端数は、次のフレームに持ち越す 
 			C62EMU_PROFILE_SCOPE(profile::gSleep);
-			mTimer->sleep((u32)((frameTime - elapsedTime) * 1000));
+			mTimer->sleep((u32)(-late * 1000));
+			elapsedTime = mTimer->tick();
+			late += elapsedTime;
+			drawDelta += elapsedTime;
 		}
+		else if (late > maxLate) {
+			late = 0.0;
+		}
+		else if ((late >= frameTime) && (skip < maxSkip)) {
+
+			// 1フレーム以上遅れている。描画をとばして追いつく 
+			skip++;
+			continue;
+		}
+
+		skip = 0;
 		{
 			C62EMU_PROFILE_SCOPE(profile::gDraw);
-			mGraphics->drawFrame(mTimer->tick());
+			mGraphics->drawFrame(drawDelta);
 		}
+		drawDelta = 0.0;
 	}
 
 }
