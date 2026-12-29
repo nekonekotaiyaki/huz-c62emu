@@ -86,6 +86,7 @@ Core::Core(ISupRasterizer *r)
 	mDotClockCycles = 0;
 	mRaster = 0;
 	mIsRasterDone = false;
+	mIsDisplayDone = false;
 
 	// ラッチ変数は、reset() で決まる。それまでは0 
 	memset(mSpriteCache, 0, sizeof(mSpriteCache));
@@ -128,6 +129,7 @@ void Core::reset()
 
 	mDot = 0;
 	mRaster = 0;
+	mIsDisplayDone = false;
 
 	// ラッチ変数を初期化しておく 
 	u16 CR = mReg->getReg(C6270_REG_CR);
@@ -217,6 +219,17 @@ void Core::onVsync()
 		return;
 	}
  
+	// 表示期間が終わらないうちに同期が来たら、そこで表示を終わらせて、垂直帰線期間に入る。
+	// 表示が1フレームに収まらない設定（VDW=FFH など）でも、VDの割り込みは毎フレーム起きる。
+	// CAUTION: マニュアルに、この場合の説明はない。付属のKJDMP.BINが、VPR=1002H、VDW=FFH の設定で、
+	//        : VDの割り込みを待って動いていることから 
+	if (!mIsDisplayDone) {
+		mReg->SET_SR_VD();
+		OnVblank();
+		UpdateIrq();
+	}
+	mIsDisplayDone = false;
+
 	// ラスターカウンターを、同期区間の先頭に合わせる。
 	// フレームの順序は、バックポーチ、表示、フロントポーチ、同期。 
 	// ライブラリの値(VSW=2,VDS=17,VDW=239,VCR=2)なら、先頭から3ライン後にバックポーチが始まり、
@@ -531,6 +544,7 @@ void Core::OnRaster(u32 lineDots, u32 cycles)
 	if (mRaster == (activeEnd - 1)) {
 		mReg->SET_SR_VD();
 		OnVblank();
+		mIsDisplayDone = true;
 	}
 
 	// ラスター毎にラッチ 
