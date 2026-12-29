@@ -13,7 +13,7 @@
 #include "render/d3d12/compute_videoout.h"
 
 // 解像度 
-#define	NTVCE_HORIZONTAL_RESO	(256)
+#define	NTVCE_HORIZONTAL_RESO	(1024)	// 5MHzの1/4ドットの単位。5MHzの1ドットが4、7MHzの1ドットが3 
 #define	NTVCE_VERTICAL_RESO		(240)
 
 namespace c62emu {
@@ -48,7 +48,6 @@ private:
 		Vce(
 			GraphicsContext *gfxContext,
 			ComputeBuffer *plttRAM,
-			ComputeBuffer *virtualScreen,
 			ComputeBuffer *regsPerRaster);
 		virtual ~Vce();
 
@@ -70,14 +69,12 @@ private:
 		ComputeBuffer	*mPixelKing;
 		ComputeBuffer	*mPixelRainbow;
 		ComputeBuffer	*mPlttRAM;
-		ComputeBuffer	*mVirtualScreen;
 		ComputeBuffer	*mRegsPerRaster;
 	};
 
 	GraphicsContext	*mGfxContext;
 	ComputeVideoOut	*mCompute;
 	ComputeBuffer	*mPlttRAM;
-	ComputeBuffer	*mVirtualScreen;
 	ComputeBuffer	*mRegsPerRaster;
 
 	// メインメモリ側のテンポラリ 

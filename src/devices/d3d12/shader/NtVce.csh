@@ -1,7 +1,12 @@
 // コンピュートシェーダー 
 // New鉄観音 ビデオカラーエンコード 
 //
-// Dispatch(1,240,1) numthreads(256,1,1)
+// 出力の横幅は1024。5MHzの1/4ドットを単位にする（5MHzの1ドットが4、7MHzの1ドットが3）。
+//   5MHz : どの面も256ドット。1ドットずつ計算する 
+//   7MHz : VDCだけが341.33ドット。KINGとRAINBOWは256ドット。
+//          境目が合わないので、実機と同じ1/4ドット（21MHz）ずつ計算する 
+//
+// Dispatch(4,240,1) numthreads(256,1,1)
 
 // レジスタ 
 struct REG {
@@ -35,9 +40,6 @@ RWBuffer<uint> PixelRainbow : register(u3);
 // パレットRAM 
 RWBuffer<uint> PlttRAM : register(u4);
 
-// 画面情報保持用の仮想スクリーン 
-RWBuffer<uint> VirtualScreen : register(u5);
-
 
 // ラスターごとのレジスタ値 
 StructuredBuffer<REG>	RegsPerRaster : register(t0);
@@ -46,6 +48,13 @@ StructuredBuffer<REG>	RegsPerRaster : register(t0);
 #define	DEV_VDC		0
 #define	DEV_KING	1
 #define	DEV_RAINBOW	2
+
+// 画面の大きさ。横は、5MHzの1/4ドットの単位 
+#define	SCREEN_W		(1024)
+#define	DOT_W_5MHz		(4)
+#define	DOT_W_7MHz		(3)
+#define	KING_DOTS		(256)	// KINGとRAINBOWの、1ラインのドット数 
+#define	VDC_DOTS_MAX	(342)	// VDCの、1ラインのドット数（7MHzのとき）
 
 //--------------------------------------------------------------------------------------------------
 // yuv888にパックする 
@@ -400,7 +409,7 @@ void main(
 	uint3 GTid : SV_GroupThreadID,
 	uint3 GId  : SV_GroupID)
 {
-	uint dot = GTid.x;		// ラスタ上のドット位置 
+	uint dot = DTid.x;		// ラスタ上の位置。5MHzは1ドット、7MHzは1/4ドットの単位 
 	uint raster = GId.y;	// 現在のラスター  
 
 	REG r = RegsPerRaster[raster];
@@ -411,8 +420,16 @@ void main(
 	uint SPBL = r.R[0x0f];
 	uint CCR = r.R[0x0d];
 
+	// 7MHzモードかどうか。計算する単位の幅が決まる 
+	bool dc7 = (CR & 0x08) != 0;
+	uint dotW = dc7 ? 1 : DOT_W_5MHz;
+	if (dot >= (SCREEN_W / dotW)) {
+		return;
+	}
+
 	// ピクセル位置 
-	uint pos = raster * 256 + dot;
+	uint posVdc = raster * VDC_DOTS_MAX + (dc7 ? (dot / DOT_W_7MHz) : dot);
+	uint pos = raster * KING_DOTS + (dc7 ? (dot / DOT_W_5MHz) : dot);
 
 	// パレットのラスターオフセット 
 	uint pltt_addr = raster * 512;
@@ -430,11 +447,8 @@ void main(
 		uint spBank;
 		uint bmgIndex;
 
-		// 7MHzモードかどうか 
-		bool dc7 = (CR & 0x08) != 0;
-
 		// ゲートイン 
-		VCE_INPUT vdcIn = decodeVdc(pos, pltt_addr, r, isSp, spBank);
+		VCE_INPUT vdcIn = decodeVdc(posVdc, pltt_addr, r, isSp, spBank);
 		VCE_INPUT kingIn = decodeKing(pos, pltt_addr, r, bmgIndex);
 		VCE_INPUT rainbowIn = decodeRainbow(pos, pltt_addr, r);
 		
@@ -560,96 +574,44 @@ void main(
 	}
 	*/
 
-	// 仮想スクリーンのライン 
-	uint virtualRaster = raster * 2;
+	// RGBへ 
+	uint3 rgb = yuvToRgb((resultColor >> 16) & 0xff, (resultColor >> 8) & 0xff, resultColor & 0xff);
+	uint outColor = (rgb.x << 16) | (rgb.y << 8) | rgb.z;
 
-	// 半ドットシフト用ワーク（512幅）へ書き込み 
-	uint dotX2 = dot * 2;
-
-	// 書き込み 
+	// 書き出し 
+	// 出力（1024x480）を仮想スクリーンとして使う。
+	// どの表示モードも、1ドットの幅、右へのずれ、書くラインの3つで決まる。
+	//   ノンインターレース : ずれなし。2ラインとも書く 
+	//   インターレース     : ずれなし。今のフィールドの1ラインだけ書く。もう1ラインには、前のフィールドが残る 
+	//   1/2ドットシフト    : 1走査線おきに、1/2ドット右にずらす。書くラインは、インターレースと同じ 
 	uint dcc = CR & 0x3;
-	uint oddEven = (CR >> 15) & 1;
+	uint oddEven = (CR >> 15) & 1;	// 0=偶数フィールド（上）、1=奇数フィールド（下） 
 	bool isInterlace = (dcc & 0x2) != 0;
-	if (isInterlace) {
+	bool useShift = (dcc == 3);
 
-		// インターレース 
+	uint numLines = isInterlace ? 1 : 2;
+	uint top = raster * 2 + (isInterlace ? oddEven : 0);
 
-		virtualRaster += oddEven;
+	// ずらすラインは、偶数フィールドでは偶数番目、奇数フィールドでは奇数番目。
+	// CAUTION: 7MHzのときのずれの幅は、マニュアルに説明がない。5MHzと同じ幅にしている 
+	bool halfShift = useShift && (((raster + oddEven) & 1) == 0);
+	uint left = dot * dotW + (halfShift ? (DOT_W_5MHz / 2) : 0);
 
-		// 書き込み 
-		VirtualScreen[virtualRaster * 512 + dotX2 + 0] = resultColor;
-		VirtualScreen[virtualRaster * 512 + dotX2 + 1] = resultColor;
-
-		// 表示モードが1/2シフトかどうか 
-		if (dcc == 3) {
-
-			// シフトするかどうか 
-			bool halfShift = (dcc == 3) && ((virtualRaster & 1) == 0);	// 偶数ライン 
-
-			// 仮想スクリーンから色を取り出す  
-			uint readPos = virtualRaster * 512 + dotX2 + (halfShift ? 1 : 0);
-			uint finalColor = VirtualScreen[readPos];
-
-			// RGBへ 
-			uint fy = (finalColor >> 16) & 0xff;
-			uint fu = (finalColor >>  8) & 0xff;
-			uint fv = (finalColor >>  0) & 0xff;
-			uint3 rgb = yuvToRgb(fy, fu, fv);
-	
-			// 書き出し 
-			uint2 writePos = uint2(dotX2 + (halfShift ? 1 : 0), virtualRaster);
-			OutBuff[writePos] = (rgb.x << 16) | (rgb.y << 8) | rgb.z;
-		}
-		else {
-
-			// 通常インターレース 
-
-			// 仮想スクリーンから色を取り出す  
-			uint readPos = virtualRaster * 512 + dotX2;
-			uint finalColor = VirtualScreen[readPos];
-
-			// RGBへ 
-			uint fy = (finalColor >> 16) & 0xff;
-			uint fu = (finalColor >>  8) & 0xff;
-			uint fv = (finalColor >>  0) & 0xff;
-			uint3 rgb = yuvToRgb(fy, fu, fv);
-	
-			// 書き出し 
-			uint2 writePos0 = uint2(dotX2 + 0, virtualRaster);
-			uint2 writePos1 = uint2(dotX2 + 1, virtualRaster);
-			OutBuff[writePos0] = (rgb.x << 16) | (rgb.y << 8) | rgb.z;
-			OutBuff[writePos1] = (rgb.x << 16) | (rgb.y << 8) | rgb.z;
-		}
+	// 1/2ドットシフトのときは、左端の1/2ドットがマスクされて、255.5ドットの表示になる。
+	// CAUTION: マニュアルにあるのは、255.5ドットということだけ。左端をマスクするのと、黒なのは推測 
+	if (useShift && (dot == 0)) {
+		OutBuff[uint2(0, top)] = 0;
+		OutBuff[uint2(1, top)] = 0;
 	}
-	else {
 
-		// ノンインターレース 
-
-		// 書き込み 
-		VirtualScreen[(virtualRaster + 0) * 512 + dotX2] = resultColor;
-		VirtualScreen[(virtualRaster + 0) * 512 + dotX2 + 1] = resultColor;
-		VirtualScreen[(virtualRaster + 1) * 512 + dotX2] = resultColor;
-		VirtualScreen[(virtualRaster + 1) * 512 + dotX2 + 1] = resultColor;
-
-		// 仮想スクリーンから色を取り出す  
-		uint readPos = virtualRaster * 512 + dotX2;
-		uint finalColor = VirtualScreen[readPos];
-
-		// RGBへ 
-		uint fy = (finalColor >> 16) & 0xff;
-		uint fu = (finalColor >>  8) & 0xff;
-		uint fv = (finalColor >>  0) & 0xff;
-		uint3 rgb = yuvToRgb(fy, fu, fv);
-	
-		// 書き出し 
-		uint2 writePos0 = uint2(dotX2 + 0, virtualRaster + 0);
-		uint2 writePos1 = uint2(dotX2 + 1, virtualRaster + 0);
-		uint2 writePos2 = uint2(dotX2 + 0, virtualRaster + 1);
-		uint2 writePos3 = uint2(dotX2 + 1, virtualRaster + 1);
-		OutBuff[writePos0] = (rgb.x << 16) | (rgb.y << 8) | rgb.z;
-		OutBuff[writePos1] = (rgb.x << 16) | (rgb.y << 8) | rgb.z;
-		OutBuff[writePos2] = (rgb.x << 16) | (rgb.y << 8) | rgb.z;
-		OutBuff[writePos3] = (rgb.x << 16) | (rgb.y << 8) | rgb.z;
+	[loop]
+	for (uint y = 0; y < numLines; y++) {
+		[loop]
+		for (uint x = 0; x < dotW; x++) {
+			uint outX = left + x;
+			if ((outX < SCREEN_W) && (!useShift || (outX >= (DOT_W_5MHz / 2)))) {
+				OutBuff[uint2(outX, top + y)] = outColor;
+			}
+		}
 	}
 }
-
