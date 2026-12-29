@@ -55,6 +55,7 @@ private:
 	void DmaCopy();
 	void GenerateSpriteLine(s32 ypos, s32 line);
 	void GenerateBgLine(s32 ypos, s32 line);
+	s32 DisplayLeft(u16 HSR);
 	void FetchSprite(u8 *buff, s32 *width, const u16 *sat, s32 ypos);
 	void DrawSpriteLine(u16 *lineBuff, s32 num);
 	s32 CollectSprites(s32 ypos);

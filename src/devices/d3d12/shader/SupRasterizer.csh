@@ -39,15 +39,17 @@ void main(uint3 GTid : SV_GroupThreadID, uint3 GId : SV_GroupID)
 	uint scrollx = bgHeader & 0x7;			// BXR端数 
 	uint width = (bgHeader >> 8) & 0xff;	// 表示幅（キャラ単位）
 
-	// CAUTION: VCEの取り込み開始位置はマニュアルに記述がない。7UPの表示開始と仮定している。
-	// 表示幅(HDW)が取り込み幅より小さければ右が空き、大きければ右が切れる 
-	if (dot >= (width * 8)) {
+	int left = (int)BgLineBuffs[bgBase + BG_HEADER + 1];	// 表示を始める位置（HSW、HDSで決まる）
+
+	// 7UPの表示の先頭から数えたドット位置。表示の外は、左も右も透明 
+	int src = (int)dot - left;
+	if ((src < 0) || (src >= (int)(width * 8))) {
 		Dots[pos] = 0x100;	// VD8=1, VD7-0=0
 		return;
 	}
 
 	// BG
-	uint bgdot = dot + scrollx;
+	uint bgdot = (uint)src + scrollx;
 	uint chr = bgdot >> 3;
 	uint x = bgdot & 0x7;
 	uint bg = 0;
@@ -66,7 +68,7 @@ void main(uint3 GTid : SV_GroupThreadID, uint3 GId : SV_GroupID)
 	}
 
 	// スプライトドット  
-	uint sp = SpLineBuffs[raster * SP_LINEBUFF_SIZE + dot] & 0x1ff;
+	uint sp = SpLineBuffs[raster * SP_LINEBUFF_SIZE + (uint)src] & 0x1ff;
 	
 	// 合成する。SPBP=1のスプライトはBGより前。SPBG=0でもBGが透明ならスプライト 
 	bool spDispon= (sp & 0xf) != 0;

@@ -64,6 +64,11 @@
 #define	BG_COLOR_WORDS		(BG_CHARS_MAX >> 3)
 #define	BG_HEADER			(BG_CHARS_MAX + BG_COLOR_WORDS)
 
+// VCEの表示の左端に当たるドット。水平同期の始まりから数える（HuC6261のマニュアルの2.9の、HSRの標準値から）。
+// 5MHzは、標準値（0202H）の表示開始と同じ。7MHzは、標準値（0303H）の表示開始が、左へ6ドットずれる 
+#define	VCE_LEFT_5MHZ		((2 + 1 + 2 + 1) * 8)
+#define	VCE_LEFT_7MHZ		((3 + 1 + 3 + 1) * 8 + 6)
+
 namespace c62emu {
 namespace c6270 {
 
@@ -648,6 +653,22 @@ void Core::GenerateSpriteLine(s32 ypos, s32 line)
 	mRasterizer->latchSpriteLine(line, lineBuff);
 }
 //--------------------------------------------------------------------------------------------------
+// DisplayLeft
+// Desc		: 表示を始める位置を求める 
+// Param	: HSR 
+// Return	: VCEの表示の左端からのドット数。負なら、左が切れる 
+//--------------------------------------------------------------------------------------------------
+s32 Core::DisplayLeft(u16 HSR)
+{
+	// CAUTION: マニュアルには、7MHzの標準値で「表示開始が6ドットずれますのでスクロールレジスタで修正する必要があります」
+	//        : とだけあり、向きは書いていない。右へずれると、空いた左端をスクロールでは埋められないので、左とした。
+	//        : 付属のKJDMP.BIN（HSR=0503H、320ドット）が、これで画面のほぼ中央に来る 
+
+	s32 start = (HSR_HSW(HSR) + 1 + HSR_HDS(HSR) + 1) * 8;
+	bool use7MHz = (mDotClockCycles == C62EMU_CLOCK_DCLK_320);
+	return (start - (use7MHz ? VCE_LEFT_7MHZ : VCE_LEFT_5MHZ));
+}
+//--------------------------------------------------------------------------------------------------
 // GenerateBgLine
 // Desc		: バックグランド用のライン情報を生成する 
 //			: CG情報とCOLOR情報を保存する 
@@ -720,12 +741,10 @@ void Core::GenerateBgLine(s32 ypos, s32 line)
 	// ヘッダ。
 	// bit0-bit2:スクロール端数（BXR&7)
 	// bit8-bit15:表示幅（キャラ単位） 
-	// bit16:7MHzのドットクロックかどうか。VCEが取り込むドット数が、5MHzで256、7MHzで320になる 
-	// // ラスタライザは、7UPの表示開始から、この数のドットを取り込む。
-	// CAUTION: VCEの取り込み開始位置は、マニュアルに記述がない。7UPの表示開始と仮定している。
-	//   HDS、HDEは仮想スクリーンのレジスタとして扱い、画面上の位置には効かせていない 
-	u32 dc7 = (mDotClockCycles == C62EMU_CLOCK_DCLK_320) ? 1 : 0;
-	lineBuff[BG_HEADER] = (u32)((mBxr & 0x7) | (dispChars << 8) | (dc7 << 16));
+	lineBuff[BG_HEADER] = (u32)((mBxr & 0x7) | (dispChars << 8));
+
+	// 表示を始める位置。VCEの表示の左端が0で、負なら左が切れる 
+	lineBuff[BG_HEADER + 1] = (u32)DisplayLeft(HSR);
 
 	// ラッチ 
 	mRasterizer->latchBgLine(line, lineBuff);	
