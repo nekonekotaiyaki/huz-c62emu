@@ -30,7 +30,7 @@ public:
 	s32 shutdown();
 
 	// IVdcSelector
-	virtual s32 dispatch(bool auroraSelected, bool use7MHz) override;
+	virtual s32 dispatch(bool auroraSelected) override;
 
 	// アタッチ 
 	inline void attachSupA(SupRasterizer *r) {
@@ -90,7 +90,7 @@ private:
 	// 自分で作るもの 
 	ComputeBuffer	*mPixelVdc;	// 書き込み先。VCEが読む 
 	ComputeBuffer	*mEmpty;	// 入力がnullptrのときの代わり（全て0） 
-	ConstantBuffer	*mControl;	// [0]=C6273が選べれているか、[1]=7MHzのドットクロックか 
+	ConstantBuffer	*mControl;	// [0]=C6273が選べれているか 
 };
 
 // アクセス関数 

@@ -1,14 +1,16 @@
 // コンピュートシェーダー 
 // Aurora ラスタライザー（ビデオ出力） 
 //
-// Frameのfrontを、VdcSelへ渡す256x240（Output）へ転送する。
+// Frameのfrontを、VdcSelへ渡すOutputへ転送する。
+// Outputの1ラインは342ドット。VCEは、5MHzで左の256ドット、7MHzで341.33ドットを使う。
 // 1回のDispatchで、RowFirst以上RowEnd未満のラスターだけを出力する。
 // frontの切り替わり（Hblankスワップ）のたびに、ラスターの区間ごとに呼ばれる。
 // バッファへの描画は AurFrameProcess.csh が行う。
 //
 // ビデオ出力の内容
 //   ・垂直のずらし（VTIMのEVB - VCEの表示開始ラスター）
-//   ・320x200モードの水平間引き（320 -> 256）と、物理アドレスの折り返しの解消
+//   ・水平のずらし（HTIMのEHB - VCEの表示開始ドット）
+//   ・320x200モードの、物理アドレスの折り返しの解消
 //   ・12bit -> 9bit（I-Cモードは IC mask register で I と C をつなぐ。Indexモードは下位9bit）
 //   ・オーバーレイ面（Display buffer[15..14]。OLEN=1）をOverlay LUTで置き換える
 //   ・VDATA[11]（SVD11で選んだDisplay bufferのbit）と、Video out disable（VOD）
@@ -29,11 +31,11 @@
 //            PVLDの2bitが何に対応するかも記述がない。ここでは、PE target registerのWBENと同じ並びで、
 //            PVLD[1]=Z、PVLD[0]=Display（AurFrameProcess.cshと同じ）とする
 //
-// Dispatch(1,256,1) numthreads(256,1,1)
+// Dispatch(1,240,1) numthreads(342,1,1)
 
 RWBuffer<uint> Buff0	: register(u0);	// FrameBuff0 読むだけ。256x256
 RWBuffer<uint> Buff1	: register(u1);	// FrameBuff1 読むだけ。256x256
-RWBuffer<uint> Output	: register(u2);	// VdcSelへ渡す。256x240
+RWBuffer<uint> Output	: register(u2);	// VdcSelへ渡す。342x240
 
 cbuffer Control : register(b0) {
 	uint	Front;		// frontのバッファ（0/1）
@@ -48,7 +50,10 @@ cbuffer Control : register(b0) {
 	uint	Lut1;		// Overlay LUT[1]（12bit）
 	uint	Lut2;		// Overlay LUT[2]
 	uint	Lut3;		// Overlay LUT[3]
+	int		ShiftX;		// EHB - VCE表示開始ドット。正で右へ 
 };
+
+#define	SCREEN_DOTS_MAX		(342)	// Outputの1ラインのドット数 
 
 // PE control register 
 #define	PE_CR_FLSHC			(1 << 0)	// Flash color
@@ -77,7 +82,7 @@ cbuffer Control : register(b0) {
 #define	PVLD_D				(1 << 12)	// PVLD[0]。Display bufferの画素が描かれた
 
 // エントリ 
-[numthreads(256, 1, 1)]
+[numthreads(SCREEN_DOTS_MAX, 1, 1)]
 void main(
 	uint3 GTid : SV_GroupThreadID,
 	uint3 GId  : SV_GroupID)
@@ -90,13 +95,13 @@ void main(
 
 	bool Wide = (PeControl & PE_CR_WDM) != 0;
 	bool IndexMode = (PeControl & PE_CR_C12M) != 0;
-	uint pos = y * 256 + x;
+	uint pos = y * SCREEN_DOTS_MAX + x;
 
 	int sy = (int)y - ShiftY;
-	uint sx = (x * (Wide ? 320 : 256)) >> 8;
+	int sx = (int)x - ShiftX;
 	uint o = 0;
 
-	if ((sy >= 0) && (sy < (Wide ? 200 : 240))) {
+	if ((sy >= 0) && (sy < (Wide ? 200 : 240)) && (sx >= 0) && (sx < (Wide ? 320 : 256))) {
 
 		// アドレス計算 
 		uint at = (sx > 255) ? ((sy / 4 + 200) * 256 + (sx - 256) + (sy % 4) * 64) : (sy * 256 + sx);

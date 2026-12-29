@@ -14,7 +14,7 @@ class IVdcSelector {
 public:
 	IVdcSelector() { }
 	virtual ~IVdcSelector() { }
-	virtual s32 dispatch(bool auroraSelected, bool use7MHz) = 0;
+	virtual s32 dispatch(bool auroraSelected) = 0;
 };
 
 }	// c62emu

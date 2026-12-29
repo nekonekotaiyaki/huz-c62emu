@@ -108,6 +108,7 @@ AurRasterizer::AurRasterizer(GraphicsContext *gfxContext)
 	for (s32 i = 0; i < AUR_VCE_VERTICAL_RESO; i++) {
 		mRaster[i].front = 1;
 		mRaster[i].pos = 0;
+		mRaster[i].shiftX = 0;
 		mRaster[i].dpctl = 0;
 		mRaster[i].clearColor = 0;
 		mRaster[i].clearMask = 0xffff;
@@ -147,8 +148,8 @@ s32 AurRasterizer::init(ID3D12Device *dev)
 		return (-1);
 	}
 
-	// 1=ラスタ=1グループ（256スレッド）
-	VideoTransfer::INIT_PARAM initParam = {1, AUR_BUFF_H, 1};
+	// 1ラスタ=1グループ（342スレッド）
+	VideoTransfer::INIT_PARAM initParam = {1, AUR_VCE_VERTICAL_RESO, 1};
 	Rasterizer *computeAur = new Rasterizer(mGfxContext, this);
 	result = computeAur->init(dev, gAurRasterizerCsh, gAurRasterizerCshSize, &initParam);
 	if (result < 0) {
@@ -235,7 +236,8 @@ s32 AurRasterizer::dispatch()
 			&& (mRaster[end].clearMask == r->clearMask)
 			&& (mRaster[end].overlayLut[0] == r->overlayLut[0])
 			&& (mRaster[end].overlayLut[1] == r->overlayLut[1])
-			&& (mRaster[end].overlayLut[2] == r->overlayLut[2])) {
+			&& (mRaster[end].overlayLut[2] == r->overlayLut[2])
+			&& (mRaster[end].shiftX == r->shiftX)) {
 			end++;
 		}
 
@@ -278,14 +280,14 @@ s32 AurRasterizer::dispatch()
 
 	// 次の画面のラスターは、いまのfrontで始まる。latchRaster()で上書きされる 
 	for (s32 i = 0; i < AUR_VCE_VERTICAL_RESO; i++) {
-		LatchSlot(&mRaster[i], 0);
+		LatchSlot(&mRaster[i], 0, 0);
 	}
 	return (0);
 }
 //--------------------------------------------------------------------------------------------------
 // readBack
 // Desc		: backバッファを読み出す 
-// Param	: 出力先（AUR_BUFF_W * AUR_BUFF_H の要素） 
+// Param	: 出力先（AUR_VCE_HORIZONTAL_RESO * AUR_VCE_VERTICAL_RESO の要素） 
 // Return	:  0=成功  
 //			: -1=失敗 
 //--------------------------------------------------------------------------------------------------
@@ -294,7 +296,7 @@ s32 AurRasterizer::readBack(u32 *out)
 	s32 result = mDBuff[mBack]->read(
 		mGfxContext->transfer(),
 		out,
-		sizeof(u32) * AUR_BUFF_W * AUR_BUFF_H);
+		sizeof(u32) * AUR_VCE_HORIZONTAL_RESO * AUR_VCE_VERTICAL_RESO);
 	return (result);
 }
 //--------------------------------------------------------------------------------------------------
@@ -778,14 +780,15 @@ void AurRasterizer::swap(
 // latchRaster
 // Desc		: ラスターごとのラッチ。そのラスターで読むfrontと、描画の進み具合を記録する 
 // Param	: ラスター（VCEの表示開始ラスターが0）
+//			: 水平のずらし（EHB - VCE表示開始ドット）
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void AurRasterizer::latchRaster(s32 line)
+void AurRasterizer::latchRaster(s32 line, s32 shiftX)
 {
 	if ((line < 0) || (line >= AUR_VCE_VERTICAL_RESO)) {
 		return;
 	}
-	LatchSlot(&mRaster[line], mFrame->queued());
+	LatchSlot(&mRaster[line], mFrame->queued(), shiftX);
 }
 //--------------------------------------------------------------------------------------------------
 // private
@@ -799,7 +802,7 @@ void AurRasterizer::latchRaster(s32 line)
 s32 AurRasterizer::InitBuffers(ID3D12Device *dev)
 {
 	DescriptorContext *d = mGfxContext->descriptorContext();
-	const u32 count = AUR_BUFF_W * AUR_BUFF_H;
+	const u32 count = AUR_VCE_HORIZONTAL_RESO * AUR_VCE_VERTICAL_RESO;
 
 	for (s32 i = 0; i < 2; i++) {
 		ComputeBuffer *buff = new ComputeBuffer(d);
@@ -980,7 +983,8 @@ s32 AurRasterizer::TransferLines(const RASTER *r, u32 first, u32 end)
 		r->dpctl,
 		r->clearColor,
 		r->clearMask,
-		{r->overlayLut[0], r->overlayLut[1], r->overlayLut[2]}
+		{r->overlayLut[0], r->overlayLut[1], r->overlayLut[2]},
+		r->shiftX
 	};
 	s32 result = mCtl->write(mGfxContext->transfer(), &ctl, sizeof(ctl));
 	if (result < 0) {
@@ -994,12 +998,14 @@ s32 AurRasterizer::TransferLines(const RASTER *r, u32 first, u32 end)
 // Desc		: ラスターのスロットに、いまのfrontと、Video outが使うレジスタを記録する 
 // Param	: スロット 
 //			: そのラスターの時点までに積まれたPE_PROCESSの数 
+//			: 水平のずらし（EHB - VCE表示開始ドット）
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
-void AurRasterizer::LatchSlot(RASTER *r, u32 pos)
+void AurRasterizer::LatchSlot(RASTER *r, u32 pos, s32 shiftX)
 {
 	r->front = mFrame->front();
 	r->pos = pos;
+	r->shiftX = shiftX;
 
 	// Hidden clear（HCE=1）のVideo outは、そのときのPE clear color / clear maskで、未描画の画素を置き換える（Appendix B 注2）
 	r->dpctl = mFrameReg.dpctl;

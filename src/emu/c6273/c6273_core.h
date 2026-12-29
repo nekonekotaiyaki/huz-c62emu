@@ -95,6 +95,7 @@ private:
 
 	void UpdateIrq();
 	void UpdateVblank();
+	s32 ShiftX();
 	void CompareRasterHit(bool interrupt);
 	void OnVblankStart();
 	void OnHblank();
@@ -118,6 +119,7 @@ private:
 	u32		mDot;		// 水平カウンタ。HSYNC立ち下がりからのドット数 
 	s32		mRaster;	// 垂直カウンタ。VSYNC立ち下がりからのHSYNC数（ラスター）
 	bool	mRasterHit;	// Raster hitの比較器の出力。ラスターカウンタとRHCが一致している
+	bool	mUse7MHz;	// 今のドットクロックが7MHzか 
 	u16		mHtim;		// HSYNCでラッチしたHTIM 
 	u16		mVtim;		// VSYNCでラッチしたVTIM 
 	u32		mVblRemain;	// Frame syncまでの残りVBlank数 
