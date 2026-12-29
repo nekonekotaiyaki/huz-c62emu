@@ -6,7 +6,7 @@
 // 使い方	: 実行して、出てきたウィンドウを選んだまま、ボタンやキーを押す。ウィンドウを閉じると終わる 
 //			:   controller button 0 on	... ボタン。離すと off。押したままのスイッチは、on のまま 
 //			:   controller hat 32 (up)	... ハット（十字キー）
-//			:   controller axis 0 -		... 軸。huz はまだ対応していないので、設定には書けない 
+//			:   controller axis 66 (axis 1 -)	... 軸。設定に書くのは、前の番号（この例では 66）
 //			:   keyboard 29 (Z)			... キー 
 //--------------------------------------------------------------------------------------------------
 #include "platform/sdl2/sdl2_input.h"
@@ -15,8 +15,6 @@
 
 #define	WINDOW_W		(480)
 #define	WINDOW_H		(120)
-#define	AXIS_MAX		(16)		// 向きを覚えておく軸の数 
-#define	AXIS_THRESHOLD	(16384)		// 軸を倒したとみなす値（最大の半分）
 #define	TEXT_SIZE		(256)
 
 // ハットの向きと、設定に書く番号 
@@ -92,15 +90,15 @@ static void OnHat(SDL_Window *window, Uint8 value)
 //--------------------------------------------------------------------------------------------------
 static void OnAxis(SDL_Window *window, int axis, int value)
 {
-	static int sDirection[AXIS_MAX];		// -1、0（中央）、1 
-	if (axis >= AXIS_MAX) {
+	static int sDirection[SDLINPUT_CTRL_AXIS_MAX];		// -1、0（中央）、1 
+	if (axis >= SDLINPUT_CTRL_AXIS_MAX) {
 		return;
 	}
 	int direction = 0;
-	if (value > AXIS_THRESHOLD) {
+	if (value > SDLINPUT_AXIS_THRESHOLD) {
 		direction = 1;
 	}
-	else if (value < -AXIS_THRESHOLD) {
+	else if (value < -SDLINPUT_AXIS_THRESHOLD) {
 		direction = -1;
 	}
 	if (direction == sDirection[axis]) {
@@ -109,7 +107,8 @@ static void OnAxis(SDL_Window *window, int axis, int value)
 	sDirection[axis] = direction;
 	if (direction != 0) {
 		char text[TEXT_SIZE];
-		snprintf(text, sizeof(text), "controller axis %d %c (not supported by huz)", axis, (direction > 0) ? '+' : '-');
+		snprintf(text, sizeof(text), "controller axis %d (axis %d %c)",
+			SDLINPUT_CTRL_AXIS + axis * 2 + ((direction > 0) ? 1 : 0), axis, (direction > 0) ? '+' : '-');
 		Show(window, text);
 	}
 }

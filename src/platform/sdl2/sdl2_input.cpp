@@ -108,6 +108,18 @@ bool SDLInput::isPadButtonDown(s32 padId, s32 button)
 		if (num < SDLINPUT_CTRL_BUTTON_MAX) {
 			return (SDL_JoystickGetButton(js, num) != 0);
 		}
+
+		// 軸。ない軸は0が返るので、押されていない扱いになる 
+		s32 axis = num - SDLINPUT_CTRL_AXIS;
+		if (axis >= 0) {
+			if (axis >= SDLINPUT_CTRL_AXIS_MAX * 2) {
+				return (false);
+			}
+			Sint16 value = SDL_JoystickGetAxis(js, axis >> 1);
+			return (((axis & 1) != 0) ? (value > SDLINPUT_AXIS_THRESHOLD) : (value < -SDLINPUT_AXIS_THRESHOLD));
+		}
+
+		// ハット（十字キー）
 		Uint8 hat = SDL_JoystickGetHat(js, 0);
 		switch (num) {
 		case SDLINPUT_CTRL_HAT_UP:		return ((hat & SDL_HAT_UP) != 0);
