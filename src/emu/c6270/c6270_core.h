@@ -75,6 +75,7 @@ private:
 	u32		mDotClockCycles;
 	s32		mRaster;
 	bool	mIsRasterDone;
+	bool	mIsDisplayDone;	// 前の垂直同期から後に、表示期間が終わったか 
 
 	// ラインあたりのスプライトキャッシュ構造体 
 	struct SPRITE {

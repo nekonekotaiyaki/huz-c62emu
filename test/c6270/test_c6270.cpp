@@ -120,6 +120,37 @@ static void testVblank()
 	CHECK_EQ(c.readSR(0) & C6270_SR_MASK_VD, 0);
 }
 
+// 垂直同期までに表示期間が終わらない設定でも、VDは1フレームに1回だけ起きる 
+static void testVblankLongDisplay()
+{
+	puts("vblank with too long display");
+	static const u16 VDW[] = { 0x00ff, 0x00ef };	// 収まらない、収まる 
+	for (int i = 0; i < 2; i++) {
+		DummyRast r;
+		Core c(&r);
+		LineProbe l;
+		setup(&c);
+		c.setIrqLine(&l);
+		wr(&c, C6270_REG_VPR, 0x1002);
+		wr(&c, C6270_REG_VDR, VDW[i]);
+		wr(&c, C6270_REG_CR, C6270_CR_IE_MASK_VC);
+
+		int count = 0;
+		for (int frame = 0; frame < 12; frame++) {
+			c.onVsync();
+			for (int line = 0; line < 263; line++) {
+				if (l.asserted) {
+					c.readSR(0);
+					count += (frame >= 2) ? 1 : 0;	// 最初の2フレームは、設定が落ち着くまで数えない 
+				}
+				c.onDotClock(341);	// VCEの1ライン。残りは、水平同期で打ち切られる 
+				c.onHsync();
+			}
+		}
+		CHECK_EQ(count, 10);
+	}
+}
+
 static void testEnableAfterFlag()
 {
 	puts("enable after flag");
@@ -237,6 +268,7 @@ int main()
 {
 	testReset();
 	testVblank();
+	testVblankLongDisplay();
 	testEnableAfterFlag();
 	testRaster();
 	testDma();
