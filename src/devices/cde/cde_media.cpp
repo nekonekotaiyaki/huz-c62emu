@@ -4,6 +4,7 @@
 //			: 形は、huz-c62tool の cdmake/cdewriter.cpp に書いてある。数値は下位が先 
 //--------------------------------------------------------------------------------------------------
 #include "cde_media.h"
+#include "common/file.h"
 #include "common/logger.h"
 #include <string.h>
 
@@ -240,7 +241,7 @@ void CdeMedia::Unload()
 //--------------------------------------------------------------------------------------------------
 bool CdeMedia::ReadImage(const char *path, std::vector<u8> *image)
 {
-	FILE *fp = fopen(path, "rb");
+	FILE *fp = fileOpen(path, "rb");
 	if (!fp) {
 		C62EMU_LOG_WARN("cde", "cannot open CDE file: %s", path);
 		return (false);
@@ -306,9 +307,16 @@ bool CdeMedia::ParseAreas(const std::vector<u8> &image, const std::string &base)
 		mSectors += a.sectors;
 
 		// パス。区切りの '\\' は、どの環境でも開ける '/' に直す 
+		// Shift-JIS には、2バイト目が '\\' と同じ文字があるので、先に UTF-8 にする 
 		if (a.isFile) {
 			for (u32 i = CDE_PATH_OFFSET; (i < CDE_RECORD_SIZE) && (p[i] != 0); i++) {
-				a.path += (p[i] == '\\') ? '/' : (char)p[i];
+				a.path += (char)p[i];
+			}
+			a.path = fileToUtf8(a.path);
+			for (size_t i = 0; i < a.path.size(); i++) {
+				if (a.path[i] == '\\') {
+					a.path[i] = '/';
+				}
 			}
 			if (!IsAbsolute(a.path)) {
 				a.path = base + a.path;
@@ -364,7 +372,7 @@ void CdeMedia::CheckFiles()
 		if (!a.isFile) {
 			continue;
 		}
-		FILE *fp = fopen(a.path.c_str(), "rb");
+		FILE *fp = fileOpen(a.path.c_str(), "rb");
 		if (!fp) {
 			C62EMU_LOG_WARN("cde", "cannot open file: %s", a.path.c_str());
 			continue;
@@ -418,7 +426,7 @@ bool CdeMedia::ReadArea(AREA *area, u32 lba, u32 unit, u8 *buf)
 			fclose(mFile);
 		}
 		mFileArea = nullptr;
-		mFile = fopen(area->path.c_str(), "rb");
+		mFile = fileOpen(area->path.c_str(), "rb");
 		if (!mFile) {
 			C62EMU_LOG_WARN("cde", "cannot open file: %s", area->path.c_str());
 			return (false);

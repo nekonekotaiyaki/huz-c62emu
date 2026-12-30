@@ -3,6 +3,7 @@
 // Desc		: バックアップメモリの中身を、ホストのファイルに置く 
 //--------------------------------------------------------------------------------------------------
 #include "backup_file.h"
+#include "common/file.h"
 #include "common/logger.h"
 #include <errno.h>
 #include <string.h>
@@ -93,7 +94,7 @@ bool BackupFile::open(const char *path, Kind kind, u32 sizeKb)
 {
 	close();
 	errno = 0;
-	mFile = fopen(path, "r+b");
+	mFile = fileOpen(path, "r+b");
 
 	// ないときだけ作る。ほかの理由で開けないものを、上書きしないため 
 	bool ok = false;
@@ -240,7 +241,7 @@ bool BackupFile::Create(const char *path, Kind kind, u32 sizeKb)
 	memset(fat, 0xFF, shape->isFat16 ? 4 : 3);
 	fat[0] = BACKUP_MEDIA_ID;
 
-	mFile = fopen(path, "w+b");
+	mFile = fileOpen(path, "w+b");
 	if ((mFile == nullptr) || (fwrite(mData.data(), 1, mData.size(), mFile) != mData.size()) || (fflush(mFile) != 0)) {
 		C62EMU_LOG_WARN("backup", "cannot create: %s", path);
 		return (false);
