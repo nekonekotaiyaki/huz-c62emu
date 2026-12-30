@@ -114,6 +114,7 @@ Windows以外へ移植する場合は、`src/devices/d3d12/` を差し替えて�
 設定ファイルを2つ用意すれば、遊ぶとき（`bios.bin`）と、開発するとき（`rom.bin` とデバッガ）を、切り替えられます。
 設定ファイルに書いた相対パスは、設定ファイルの場所ではなく、`huz` を動かしたフォルダーから数えます。
 
+動かしたままで、ディスクの入れ替えとリセットができます。約束は [`docs/control-protocol.md`](./docs/control-protocol.md)。画面は huz-c62manip にあります。
 
 ## License
 

@@ -54,6 +54,7 @@ public:
 	void run();
 	void setRom(const u8 *data, u32 size);
 	void attachCdrom(ICdMedia *media);
+	void changeDisc(ICdMedia *media);
 	IPioHost *pioHost();
 
 private:
