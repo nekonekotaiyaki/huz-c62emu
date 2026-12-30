@@ -2,6 +2,7 @@
 
 add_subdirectory(d3d12/shader)
 add_subdirectory(cde)
+add_subdirectory(backup)
 
 # 最終出力をライブラリに追加
 add_library(c62emu_device STATIC

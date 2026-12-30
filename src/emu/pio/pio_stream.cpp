@@ -17,6 +17,7 @@ Stream::Stream(IPioHost *host)
 {
 	// 破棄しちゃダメ 
 	mHost = host;
+	mListener = nullptr;
 
 	mState = SENDSTATE_IDLE;
 	mHost->setStrobe(true);
@@ -66,6 +67,16 @@ u32 Stream::recv(u8 *data, u32 size)
 	return (n);
 }
 //--------------------------------------------------------------------------------------------------
+// setListener
+// Desc		: 来たものの知らせ先を設定する
+// Param	: 知らせ先（破棄しない）。nullptr なら知らせない
+// Return	: なし
+//--------------------------------------------------------------------------------------------------
+void Stream::setListener(IPioStreamListener *listener)
+{
+	mListener = listener;
+}
+//--------------------------------------------------------------------------------------------------
 // breakProgram
 // Desc		: ボード上のプログラムを止める。ブレーク線を、1回だけ 0 にして戻す（NMI は立ち上がりで1回受け付けられる）
 // Param	: なし
@@ -105,6 +116,9 @@ u32 Stream::recvCount() const
 void Stream::onPioWrite()
 {
 	Pump();
+	if (mListener && !mRecv.empty()) {
+		mListener->onStreamRecv();
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // onPioReset
@@ -119,6 +133,9 @@ void Stream::onPioReset()
 	mState = SENDSTATE_IDLE;
 	mHost->setStrobe(true);
 	mHost->setAck(true);
+	if (mListener) {
+		mListener->onStreamReset();
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // private

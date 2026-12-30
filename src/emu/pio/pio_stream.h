@@ -23,6 +23,18 @@
 #define	PIO_STREAM_RECV_MAX	(65536)
 
 namespace c62emu {
+
+// 来たものを、その場で受け取る口。ボード上のプログラムがレジスタに書いた、その場で呼ばれる。
+// 呼ばれている間に、Stream の recv() と send() を使ってよい
+class IPioStreamListener {
+public:
+	IPioStreamListener() { }
+	virtual ~IPioStreamListener() { }
+
+	virtual void onStreamRecv() = 0;			// 受け取ったデータがある
+	virtual void onStreamReset() = 0;			// ボードがリセットされて、途中のものを捨てた
+};
+
 namespace pio {
 
 class Stream : public IPioHostListener {
@@ -35,6 +47,9 @@ public:
 
 	// 受け取ったデータを取り出す。取り出したバイト数を返す（なければ 0）
 	u32 recv(u8 *data, u32 size);
+
+	// 来たものの知らせ先（破棄しない）。nullptr なら知らせない
+	void setListener(IPioStreamListener *listener);
 
 	// ボード上のプログラムを止める（ブレーク線を、1回だけ 0 にして戻す）
 	void breakProgram();
@@ -62,6 +77,7 @@ private:
 	SendState		mState;
 	std::deque<u8>	mSend;
 	std::deque<u8>	mRecv;
+	IPioStreamListener	*mListener;	// 破棄しない
 };
 
 }	// pio

@@ -1,6 +1,6 @@
 //--------------------------------------------------------------------------------------------------
 // File		: debug_server.h
-// Desc		: デバッガ（huzdb など）からの接続を受けて、PIO につなぐ
+// Desc		: デバッガ（huzdb など）からの接続を受けて、PIO につなぐ。ボードとのやり取りは、PioHost を通す
 //
 // 使い方: フレームごとに update() を呼ぶ。true が返ったら、マシンをリセットして、onReset() を呼ぶ
 //--------------------------------------------------------------------------------------------------
@@ -8,17 +8,16 @@
 #define	__C62EMU_DEBUG_SERVER_H__
 
 #include "common/types.h"
-#include "interface/ipio.h"
 #include "platform/net/tcp_server.h"
-#include "emu/pio/pio_stream.h"
+#include "pio_host.h"
 #include <vector>
 
 namespace c62emu {
 
 class DebugServer {
 public:
-	// 破棄しちゃダメ 
-	DebugServer(IPioHost *host);
+	// 破棄しちゃダメ。これより先に破棄しないこと 
+	DebugServer(PioHost *host);
 	virtual ~DebugServer();
 
 	// 待ち受けを始める。port が 0 なら、空いている番号を使う
@@ -40,8 +39,9 @@ private:
 	void SendPioData();
 
 	TcpServer		mServer;
-	pio::Stream		mStream;
+	PioHost			*mHost;
 	std::vector<u8>	mRecv;			// 届いて、まだ解釈していないもの
+	bool			mAttached;		// PioHost に、デバッガがいると伝えてある
 	bool			mResetRequest;	// リセットの要求を受けて、終わるのを待っている
 };
 

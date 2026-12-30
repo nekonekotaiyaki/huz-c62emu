@@ -4,6 +4,8 @@ add_library(c62emu_debug STATIC
 	debug_protocol.h
 	debug_server.h
 	debug_server.cpp
+	pio_host.h
+	pio_host.cpp
 )
 
 target_include_directories(c62emu_debug PUBLIC

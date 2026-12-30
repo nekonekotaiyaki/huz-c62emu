@@ -20,9 +20,11 @@
 #include "devices/d3d12/aur_rasterizer.h"
 #include "devices/sdl2/sb_mixer.h"
 #include "devices/cde/cde_media.h"
+#include "devices/backup/backup_file.h"
 #include "emu/machine.h"
 #include "emu/kport/kport_reg.h"
 #include "debug/debug_server.h"
+#include "debug/pio_host.h"
 
 namespace c62emu {
 
@@ -40,6 +42,7 @@ private:
 	void LoadKportSetting();
 	void LoadRom();
 	void LoadCdrom();
+	void InitBackup();
 	void InitDebugServer();
 
 	Machine	*mMachine;
@@ -58,6 +61,8 @@ private:
 	SbMixer			*mAudioMixer;
 	CdeMedia		*mCdMedia;		// 設定で .cde が指定されているときだけ作る 
 	KPORTSETTING	mKport[KPORT_PORT_COUNT];
+	PioHost			*mPioHost;
+	BackupFile		*mBackup[PIO_HOST_BACKUP_COUNT];	// 内蔵、カード。使えないときは nullptr 
 	DebugServer		*mDebugServer;	// 設定で有効なときだけ作る 
 	bool	mInitialized;
 };

@@ -17,8 +17,9 @@
 #define	DEBUG_MSG_DATA			(0x01)		// 両方向。PIO のデータ
 #define	DEBUG_MSG_BREAK			(0x02)		// デバッガ → huz。ボード上のプログラムを止める（NMI）。中身なし
 #define	DEBUG_MSG_RESET			(0x03)		// デバッガ → huz はリセットの要求。huz → デバッガはリセットの完了。中身なし
+#define	DEBUG_MSG_RUN			(0x04)		// デバッガ → huz。次に送る DATA で、プログラムが動き始める。中身なし
 
 #define	DEBUG_HELLO_TEXT		"HUZDBG"
-#define	DEBUG_VERSION			(1)
+#define	DEBUG_VERSION			(2)
 
 #endif	// __C62EMU_DEBUG_PROTOCOL_H__
