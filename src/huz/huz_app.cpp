@@ -129,6 +129,9 @@ huzApp::huzApp()
 	mRainRasterizer = nullptr;
 	mAudioMixer = nullptr;
 	mCdMedia = nullptr;
+	mPioHost = nullptr;
+	mBackup[0] = nullptr;
+	mBackup[1] = nullptr;
 	mDebugServer = nullptr;
 	mInitialized = false;
 	memset(mKport, 0, sizeof(mKport));
@@ -280,6 +283,7 @@ s32 huzApp::init()
 	LoadCdrom();
 
 	// デバッガの待ち受け 
+	InitBackup();
 	InitDebugServer();
 
 	// テスト 
@@ -309,6 +313,16 @@ void huzApp::shutdown(s32 mode)
 		if (mDebugServer) {
 			delete mDebugServer;
 			mDebugServer = nullptr;
+		}
+		if (mPioHost) {
+			delete mPioHost;
+			mPioHost = nullptr;
+		}
+		for (u32 i = 0; i < PIO_HOST_BACKUP_COUNT; i++) {
+			if (mBackup[i]) {
+				delete mBackup[i];
+				mBackup[i] = nullptr;
+			}
 		}
 		if (mMachine) {
 			delete mMachine;
@@ -411,6 +425,7 @@ void huzApp::run()
 
 	while (mPlatform->isRunning()) {
 		mPlatform->pumpEvents();
+		mPioHost->update();
 		if (mDebugServer && mDebugServer->update()) {
 			mMachine->reset();
 			mDebugServer->onReset();
@@ -636,6 +651,39 @@ void huzApp::LoadCdrom()
 		mCdMedia->trackCount(), mCdMedia->sectorCount());
 }
 //--------------------------------------------------------------------------------------------------
+// InitBackup
+// Desc		: ホストの役を作って、設定の [backup] のファイルを、バックアップメモリとしてつなぐ 
+//			:   sram     : 内蔵のファイル。ないときは PCFXBACK.RAM 
+//			:   card     : カードのファイル。ないときは PCFXCARD.RAM 
+//			:   cardSize : カードのファイルを新しく作るときの大きさ（KB）。ないときは 128 
+//			: 空の文字列なら、つながない。ファイルがなければ作る。使えないときは、警告を出して、なしで進む 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void huzApp::InitBackup()
+{
+	static const char *const key[PIO_HOST_BACKUP_COUNT] = { "sram", "card" };
+	static const char *const defaultPath[PIO_HOST_BACKUP_COUNT] = { "PCFXBACK.RAM", "PCFXCARD.RAM" };
+
+	mPioHost = new PioHost(mMachine->pioHost());
+	for (u32 i = 0; i < PIO_HOST_BACKUP_COUNT; i++) {
+		std::string path = C62EMU_CONFIG->getString("backup", key[i], defaultPath[i]);
+		if (path.empty()) {
+			continue;
+		}
+		s32 size = (i == 0) ? 32 : C62EMU_CONFIG->getInt("backup", "cardSize", 128);
+		mBackup[i] = new BackupFile();
+		if (!mBackup[i]->open(path.c_str(), (i == 0) ? BackupFile::KIND_SRAM : BackupFile::KIND_CARD, (u32)size)) {
+			C62EMU_LOG_WARN("huz", "running without backup memory (%s).", key[i]);
+			delete mBackup[i];
+			mBackup[i] = nullptr;
+			continue;
+		}
+		mPioHost->setBackup(i, mBackup[i]);
+		C62EMU_LOG_INFO("huz", "backup memory (%s): %s (%u bytes)", key[i], path.c_str(), mBackup[i]->size());
+	}
+}
+//--------------------------------------------------------------------------------------------------
 // InitDebugServer
 // Desc		: 設定の [debugger] の enable が true なら、デバッガ（huzdb など）の待ち受けを始める 
 //			: 始められないときは、警告を出して、デバッガなしで進む 
@@ -648,7 +696,7 @@ void huzApp::InitDebugServer()
 		return;
 	}
 	s32 port = C62EMU_CONFIG->getInt("debugger", "port", DEBUG_PORT_DEFAULT);
-	mDebugServer = new DebugServer(mMachine->pioHost());
+	mDebugServer = new DebugServer(mPioHost);
 	if ((port <= 0) || !mDebugServer->open((u32)port)) {
 		C62EMU_LOG_WARN("huz", "cannot open debugger port: %d. running without debugger.", port);
 		delete mDebugServer;

@@ -160,7 +160,7 @@ static bool WaitClosed(DebugServer *s, Client *c)
 	return (false);
 }
 
-static const BYTES sHello = { 0x00, 7, 0, 0, 0, 'H', 'U', 'Z', 'D', 'B', 'G', 1 };
+static const BYTES sHello = { 0x00, 7, 0, 0, 0, 'H', 'U', 'Z', 'D', 'B', 'G', 2 };
 
 static void testSession()
 {
@@ -168,7 +168,8 @@ static void testSession()
 	pio::Core c;
 	NmiProbe nmi;
 	c.setNmiLine(&nmi);
-	DebugServer s(&c);
+	PioHost h(&c);
+	DebugServer s(&h);
 	c.reset();
 	c.writeReg(PIO_REG_CTRL, BOARD_IDLE);
 	CHECK(s.open(0));
@@ -269,7 +270,7 @@ static void testBadMessage()
 {
 	puts("bad message");
 	const std::vector<BYTES> bad = {
-		{ 0x04, 0, 0, 0, 0 },				// 知らない種類
+		{ 0x05, 0, 0, 0, 0 },				// 知らない種類
 		{ 0x00, 0, 0, 0, 0 },				// HELLO は huz からだけ
 		{ 0x02, 1, 0, 0, 0, 0 },			// 中身のあるブレーク
 		{ 0x01, 1, 0, 1, 0 },				// 65537 バイト
@@ -277,7 +278,8 @@ static void testBadMessage()
 	};
 	for (size_t i = 0; i < bad.size(); i++) {
 		pio::Core c;
-		DebugServer s(&c);
+		PioHost h(&c);
+		DebugServer s(&h);
 		c.reset();
 		CHECK(s.open(0));
 		Client a;
@@ -294,7 +296,8 @@ static void testBulk()
 {
 	puts("bulk");
 	pio::Core c;
-	DebugServer s(&c);
+	PioHost h(&c);
+	DebugServer s(&h);
 	c.reset();
 	c.writeReg(PIO_REG_CTRL, BOARD_IDLE);
 	CHECK(s.open(0));
@@ -348,7 +351,8 @@ static void testPort()
 {
 	puts("port");
 	pio::Core c1, c2;
-	DebugServer s1(&c1), s2(&c2);
+	PioHost h1(&c1), h2(&c2);
+	DebugServer s1(&h1), s2(&h2);
 	CHECK(s1.open(0));
 	CHECK(!s2.open(s1.port()));		// 使用中の番号
 	CHECK_EQ(s2.port(), 0);

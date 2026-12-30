@@ -15,11 +15,15 @@ namespace c62emu {
 //--------------------------------------------------------------------------------------------------
 // DebugServer
 // Desc		: コンストラクタ
-// Param	: PIO のホスト側の口（破棄しない。これより先に破棄しないこと）
+// Param	: ホストの役（破棄しない）
 // Return	: なし
 //--------------------------------------------------------------------------------------------------
-DebugServer::DebugServer(IPioHost *host) : mStream(host)
+DebugServer::DebugServer(PioHost *host)
 {
+	// 破棄しちゃダメ 
+	mHost = host;
+	
+	mAttached = false;
 	mResetRequest = false;
 }
 //--------------------------------------------------------------------------------------------------
@@ -30,6 +34,9 @@ DebugServer::DebugServer(IPioHost *host) : mStream(host)
 //--------------------------------------------------------------------------------------------------
 DebugServer::~DebugServer()
 {
+	if (mAttached) {
+		mHost->detach();
+	}
 }
 //--------------------------------------------------------------------------------------------------
 // open
@@ -51,9 +58,8 @@ bool DebugServer::update()
 {
 	if (mServer.update()) {
 		// 新しい接続。前の接続の残りは捨てて、名乗る 
-		u8 buf[256];
-		while (mStream.recv(buf, sizeof(buf)) != 0) {
-		}
+		mHost->attach();
+		mAttached = true;
 		mRecv.clear();
 		mResetRequest = false;
 		u8 hello[sizeof(DEBUG_HELLO_TEXT)];
@@ -62,6 +68,10 @@ bool DebugServer::update()
 		SendPacket(DEBUG_MSG_HELLO, hello, sizeof(hello));
 	}
 	if (!mServer.isConnected()) {
+		if (mAttached) {
+			mHost->detach();
+			mAttached = false;
+		}
 		return (false);
 	}
 	if (!mResetRequest) {
@@ -135,7 +145,7 @@ void DebugServer::SendPacket(u32 type, const u8 *data, u32 size)
 void DebugServer::Receive()
 {
 	u8 buf[4096];
-	while ((mRecv.size() < DEBUG_TRANSFER_MAX) && (mStream.sendCount() < DEBUG_TRANSFER_MAX)) {
+	while ((mRecv.size() < DEBUG_TRANSFER_MAX) && (mHost->sendCount() < DEBUG_TRANSFER_MAX)) {
 		u32 n = mServer.recv(buf, sizeof(buf));
 		if (n == 0) {
 			break;
@@ -157,7 +167,7 @@ void DebugServer::Parse()
 		const u8 *p = mRecv.data() + pos;
 		u32 size = (u32)p[1] | ((u32)p[2] << 8) | ((u32)p[3] << 16) | ((u32)p[4] << 24);
 		bool ok = (p[0] == DEBUG_MSG_DATA) ? (size <= DEBUG_PAYLOAD_MAX) :
-			(((p[0] == DEBUG_MSG_BREAK) || (p[0] == DEBUG_MSG_RESET)) && (size == 0));
+			(((p[0] == DEBUG_MSG_BREAK) || (p[0] == DEBUG_MSG_RESET) || (p[0] == DEBUG_MSG_RUN)) && (size == 0));
 		if (!ok) {
 			mServer.disconnect();
 			mRecv.clear();
@@ -168,10 +178,13 @@ void DebugServer::Parse()
 		}
 		switch (p[0]) {
 		case DEBUG_MSG_DATA:
-			mStream.send(p + DEBUG_HEADER_SIZE, size);
+			mHost->send(p + DEBUG_HEADER_SIZE, size);
 			break;
 		case DEBUG_MSG_BREAK:
-			mStream.breakProgram();
+			mHost->breakProgram();
+			break;
+		case DEBUG_MSG_RUN:
+			mHost->startProgram();
 			break;
 		default:
 			mResetRequest = true;
@@ -191,7 +204,7 @@ void DebugServer::SendPioData()
 {
 	u8 buf[4096];
 	while (mServer.isConnected() && (mServer.sendCount() < DEBUG_TRANSFER_MAX)) {
-		u32 n = mStream.recv(buf, sizeof(buf));
+		u32 n = mHost->recv(buf, sizeof(buf));
 		if (n == 0) {
 			break;
 		}
