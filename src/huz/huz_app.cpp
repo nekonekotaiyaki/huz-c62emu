@@ -150,19 +150,21 @@ huzApp::~huzApp()
 //--------------------------------------------------------------------------------------------------
 // init
 // Desc		: 初期化 
-// Param	: なし 
+// Param	: 設定ファイルのパス。nullptr なら、いつものファイル（c62emu.cfg） 
 // Return	:  0=成功 
 //			: -1=失敗 
 //--------------------------------------------------------------------------------------------------
-s32 huzApp::init()
+s32 huzApp::init(const char *configPath)
 {
 	if (mInitialized) {
 		return (0);
 	}
 
-	// コンフィグロード  
-	C62EMU_CONFIG->load();
-	
+	// コンフィグロード。いつものファイルは、なくても、既定の値で動く。指定されたファイルが読めないのは、間違い 
+	if ((C62EMU_CONFIG->load(configPath) < 0) && (configPath != nullptr)) {
+		return (-1);
+	}
+
 	s32 result;
 	s32 scale = C62EMU_CONFIG->getInt("video", "window_scale", 2);
 	s32 w = 256 * scale;

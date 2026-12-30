@@ -33,7 +33,7 @@ public:
 	huzApp();
 	virtual ~huzApp();
 
-	s32 init();
+	s32 init(const char *configPath);
 	void shutdown(s32 mode);
 	void run();
 
