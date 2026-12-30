@@ -93,9 +93,9 @@ emu → interface ← devices
 
 ## Build (Windows / MSYS2 MinGW)
 
-MSYS2のMinGWシェルで、gcc / cmake / make を用意します（例はMINGW32。64bitなら mingw-w64-x86_64-*）。
+MSYS2のUCRT64のシェルで、gcc / cmake / ninja / SDL2 を用意します。
 
-    pacman -S mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-make mingw-w64-i686-ninja
+    pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-SDL2
     tools/rebuild.sh            # Debug
     tools/rebuild.sh Release    # Release
 
@@ -105,6 +105,14 @@ MSYS2のMinGWシェルで、gcc / cmake / make を用意します（例はMINGW3
 
 DirectX 12を使うため、Windows専用です。
 Windows以外へ移植する場合は、`src/devices/d3d12/` を差し替えてください。
+
+## 使い方
+
+    bin/huz                     # 今のフォルダーの c62emu.cfg を読む
+    bin/huz play.cfg            # 設定ファイルを指定する
+
+設定ファイルを2つ用意すれば、遊ぶとき（`bios.bin`）と、開発するとき（`rom.bin` とデバッガ）を、切り替えられます。
+設定ファイルに書いた相対パスは、設定ファイルの場所ではなく、`huz` を動かしたフォルダーから数えます。
 
 
 ## License

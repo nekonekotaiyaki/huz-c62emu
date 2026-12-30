@@ -10,9 +10,13 @@ add_subdirectory(render/d3d12)
 add_subdirectory(devices)
 add_subdirectory(emu)
 
-# 実行ファイル 
+# 実行ファイル。できるファイルの名前は huz 
 add_executable(c62emu
 	main.cpp
+)
+
+set_target_properties(c62emu PROPERTIES
+	OUTPUT_NAME huz
 )
 
 target_include_directories(c62emu PRIVATE
