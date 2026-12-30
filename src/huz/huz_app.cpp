@@ -134,6 +134,7 @@ huzApp::huzApp()
 	mBackup[0] = nullptr;
 	mBackup[1] = nullptr;
 	mDebugServer = nullptr;
+	mControlServer = nullptr;
 	mInitialized = false;
 	memset(mKport, 0, sizeof(mKport));
 }
@@ -288,6 +289,7 @@ s32 huzApp::init(const char *configPath)
 	// デバッガの待ち受け 
 	InitBackup();
 	InitDebugServer();
+	InitControlServer();
 
 	// テスト 
 	mGraphics->switchVideoOutSource(AsVideoOutSource(mVce));
@@ -312,6 +314,11 @@ void huzApp::shutdown(s32 mode)
 
 	// 0のとき、あるいは初期化済の時に削除が走る 
 	if (!mode || mInitialized) {
+		if (mControlServer) {
+			delete mControlServer;
+			mControlServer = nullptr;
+		}
+
 		// デバッガは、マシンの PIO を使うので、先に破棄 
 		if (mDebugServer) {
 			delete mDebugServer;
@@ -433,6 +440,9 @@ void huzApp::run()
 			mMachine->reset();
 			mDebugServer->onReset();
 		}
+		if (mControlServer) {
+			mControlServer->update();
+		}
 		{
 			C62EMU_PROFILE_SCOPE(profile::gMachine);
 			mMachine->run();
@@ -469,6 +479,35 @@ void huzApp::run()
 		drawDelta = 0.0;
 	}
 
+}
+//--------------------------------------------------------------------------------------------------
+// onControlDisc
+// Desc		: 外のアプリから、ディスクの交換を頼まれた 
+// Param	: .cde のパス。空なら、取り出す 
+// Return	: 成功なら true 
+//--------------------------------------------------------------------------------------------------
+bool huzApp::onControlDisc(const std::string &path)
+{
+	// ドライブをつないでいないときは、入れられない 
+	if (!C62EMU_CONFIG->getBool("cdrom", "drive", true)) {
+		return (false);
+	}
+	return (SetDisc(path));
+}
+//--------------------------------------------------------------------------------------------------
+// onControlReset
+// Desc		: 外のアプリから、リセットを頼まれた 
+// Param	: なし 
+// Return	: 成功なら true 
+//--------------------------------------------------------------------------------------------------
+bool huzApp::onControlReset()
+{
+	// デバッガは、自分が頼んだリセットだけを知っている。横からリセットすると、話が食い違う 
+	if (mDebugServer && mDebugServer->isConnected()) {
+		return (false);
+	}
+	mMachine->reset();
+	return (true);
 }
 //--------------------------------------------------------------------------------------------------
 // private
@@ -631,27 +670,69 @@ void huzApp::LoadRom()
 }
 //--------------------------------------------------------------------------------------------------
 // LoadCdrom
-// Desc		: 設定の [cdrom] の cde の .cde ファイルを読んで、CD-ROM ドライブをつなぐ 
-//			: cde がないときは、ドライブをつながない。読めないときは、警告を出して、ドライブなしで進む 
+// Desc		: 設定の [cdrom] を見て、CD-ROM ドライブをつなぐ。cde があれば、入れておく 
+//			: drive が false なら、ドライブをつながない 
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 void huzApp::LoadCdrom()
 {
+	if (!C62EMU_CONFIG->getBool("cdrom", "drive", true)) {
+		return;
+	}
+	mMachine->attachCdrom(nullptr);
 	std::string path = C62EMU_CONFIG->getString("cdrom", "cde", "");
-	if (path.empty()) {
+	if (!path.empty()) {
+		SetDisc(path);
+	}
+}
+//--------------------------------------------------------------------------------------------------
+// SetDisc
+// Desc		: ディスクを入れ替える 
+// Param	: .cde のパス。空なら、取り出す 
+// Return	: 成功なら true。失敗なら、前のディスクのまま 
+//--------------------------------------------------------------------------------------------------
+bool huzApp::SetDisc(const std::string &path)
+{
+	CdeMedia *media = nullptr;
+	if (!path.empty()) {
+		media = new CdeMedia();
+		if (!media->load(path.c_str())) {
+			C62EMU_LOG_WARN("huz", "cannot load CDE: %s", path.c_str());
+			delete media;
+			return (false);
+		}
+		C62EMU_LOG_INFO("huz", "CDE loaded: %s (%u tracks, %u sectors)", path.c_str(),
+			media->trackCount(), media->sectorCount());
+	}
+	else {
+		C62EMU_LOG_INFO("huz", "CD ejected.");
+	}
+
+	// 先に入れ替えてから、前のものを破棄する 
+	mMachine->changeDisc(media);
+	delete mCdMedia;
+	mCdMedia = media;
+	return (true);
+}
+//--------------------------------------------------------------------------------------------------
+// InitControlServer
+// Desc		: 設定の [control] の enable が true なら、外のアプリ（マニピュレータ）の待ち受けを始める 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void huzApp::InitControlServer()
+{
+	if (!C62EMU_CONFIG->getBool("control", "enable", false)) {
 		return;
 	}
-	mCdMedia = new CdeMedia();
-	if (!mCdMedia->load(path.c_str())) {
-		C62EMU_LOG_WARN("huz", "running without CD-ROM drive.");
-		delete mCdMedia;
-		mCdMedia = nullptr;
-		return;
+	s32 port = C62EMU_CONFIG->getInt("control", "port", CONTROL_PORT_DEFAULT);
+	mControlServer = new ControlServer(this);
+	if ((port <= 0) || !mControlServer->open((u32)port)) {
+		C62EMU_LOG_WARN("huz", "cannot open control port: %d. running without control.", port);
+		delete mControlServer;
+		mControlServer = nullptr;
 	}
-	mMachine->attachCdrom(mCdMedia);
-	C62EMU_LOG_INFO("huz", "CDE loaded: %s (%u tracks, %u sectors)", path.c_str(),
-		mCdMedia->trackCount(), mCdMedia->sectorCount());
 }
 //--------------------------------------------------------------------------------------------------
 // InitBackup
