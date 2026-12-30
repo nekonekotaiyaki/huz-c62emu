@@ -8,6 +8,8 @@ add_library(c62emu_common STATIC
 	logger.cpp
 	config.h
 	config.cpp
+	file.h
+	file.cpp
 )
 
 target_include_directories(c62emu_common PUBLIC

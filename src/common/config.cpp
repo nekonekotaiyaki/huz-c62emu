@@ -3,9 +3,8 @@
 // Desc		: コンフィグユーティリティ 
 //--------------------------------------------------------------------------------------------------
 #include "config.h"
+#include "file.h"
 #include "logger.h"
-#include <fstream>
-#include <sstream>
 
 #define	DEFAULT_CONFIG_PATH	"c62emu.cfg"
 
@@ -58,20 +57,25 @@ s32 Config::load(const char *filePath)
 	}
 
 	// 開く 
-	std::ifstream file(cfg);
-	if (!file.is_open()) {
+	FILE *file = fileOpen(cfg.c_str(), "rb");
+	if (!file) {
 		C62EMU_LOG_ERROR("config", "failed to open config file.: %s", cfg.c_str());
 		return (-1);
 	}
 
 	// メモリに読み込み 
-	std::stringstream buffer;
-	buffer << file.rdbuf();
-	
+	std::string text;
+	char buffer[4096];
+	size_t size;
+	while ((size = fread(buffer, 1, sizeof(buffer), file)) > 0) {
+		text.append(buffer, size);
+	}
+	fclose(file);
+
 	// パース 
 	try {
 		mData = nlohmann::json::parse(
-			buffer.str(),
+			text,
 			/*callback=*/nullptr,
 			/*allow_exceptions=*/true,
 			/*ignore_comment=*/true);

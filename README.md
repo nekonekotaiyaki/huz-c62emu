@@ -1,6 +1,6 @@
 # huz-c62emu
 
-Huz on HuC62 chipsets Emulation System
+Huz on HuC62 chipset Emulation System
 
 ## 使命
 

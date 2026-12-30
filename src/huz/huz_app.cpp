@@ -5,6 +5,7 @@
 #include "huz/huz_app.h"
 #include "common/profile.h"
 #include "common/config.h"
+#include "common/file.h"
 #include "common/logger.h"
 #include "debug/debug_protocol.h"
 #include <stdio.h>
@@ -599,7 +600,7 @@ void huzApp::LoadRom()
 		return;
 	}
 
-	FILE *fp = fopen(path.c_str(), "rb");
+	FILE *fp = fileOpen(path.c_str(), "rb");
 	if (!fp) {
 		C62EMU_LOG_WARN("huz", "cannot open ROM: %s. running without ROM.", path.c_str());
 		return;
