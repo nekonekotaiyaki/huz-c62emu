@@ -184,9 +184,6 @@ void Machine::reset()
 	mRAINBOW->reset();
 	mKING->reset();
 
-#if C62EMU_DEVICE_TEST
-	TestReset();
-#endif
 	mSB->reset();
 }
 //--------------------------------------------------------------------------------------------------
@@ -197,10 +194,6 @@ void Machine::reset()
 //--------------------------------------------------------------------------------------------------
 void Machine::run()
 {
-#if C62EMU_DEVICE_TEST
-	TestRun();
-#endif
-
 	// NTが最初 
 	mNT->process();
 

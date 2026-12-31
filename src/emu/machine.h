@@ -5,7 +5,6 @@
 #ifndef	__C62EMU_MACHINE_H__
 #define	__C62EMU_MACHINE_H__
 
-#include "emu/device_test.h"
 #include "common/types.h"
 #include "interface/iinput.h"
 #include "interface/ivce.h"
@@ -86,12 +85,6 @@ private:
 
 	// 破棄しない 
 	IInput		*mInput;
-
-#if C62EMU_DEVICE_TEST
-	// テストコード（machine_test.cpp）
-	void TestReset();
-	void TestRun();
-#endif
 };
 
 }	// c62emu
