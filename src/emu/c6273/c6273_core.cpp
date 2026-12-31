@@ -132,10 +132,6 @@ void Core::reset()
 	mMemCtrl->reset();
 	mSprite->reset();
 
-#if C62EMU_DEVICE_TEST
-	TestReset();
-#endif
-
 	// ステータスとマスクが決まったので、割り込み出力に反映する 
 	UpdateIrq();
 }
@@ -212,10 +208,6 @@ void Core::onHsync()
 	// 次のラスターで読むfrontなどをラッチする 
 	mRasterizer->latchRaster((s32)mRaster - C62EMU_VIDEO_TOP_LINE, ShiftX());
 	UpdateIrq();
-
-#if C62EMU_DEVICE_TEST
-	TestHsync();
-#endif
 }
 //--------------------------------------------------------------------------------------------------
 // onVsync
@@ -247,10 +239,6 @@ void Core::onVsync()
 		mReg->SET_IRQ(C6273_INT_RBDONE);
 	}
 	UpdateIrq();
-
-#if C62EMU_DEVICE_TEST
-	TestVsync();
-#endif
 }
 //--------------------------------------------------------------------------------------------------
 // kickVideo

@@ -5,7 +5,6 @@
 #ifndef	__C62EMU_C6272_CORE_H__
 #define	__C62EMU_C6272_CORE_H__
 
-#include "emu/device_test.h"
 #include "common/types.h"
 #include "interface/ivideodevice.h"
 #include "interface/iardrport.h"
@@ -86,13 +85,6 @@ private:
 	Kbus		*mBus;
 	Bg			*mBg;
 	u32	mDot;
-
-#if C62EMU_DEVICE_TEST
-	// テストコード（c6272_core_test.cpp）
-	void TestReset();
-	void TestHsync();
-	void TestVsync();
-#endif
 };
 
 }	// c6272

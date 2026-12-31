@@ -21,11 +21,6 @@ add_library(c62emu_c6230 STATIC
 	c6230_linein.cpp
 )
 
-# テストコード（リポジトリには入れていない。emu/device_test.h の説明を参照）
-if(C62EMU_DEVICE_TEST)
-	target_sources(c62emu_c6230 PRIVATE c6230_core_test.cpp)
-endif()
-
 target_include_directories(c62emu_c6230 PUBLIC
 	${CMAKE_SOURCE_DIR}/src
 )

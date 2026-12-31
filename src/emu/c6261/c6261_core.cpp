@@ -125,10 +125,6 @@ void Core::reset()
 	mReg->SET_SR_RASTER(0);
 	mReg->SET_SR_OE(0);
 	mReg->SET_SR_DISP(0);
-
-#if C62EMU_DEVICE_TEST
-	TestReset();
-#endif
 }
 //--------------------------------------------------------------------------------------------------
 // process

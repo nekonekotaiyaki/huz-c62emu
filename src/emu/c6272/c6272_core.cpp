@@ -171,10 +171,6 @@ void Core::reset()
 	// ドットカウンタとラスターカウンタをクリア 
 	mDot = 0;
 	mReg->setRasterCount(0);
-
-#if C62EMU_DEVICE_TEST
-	TestReset();
-#endif
 }
 //--------------------------------------------------------------------------------------------------
 // onDotClock
@@ -204,9 +200,6 @@ void Core::onDotClock(u32 cycles)
 //--------------------------------------------------------------------------------------------------
 void Core::onHsync()
 {
-#if C62EMU_DEVICE_TEST
-	TestHsync();
-#endif
 	mBg->onHsync();
 
 	// K-BUS調停（KS/KR）。表示期間のBGが済んだあと、帰線期間に1ラスター分を割り当てる。
@@ -222,9 +215,6 @@ void Core::onHsync()
 //--------------------------------------------------------------------------------------------------
 void Core::onVsync()
 {
-#if C62EMU_DEVICE_TEST
-	TestVsync();
-#endif
 	mBg->onVsync();
 
 	// ラスターカウンタは VSYNC で戻る（KR の転送開始位置と、ラスター割り込みの基準）

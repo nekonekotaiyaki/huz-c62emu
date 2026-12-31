@@ -148,10 +148,6 @@ void Core::reset()
 	mSpriteMode = (u8)((MWR & C6270_MWR_MASK_SM) >> 2);
 	mScreen = (u8)((MWR & C6270_MWR_MASK_SCREEN) >> 4);
 	mIsBurst = ((mSB == 0) && (mBB == 0));
-
-#if C62EMU_DEVICE_TEST
-	TestReset();
-#endif
 }
 //--------------------------------------------------------------------------------------------------
 // onDotClock
@@ -244,10 +240,6 @@ void Core::onVsync()
 	u16 VCR = mReg->getReg(C6270_REG_VCR) & 0xff;
 	s32 activeEnd = V_TOP_LINES(VPR_VDS(VPR)) + V_ACTIVE_LINES(mVdw);
 	mRaster = activeEnd + V_BOTTOM_LINES(VCR) - 1;
-
-#if C62EMU_DEVICE_TEST
-	TestVsync();
-#endif
 }
 //--------------------------------------------------------------------------------------------------
 // kickVideo

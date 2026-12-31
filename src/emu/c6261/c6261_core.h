@@ -5,7 +5,6 @@
 #ifndef	__C62EMU_C6261_CORE_H__
 #define	__C62EMU_C6261_CORE_H__
 
-#include "emu/device_test.h"
 #include "common/types.h"
 #include "interface/iclock.h"
 #include "interface/idevice.h"
@@ -62,11 +61,6 @@ private:
 	VdcBusSelector	*mVdcBusSel;
 	Register		*mReg;
 	Palette			*mPltt;
-
-#if C62EMU_DEVICE_TEST
-	// テストコード（c6261_core_test.cpp）
-	void TestReset();
-#endif
 };
 
 

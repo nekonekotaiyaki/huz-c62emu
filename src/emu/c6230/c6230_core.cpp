@@ -67,11 +67,6 @@ void Core::reset()
 	mReg->setReg(C6230_REG_ADP_VOLR1, 0);
 	mReg->setReg(C6230_REG_PCM_VOLL, 0);
 	mReg->setReg(C6230_REG_PCM_VOLR, 0);
-
-
-#if C62EMU_DEVICE_TEST
-	TestReset();
-#endif
 }
 //--------------------------------------------------------------------------------------------------
 // process

@@ -5,7 +5,6 @@
 #ifndef	__C62EMU_C6273_CORE_H__
 #define	__C62EMU_C6273_CORE_H__
 
-#include "emu/device_test.h"
 #include "common/types.h"
 #include "interface/ivideodevice.h"
 #include "interface/iauroraselect.h"
@@ -123,31 +122,6 @@ private:
 	u16		mHtim;		// HSYNCでラッチしたHTIM 
 	u16		mVtim;		// VSYNCでラッチしたVTIM 
 	u32		mVblRemain;	// Frame syncまでの残りVBlank数 
-
-#if C62EMU_DEVICE_TEST
-	// テストコード（c6273_core_test.cpp）
-	void TestReset();
-	void TestHsync();
-	void TestVsync();
-	void SendCommand(const u16 *words, u32 count);
-	void PlaceMacro(u16 bank, u32 addr, const u16 *words, u32 count);
-	void KickMacro(u16 bank, u32 addr, u32 count);
-	void TestTextureInit();
-	void TestDrawDirect();
-	static const u16 TEST_MACRO_BANK = 1;
-	static const u32 TEST_MACRO_STRIDE = 0x400;	// コマンド列を置く間隔（バイト）
-	static const u32 TEST_MACRO_WORDS_MAX = TEST_MACRO_STRIDE / 2;	// 1つのコマンド列の最大ワード数 
-	u32 mTestMacroWords;
-	void TestInit();
-	void TestDraw();
-	u32 BuildTestLines(u16 *out, u32 capacity);
-	u32 BuildTestOverlay(u16 *out, u32 capacity);
-	void TestSpriteInit();
-	void TestSprite();
-	static const u32 TEST_SPRITE_COUNT = 10;	// テスト用SCTの数 
-	static const u16 TEST_SPRITE_BANK = 3;	// SCTとパラメータテーブルを置くバンク 
-#endif
-	
 };
 
 }	// c6273
