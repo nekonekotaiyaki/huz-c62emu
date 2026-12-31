@@ -126,7 +126,7 @@ emu → interface ← devices
 
 MSYS2のUCRT64のシェルで、gcc / cmake / ninja / SDL2 を用意します。
 
-    pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-SDL2
+    pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-libsamplerate mingw-w64-ucrt-x86_64-directxmath
     tools/rebuild.sh            # Debug
     tools/rebuild.sh Release    # Release
 
