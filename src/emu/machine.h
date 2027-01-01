@@ -53,6 +53,7 @@ public:
 	void run();
 	void setRom(const u8 *data, u32 size);
 	void attachCdrom(ICdMedia *media);
+	void setCdromSpeed(u32 speed, u32 seekMin, u32 seekMax);
 	void changeDisc(ICdMedia *media);
 	IPioHost *pioHost();
 

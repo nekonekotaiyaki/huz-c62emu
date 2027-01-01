@@ -85,6 +85,12 @@ Cdrom::Cdrom(u8 id, ICdMedia *media)
 {
 	mMedia = media;
 	mAudioOut = nullptr;
+	mSectorTime = 0;
+	mSeekMin = SCSI_CDROM_SEEK_MIN_MS;
+	mSeekMax = SCSI_CDROM_SEEK_MAX_MS;
+	mClock = 0;
+	mReadyTime = 0;
+	mHeadLba = 0;
 	Cdrom::reset();
 }
 //--------------------------------------------------------------------------------------------------
@@ -109,6 +115,20 @@ void Cdrom::setMedia(ICdMedia *media)
 	mUaCode = SUB_DISC_CHANGED;
 	mAudioCur = 0;
 	StopAudio();
+}
+//--------------------------------------------------------------------------------------------------
+// setSpeed
+// Desc		: 読む速さを決める 
+// Param	: 倍速。0 なら、待たずに答える（CD エミュレータと同じ）
+//			: 頭を、すぐ近くに動かす時間（ミリ秒）
+//			: 端から端まで動かす時間（ミリ秒）
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Cdrom::setSpeed(u32 speed, u32 seekMin, u32 seekMax)
+{
+	mSectorTime = (speed > 0) ? (SCSI_CDROM_H_PER_SEC_E3 / (SCSI_CDROM_SECTORS_PER_SEC * speed)) : 0;
+	mSeekMin = seekMin;
+	mSeekMax = (seekMax > seekMin) ? seekMax : seekMin;
 }
 //--------------------------------------------------------------------------------------------------
 // reset
@@ -263,14 +283,17 @@ void Cdrom::onCommand(const u8 *cdb, u32 /*len*/)
 		CmdNecReadToc(cdb);
 		break;
 
+	case 0x0b:	// SEEK(6)
+	case 0x2b:	// SEEK EXTENDED(10)
+		CmdSeek(op == 0x0b, cdb);
+		break;
+
 	// 何もしないで正常終了するもの 
 	case 0x01:	// REZERO UNIT
-	case 0x0b:	// SEEK(6)
 	case 0x0d:	// NO OPERATION
 	case 0x16:	// RESERVE
 	case 0x17:	// RELEASE
 	case 0x1d:	// SEND DIAGNOSTIC
-	case 0x2b:	// SEEK EXTENDED(10)
 	case 0x2f:	// VERIFY
 	case 0xaf:	// VERIFY(12)
 	case 0xd2:	// AUDIO SCAN。PC-FX では何もせず GOOD（資料 1-30）
@@ -337,6 +360,7 @@ u32 Cdrom::refillDataIn(u8 *buf, u32 cap)
 		return (0);
 	}
 	mReadLba++;
+	setDelay(WaitSector());
 	return (C62EMU_CD_USER_SIZE);
 }
 //--------------------------------------------------------------------------------------------------
@@ -725,8 +749,67 @@ void Cdrom::CmdRead(u32 lba, u32 count)
 	}
 	StopAudio();
 	mReadLba = lba;
+	MoveHead(lba);
 	startDataIn(count * C62EMU_CD_USER_SIZE);
-	setDelay(SCSI_CDROM_READ_DELAY_H);
+}
+//--------------------------------------------------------------------------------------------------
+// CmdSeek
+// Desc		: SEEK（0Bh、2Bh）。頭を動かし始める。次に、そこから読むときは、残りの時間だけ待つ 
+// Param	: 6 バイトの命令なら true 
+//			: CDB 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Cdrom::CmdSeek(bool isShort, const u8 *cdb)
+{
+	// CAUTION	: 動き終わるのを待たずに、GOOD を返す。資料では、待つかどうかを確認できていない 
+
+	u32 lba = ((cdb[1] & 0x1f) << 16) | (cdb[2] << 8) | cdb[3];
+	if (mMedia && (isShort || ResolveAddr(cdb[9] >> 6, &cdb[2], &lba)) && (lba < mMedia->sectorCount())) {
+		MoveHead(lba);
+	}
+	finish(SCSI_STATUS_GOOD);
+}
+//--------------------------------------------------------------------------------------------------
+// MoveHead
+// Desc		: 頭を動かす。続きのセクターなら、そのまま読み続けているので、動かない 
+// Param	: 次に読むセクター 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+void Cdrom::MoveHead(u32 lba)
+{
+	if ((mSectorTime == 0) || (lba == mHeadLba)) {
+		mHeadLba = lba;
+		return;
+	}
+	u32 distance = (lba > mHeadLba) ? (lba - mHeadLba) : (mHeadLba - lba);
+	if (distance > SCSI_CDROM_DISC_SECTORS) {
+		distance = SCSI_CDROM_DISC_SECTORS;
+	}
+	u32 ms = mSeekMin + (u32)((u64)(mSeekMax - mSeekMin) * distance / SCSI_CDROM_DISC_SECTORS);
+	mReadyTime = mClock + (u64)ms * SCSI_CDROM_H_PER_SEC_E3 / 1000 + mSectorTime;
+	mHeadLba = lba;
+}
+//--------------------------------------------------------------------------------------------------
+// WaitSector
+// Desc		: 頭の位置のセクターを読み終わるまでの時間を調べて、頭を1つ進める 
+// Param	: なし 
+// Return	: 待つ時間（H）
+//--------------------------------------------------------------------------------------------------
+u32 Cdrom::WaitSector()
+{
+	mHeadLba++;
+	if (mSectorTime == 0) {
+		return (0);
+	}
+
+	// 頼まれない間も、少し先まで読んでいる 
+	u64 ahead = (u64)mSectorTime * SCSI_CDROM_READ_AHEAD;
+	if (mReadyTime + ahead < mClock) {
+		mReadyTime = mClock - ahead;
+	}
+	u64 wait = (mReadyTime > mClock) ? (mReadyTime - mClock) : 0;
+	mReadyTime += mSectorTime;
+	return ((u32)((wait + 999) / 1000));
 }
 //--------------------------------------------------------------------------------------------------
 // Ready
@@ -805,8 +888,13 @@ void Cdrom::ClearSense()
 void Cdrom::process()
 {
 	Target::process();
+	mClock += 1000;
 
 	if (mAudioState != AUDIO_PLAY) {
+		return;
+	}
+	if (mAudioWait > 0) {
+		mAudioWait--;			// 頭を動かしている 
 		return;
 	}
 
@@ -835,6 +923,7 @@ void Cdrom::process()
 			}
 			mAudioCur = mAudioLba;
 			mAudioLba++;
+			mHeadLba = mAudioLba;
 			mAudioPos = 0;
 		}
 
@@ -1291,6 +1380,9 @@ void Cdrom::StartAudio(u32 start, u32 end, bool play)
 	mAudioRepeat = false;
 	mAudioMute = false;
 	mAudioState = play ? AUDIO_PLAY : AUDIO_PAUSE;
+
+	MoveHead(start);
+	mAudioWait = ((mSectorTime != 0) && (mReadyTime > mClock)) ? (u32)((mReadyTime - mClock) / 1000) : 0;
 }
 //--------------------------------------------------------------------------------------------------
 // StopAudio
@@ -1310,6 +1402,7 @@ void Cdrom::StopAudio()
 	mAudioLba = 0;
 	mAudioEnd = 0;
 	mAudioStart = 0;
+	mAudioWait = 0;
 }
 
 }	// scsi

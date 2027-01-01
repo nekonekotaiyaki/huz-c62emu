@@ -44,6 +44,19 @@ public:
 	}
 };
 
+// 先読みを調べるための、長いディスク。全部がデータ 
+class LongDisc : public Disc {
+public:
+	u32 sectorCount() override { return (1000); }
+	u32 trackCount() override { return (1); }
+	bool trackInfo(u32 t, TRACK *i) override {
+		i->startLba = 0;
+		i->length = 1000;
+		i->isData = true;
+		return (t == 0);
+	}
+};
+
 // ドライブから出てきた音 
 class Out : public ICdAudioOut {
 public:
@@ -56,6 +69,8 @@ public:
 	s32	last;
 };
 
+static u32 gLines = 0;		// Command の間に進んだ時間（H）
+
 // コマンドを1つ送って、ステータスを返す。受け取ったデータは in に入る 
 static u8 Command(scsi::Cdrom *cd, std::vector<u8> cdb, std::vector<u8> *in)
 {
@@ -64,13 +79,14 @@ static u8 Command(scsi::Cdrom *cd, std::vector<u8> cdb, std::vector<u8> *in)
 	u8 status = 0xff;
 	cd->onBusChanged(C62EMU_SCSI_SIG_SEL, 1 << SCSI_CDROM_ID);
 	cd->onBusChanged(0, 0);
-	for (s32 i = 0; i < 100000; i++) {
+	for (s32 i = 0; i < 1000000; i++) {		// 止まらないときのための上限。128 セクターで、約 26 万回 
 		u32 sig = cd->driveSignals();
 		if (!(sig & C62EMU_SCSI_SIG_BSY)) {
 			break;
 		}
 		if (!(sig & C62EMU_SCSI_SIG_REQ)) {
 			cd->process();
+			gLines++;
 			continue;
 		}
 		u8 out = 0;
@@ -240,9 +256,69 @@ static void testAudio()
 	CHECK_EQ(Command(&cd, {0x42, 0, 0x40, 4, 0, 0, 0, 0, 48, 0}, &in), SCSI_STATUS_CHECK_CONDITION);
 }
 
+//--------------------------------------------------------------------------------------------------
+// Measure
+// Desc		: コマンドを1つ送って、終わるまでの時間を測る 
+// Param	: ドライブ 
+//			: コマンド 
+// Return	: 時間（H）
+//--------------------------------------------------------------------------------------------------
+static u32 Measure(scsi::Cdrom *cd, std::vector<u8> cdb)
+{
+	std::vector<u8> in;
+	gLines = 0;
+	CHECK_EQ(Command(cd, cdb, &in), SCSI_STATUS_GOOD);
+	return (gLines);
+}
+//--------------------------------------------------------------------------------------------------
+// testSpeed
+// Desc		: 読む速さと、頭の移動 
+// Param	: なし 
+// Return	: なし 
+//--------------------------------------------------------------------------------------------------
+static void testSpeed()
+{
+	puts("speed");
+	LongDisc disc;
+	scsi::Cdrom cd(SCSI_CDROM_ID, &disc);
+	std::vector<u8> in;
+	Command(&cd, {0, 0, 0, 0, 0, 0}, &in);
+
+	// 決めなければ、待たない 
+	CHECK_EQ(Measure(&cd, {0x28, 0, 0, 0, 0, 200, 0, 0, 20, 0}), 0);
+	CHECK_EQ(Measure(&cd, {0x28, 0, 0, 0, 0, 250, 0, 0, 20, 0}), 0);
+
+	// 2倍速。1セクターは 104.895H、100ms は 1573.4H 
+	cd.setSpeed(2, 100, 600);
+	u32 h = Measure(&cd, {0x28, 0, 0, 0, 0, 200, 0, 0, 20, 0});
+	CHECK((h >= 1573 + 2097) && (h <= 1573 + 2097 + 25));
+	h = Measure(&cd, {0x28, 0, 0, 0, 0, 220, 0, 0, 20, 0});			// 続き。頭は動かない 
+	CHECK((h >= 2097 - 25) && (h <= 2097 + 25));
+	h = Measure(&cd, {0x28, 0, 0, 0, 0, 220, 0, 0, 1, 0});			// 戻る 
+	CHECK((h >= 1573 + 104) && (h <= 1573 + 110));
+
+	// 間をあけると、先読みした 128 セクター（256KB）は、すぐに来る 
+	for (s32 i = 0; i < 20000; i++) {
+		cd.process();
+	}
+	h = Measure(&cd, {0x28, 0, 0, 0, 0, 221, 0, 0, 128, 0});
+	CHECK_EQ(h, 0);
+	h = Measure(&cd, {0x28, 0, 0, 0, 1, 93, 0, 0, 10, 0});
+	CHECK((h >= 1048 - 110) && (h <= 1048 + 25));
+
+	// 先に頭を動かしておく。すぐに GOOD が返って、動いている間に、ほかのことができる 
+	CHECK_EQ(Measure(&cd, {0x2b, 0, 0, 0, 0, 205, 0, 0, 0, 0}), 0);
+	for (s32 i = 0; i < 1000; i++) {
+		cd.process();
+	}
+	h = Measure(&cd, {0x28, 0, 0, 0, 0, 205, 0, 0, 1, 0});
+	CHECK((h >= 573 + 104) && (h <= 573 + 110));
+}
+
 int main()
 {
 	testAudio();
+	testSpeed();
 
 	Disc disc;
 	scsi::Cdrom cd(SCSI_CDROM_ID, &disc);

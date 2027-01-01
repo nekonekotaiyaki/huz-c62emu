@@ -13,8 +13,20 @@
 // CD-ROM ドライブの SCSI ID。センスデータの DEVICE ID が 010B 固定（SCSICMD.TXT 5-1）
 #define	SCSI_CDROM_ID				(2)
 
-// CAUTION: 読み出し開始までの待ち(H)。資料に記載がないので 0（即応答）にしている 
-#define	SCSI_CDROM_READ_DELAY_H		(0)
+// 読む速さ。ふつうは、待たずに答える（CD エミュレータと同じ）。setSpeed で、本物のドライブのように待たせる
+// 1倍速は、1秒に 75 セクター。時間は 1H（15734.26Hz）の 1/1000 を単位にして数える
+#define	SCSI_CDROM_H_PER_SEC_E3		(15734264)
+#define	SCSI_CDROM_SECTORS_PER_SEC	(75)
+
+// 先読みは、PC-FX の仕様の「CD バッファ 256KB」から、2048 バイトのセクターで 128 
+#define	SCSI_CDROM_READ_AHEAD		(128)
+
+// CAUTION: PC-FX のドライブの、頭の移動の時間は、資料がない。同じころの2倍速のドライブの、平均アクセスタイム
+//          （1/3 の距離を動く時間）が 250〜350ms なので、1/3 で 300ms になるようにした。離れたセクターの数に比例して、
+//          MIN（すぐ隣）から MAX（端から端）まで。MIN と MAX の比は、Mitsumi FX001（1/3 で 280ms、全体で 450ms）に近い形
+#define	SCSI_CDROM_SEEK_MIN_MS		(200)
+#define	SCSI_CDROM_SEEK_MAX_MS		(500)
+#define	SCSI_CDROM_DISC_SECTORS		(333000)	// 端から端（74分）
 
 // CD-DA は 44.1kHz。1H(15734.26Hz) あたり 2.80276 フレーム。端数は 1e-5 単位で積算する 
 #define	SCSI_CDROM_DA_FRAMES_PER_H_E5	(280276)
@@ -32,6 +44,9 @@ public:
 
 	// CD-DA の出力先（SOUNDBOX のラインイン）。nullptr で無音 
 	void setAudioOut(ICdAudioOut *out) { mAudioOut = out; }
+
+	// 読む速さを決める。speed は倍速で、0 なら待たない。seekMin と seekMax は、頭の移動の時間（ミリ秒）
+	void setSpeed(u32 speed, u32 seekMin, u32 seekMax);
 
 	// 1H ごとに CD-DA を送り出す 
 	virtual void process() override;
@@ -53,6 +68,9 @@ private:
 	void CmdReadToc(const u8 *cdb);
 	void CmdNecReadToc(const u8 *cdb);
 	void CmdRead(u32 lba, u32 count);
+	void CmdSeek(bool isShort, const u8 *cdb);
+	void MoveHead(u32 lba);
+	u32 WaitSector();
 	void CmdReadAddr(u8 type, const u8 *addr, u32 count);
 	bool ResolveAddr(u8 type, const u8 *addr, u32 *lba);
 	bool Ready();
@@ -100,6 +118,15 @@ private:
 	u8		mRetry;			// ベンダーユニーク MODE SELECT Byte09（リトライ回数）
 	bool	mSelectPf;		// 実行中の MODE SELECT の PF ビット 
 	u32		mReadLba;		// 次に読むセクター 
+
+	// 読む速さ。時間の単位は 1H の 1/1000
+	u32		mSectorTime;	// 1セクターを読む時間。0 なら、待たない 
+	u32		mSeekMin;		// ミリ秒 
+	u32		mSeekMax;
+	u64		mClock;			// 今の時刻 
+	u64		mReadyTime;		// 次のセクターを読み終わる時刻 
+	u32		mHeadLba;		// 頭が次に読むセクター 
+	u32		mAudioWait;		// 演奏を始めるまでの待ち（H）
 
 	ICdAudioOut	*mAudioOut;		// 破棄しない 
 	AudioState	mAudioState;
