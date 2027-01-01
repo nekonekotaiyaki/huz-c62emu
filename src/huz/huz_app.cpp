@@ -672,6 +672,7 @@ void huzApp::LoadRom()
 // LoadCdrom
 // Desc		: 設定の [cdrom] を見て、CD-ROM ドライブをつなぐ。cde があれば、入れておく 
 //			: drive が false なら、ドライブをつながない 
+//			: speed は、読む速さ（倍速）。ないときは 0 で、待たない。seek_min と seek_max は、頭の移動の時間（ミリ秒）
 // Param	: なし 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
@@ -681,6 +682,13 @@ void huzApp::LoadCdrom()
 		return;
 	}
 	mMachine->attachCdrom(nullptr);
+	s32 speed = C62EMU_CONFIG->getInt("cdrom", "speed", 0);
+	s32 seekMin = C62EMU_CONFIG->getInt("cdrom", "seek_min", SCSI_CDROM_SEEK_MIN_MS);
+	s32 seekMax = C62EMU_CONFIG->getInt("cdrom", "seek_max", SCSI_CDROM_SEEK_MAX_MS);
+	if ((speed > 0) && (seekMin >= 0) && (seekMax >= 0)) {
+		mMachine->setCdromSpeed((u32)speed, (u32)seekMin, (u32)seekMax);
+		C62EMU_LOG_INFO("huz", "CD-ROM speed: x%d, seek %d-%d ms", speed, seekMin, seekMax);
+	}
 	std::string path = C62EMU_CONFIG->getString("cdrom", "cde", "");
 	if (!path.empty()) {
 		SetDisc(path);

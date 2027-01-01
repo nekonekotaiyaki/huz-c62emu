@@ -49,7 +49,7 @@ protected:
 	void startDataOut(u32 len);					// len バイト受け取る 
 	void finish(u8 status);						// データなしでステータスへ 
 
-	// 次にREQを出すまでの待ち（1H単位）。データインの先頭に効く 
+	// 次にREQを出すまでの待ち（1H単位）。refillDataIn の中で呼ぶと、そのブロックの先頭で待つ 
 	void setDelay(u32 h) { mDelay = h; }
 
 private:

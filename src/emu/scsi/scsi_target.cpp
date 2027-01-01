@@ -378,6 +378,12 @@ void Target::AfterByte()
 				EnterPhase(PHASE_STATUS);
 				break;
 			}
+
+			// 次のブロックが、まだ読めていない
+			if (mDelay > 0) {
+				mWaitDelay = true;
+				break;
+			}
 		}
 		AssertReq();
 		break;
