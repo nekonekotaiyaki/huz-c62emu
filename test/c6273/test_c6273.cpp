@@ -418,6 +418,69 @@ static void testZClip()
 	CHECK(!clip.clipLine(cut, seg, st, cr));
 }
 
+// 1秒に描ける三角形の数を測る。コマンドマクロで、32画素の三角形のストリップを流し続ける 
+//   step : 1度に渡す時間（クロック）
+static u32 MeasureTriangles(u32 step)
+{
+	class CountRast : public DummyRast {
+	public:
+		u32 drawTriangle(const VERTEX v[3], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern) override {
+			count++;
+			return (32);
+		}
+		u32 count = 0;
+	};
+	const u32 LINE = 2730;				// 1ライン 
+	const u32 LINES = 15734 / 4;		// 0.25秒 
+	const u32 VERTICES = 31;
+	const u32 STRIPS = 100;
+
+	CountRast r;
+	Core c(&r);
+	c.reset();
+	c.writeReg(C6273_REG_MSTAT, C6273_MSTAT_SEL | C6273_MSTAT_NTRM);
+	static const u16 setup[] = {
+		0x8011, 128, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128,	// object matrix
+		0x8602, 0x0131,		// TE control 
+	};
+	for (u16 word : setup) {
+		c.writeReg(C6273_REG_CFIFO, word);
+		c.onClock(LINE);
+	}
+
+	// [u v x y z nx ny nz]
+	u32 at = 0;
+	c.writeReg(C6273_REG_CMTBK, 1);
+	for (u32 i = 0; i < STRIPS; i++) {
+		c.texPacked()->writeMem(at++ * 2, 0x1500 | (VERTICES * 8 + 1));
+		for (u32 j = 0; j < VERTICES * 8; j++) {
+			u32 v = j / 8;
+			c.texPacked()->writeMem(at++ * 2, (u16)(((j % 8) == 2) ? (v * 200) : (((j % 8) == 3) ? ((v & 1) * 2000) : 0)));
+		}
+	}
+	c.writeReg(C6273_REG_CMTSA, 0);
+	r.count = 0;
+	for (u32 i = 0; i < LINES; i++) {
+		if ((c.readReg(C6273_REG_MSTAT) & C6273_MSTAT_CMBSY) == 0) {
+			c.writeReg(C6273_REG_CMTCNT, (u16)(at * 2));
+		}
+		for (u32 j = 0; j < LINE; j += step) {
+			c.onClock(((LINE - j) < step) ? (LINE - j) : step);
+		}
+	}
+	return (r.count * 4);
+}
+
+static void testThroughput()
+{
+	puts("triangles per second");
+	u32 line = MeasureTriangles(2730);	// 1ラインごとに渡す（実際の使われ方）
+	u32 clock = MeasureTriangles(1);	// 1クロックごとに渡す（マスタークロックでの動作）
+	printf("  line %u, master clock %u\n", line, clock);
+	CHECK((clock > 90000) && (clock < 100000));		// カタログスペックの約10万 
+	CHECK((line > clock - clock / 100) && (line < clock + clock / 100));
+}
+
 int main()
 {
 	testMask();
@@ -429,6 +492,7 @@ int main()
 	testLight();
 	testPerspective();
 	testZClip();
+	testThroughput();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);
 }
