@@ -3,6 +3,7 @@
 // Desc		: AURORA コア 
 //--------------------------------------------------------------------------------------------------
 #include "c6273_core.h"
+#include "c6273_timing.h"
 #include "emu/clock_timing.h"
 #include <stdio.h>
 #include <math.h>
@@ -137,19 +138,24 @@ void Core::reset()
 }
 //--------------------------------------------------------------------------------------------------
 // onClock
-// Desc		: クロック 
+// Desc		: クロック。FIFOをはさんだ段どうしが、交互に進むように、短く刻んで渡す（C6273_CLK_STEP）
 // Param	: サイクル数 
 // Return	: なし 
 //--------------------------------------------------------------------------------------------------
 void Core::onClock(u32 cycles)
 {
-	// コマンドマクロの転送（FIFOへ積む）が先。そのあと、時間を渡して、あとはバスに任せる 
-	mMemCtrl->onReceiveClock(cycles);
-	mMemCtrl->process();
-	mSprite->onReceiveClock(cycles);
-	mSprite->process();
-	mCmdBus->onReceiveClock(cycles);
-	mCmdBus->process();
+	while (cycles > 0) {
+		u32 step = (cycles < C6273_CLK_STEP) ? cycles : C6273_CLK_STEP;
+		cycles -= step;
+
+		// コマンドマクロの転送（FIFOへ積む）が先。そのあと、時間を渡して、あとはバスに任せる 
+		mMemCtrl->onReceiveClock(step);
+		mMemCtrl->process();
+		mSprite->onReceiveClock(step);
+		mSprite->process();
+		mCmdBus->onReceiveClock(step);
+		mCmdBus->process();
+	}
 	UpdateIrq();
 }
 //--------------------------------------------------------------------------------------------------
