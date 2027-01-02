@@ -31,6 +31,10 @@ Core::Core(IInput *input)
 
 	// 初期値は、両ポートとも、なにもつながっていない 
 	for (u32 i = 0; i < KPORT_PORT_COUNT; i++) {
+		mPort[i].ios = false;
+		mPort[i].mod = false;
+		mPort[i].end = false;
+		mPort[i].data = 0;
 		mPort[i].dev = KPORT_DEV_NONE;
 		mPort[i].unit.dev = KPORT_DEV_NONE;
 		mPort[i].unit.id = 0;

@@ -28,7 +28,6 @@ private:
 
 	ICmdDispatcher	*mTE;
 	u16	mWordBuffer[256];
-	u32	mGroupCounter;
 	u32	mVertexIndex;
 };
 

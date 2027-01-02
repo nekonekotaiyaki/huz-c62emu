@@ -418,6 +418,36 @@ static void testZClip()
 	CHECK(!clip.clipLine(cut, seg, st, cr));
 }
 
+// 頂点の途中で終わるストリップの次に、正しいストリップを送る。前の残りが、次の頂点に混ざってはいけない 
+static void testBrokenStrip()
+{
+	puts("strip after a broken strip");
+	class CountRast : public DummyRast {
+	public:
+		u32 drawTriangle(const VERTEX v[3], const s16 *clip, const s16 *st, u16 cr, u16 meshPattern) override {
+			count++;
+			return (0);
+		}
+		u32 count = 0;
+	};
+	static const u16 command[] = {
+		0x8011, 128, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128,	// object matrix
+		0x8705, 0, 0, 255, 239,			// clip
+		0x8805, 128, 128, (u16)-128, 120,	// window
+		0x1505, 1, 2, 3, 4,											// テクスチャ、頂点法線。1頂点は8ワードなのに、4ワードしかない 
+		0x180a, 0, 0, 0, 1000, 0, 0, 0, 1000, 0,						// default color。3頂点 
+	};
+	CountRast r;
+	Core c(&r);
+	c.reset();
+	c.writeReg(C6273_REG_MSTAT, C6273_MSTAT_SEL | C6273_MSTAT_NTRM);
+	for (u16 word : command) {
+		c.writeReg(C6273_REG_CFIFO, word);
+		c.onClock(2730);
+	}
+	CHECK_EQ(r.count, 1);
+}
+
 // 1秒に描ける三角形の数を測る。コマンドマクロで、32画素の三角形のストリップを流し続ける 
 //   step : 1度に渡す時間（クロック）
 static u32 MeasureTriangles(u32 step)
@@ -441,6 +471,8 @@ static u32 MeasureTriangles(u32 step)
 	c.writeReg(C6273_REG_MSTAT, C6273_MSTAT_SEL | C6273_MSTAT_NTRM);
 	static const u16 setup[] = {
 		0x8011, 128, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128,	// object matrix
+		0x8705, 0, 0, 255, 239,			// clip
+		0x8805, 128, 128, (u16)-128, 120,	// window
 		0x8602, 0x0131,		// TE control 
 	};
 	for (u16 word : setup) {
@@ -492,6 +524,7 @@ int main()
 	testLight();
 	testPerspective();
 	testZClip();
+	testBrokenStrip();
 	testThroughput();
 	printf("%d checks, %d failed\n", gCount, gFail);
 	return (gFail ? 1 : 0);

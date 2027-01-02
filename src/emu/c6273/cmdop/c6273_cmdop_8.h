@@ -22,8 +22,7 @@ public:
 
 private:
 	ICmdDispatcher	*mTE;
-	u16	mWordBuffer[16];
-
+	u16	mWordBuffer[256];	// 使うのは先頭だけ。長さのおかしいコマンドが来ても、mWordCounter（8bit）の分まで受けられるようにする 
 };
 
 }	// c6273
